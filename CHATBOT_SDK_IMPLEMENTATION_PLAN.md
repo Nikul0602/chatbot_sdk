@@ -77,12 +77,12 @@ The following features should be postponed until the basic SDK is stable:
 | - Rate limiting           |
 +-------------+-------------+
               |
-       +------+------+
-       |             |
-       v             v
-+-------------+  +-------------+
-| PostgreSQL  |  | AI Provider |
-+-------------+  +-------------+
+       +------+------+------+
+       |             |      |
+       v             v      v
++-------------+  +---------+  +-------------+
+| PostgreSQL  |  | Redis   |  | AI Provider |
++-------------+  +---------+  +-------------+
 ```
 
 The browser SDK must never contain a private AI provider API key. The backend owns all secret credentials and communicates with the AI provider.
@@ -102,12 +102,13 @@ The browser SDK must never contain a private AI provider API key. The backend ow
 
 ### Backend
 
-- Node.js
-- TypeScript
-- Fastify or Express
-- Zod for validation
+- Python
+- FastAPI
+- Pydantic for validation
 - PostgreSQL
-- Prisma or Drizzle ORM
+- SQLAlchemy
+- Alembic for migrations
+- Redis for rate limiting only
 - AI provider SDK
 
 ### Distribution
@@ -126,60 +127,94 @@ Web Components avoid requiring the host application to use React or another spec
 ## 5. Repository Structure
 
 ```text
-chatbot-sdk/
-├── packages/
-│   ├── sdk/
-│   │   ├── src/
-│   │   │   ├── client/
-│   │   │   │   └── Chatbot.ts
-│   │   │   ├── conversation/
-│   │   │   │   └── ConversationStore.ts
-│   │   │   ├── events/
-│   │   │   │   └── EventEmitter.ts
-│   │   │   ├── transport/
-│   │   │   │   └── ApiClient.ts
-│   │   │   ├── ui/
-│   │   │   │   ├── ChatWidget.ts
-│   │   │   │   ├── MessageList.ts
-│   │   │   │   ├── MessageInput.ts
-│   │   │   │   └── styles.ts
-│   │   │   ├── types.ts
-│   │   │   └── index.ts
-│   │   ├── tests/
-│   │   ├── package.json
-│   │   └── tsconfig.json
-│   │
-│   └── shared/
-│       └── src/
-│           └── schemas.ts
+chatbot_platform/
+├── backend/
+│   ├── pyproject.toml
+│   ├── alembic.ini
+│   ├── Dockerfile
+│   ├── .env.example
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── main.py
+│   │   ├── api/
+│   │   ├── core/
+│   │   ├── database/
+│   │   ├── models/
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   │   └── startup_service.py
+│   │   └── integrations/
+│   ├── migrations/
+│   └── tests/
 │
-├── apps/
-│   ├── api/
-│   │   ├── src/
-│   │   │   ├── server.ts
-│   │   │   ├── routes/
-│   │   │   │   ├── conversations.ts
-│   │   │   │   └── messages.ts
-│   │   │   ├── services/
-│   │   │   │   ├── aiService.ts
-│   │   │   │   └── conversationService.ts
-│   │   │   └── middleware/
-│   │   │       ├── auth.ts
-│   │   │       └── rateLimit.ts
-│   │   └── package.json
-│   │
-│   └── demo/
-│       ├── index.html
-│       └── src/
+├── sdk/
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── tsup.config.ts
+│   ├── README.md
+│   └── src/
+│       ├── client.ts
+│       ├── transport.ts
+│       ├── conversation_store.ts
+│       ├── event_emitter.ts
+│       ├── types.ts
+│       ├── index.ts
+│       └── ui/
+│           ├── chat_widget.ts
+│           ├── message_list.ts
+│           ├── message_input.ts
+│           └── styles.ts
 │
+├── demo/
+│   ├── package.json
+│   ├── index.html
+│   └── src/
+│       ├── main.ts
+│       └── styles.css
+│
+├── docker-compose.yml
 ├── README.md
-├── package.json
-├── pnpm-workspace.yaml
+├── .gitignore
 ├── .env.example
-└── LICENSE
+└── .github/
+    └── workflows/
+        └── ci.yml
 ```
 
-A smaller prototype may use a single repository with `sdk/`, `api/`, and `demo/` folders instead of a full monorepo.
+The `demo/` application is only a small development, testing, and documentation
+harness for the SDK. It is not a customer-facing frontend, dashboard, or
+required application that SDK users must install. Developers use the SDK inside
+their own existing websites or applications.
+
+For local testing, the demo reads a development-only SDK session token from
+its environment configuration. The token must not be committed to source
+control or used in production.
+
+The local `docker-compose.yml` should provide PostgreSQL for durable data and
+Redis for MVP rate limiting. Redis should not be used as the source of truth
+for users, bots, conversations, or messages.
+
+```yaml
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: chatbot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+volumes:
+  postgres_data:
+```
 
 ---
 
@@ -200,10 +235,11 @@ import { Chatbot } from "@your-company/chatbot-sdk";
 
 const bot = new Chatbot({
   endpoint: "https://api.example.com",
+  bot_id: "bot_123",
   token: "short-lived-session-token",
-  welcomeMessage: "Hi! How can I help?",
+  welcome_message: "Hi! How can I help?",
   theme: {
-    primaryColor: "#2563eb"
+    primary_color: "#2563eb"
   }
 });
 
@@ -215,24 +251,24 @@ bot.mount("#chatbot");
 ```ts
 export interface ChatbotOptions {
   endpoint: string;
-  token?: string;
-  conversationId?: string;
-  userId?: string;
-  persistConversation?: boolean;
-  initiallyOpen?: boolean;
-  welcomeMessage?: string;
+  bot_id: string;
+  token: string;
+  conversation_id?: string;
+  external_user_id?: string;
+  initially_open?: boolean;
+  welcome_message?: string;
   placeholder?: string;
   theme?: ChatbotTheme;
 }
 
 export interface ChatbotTheme {
-  primaryColor?: string;
-  backgroundColor?: string;
-  textColor?: string;
-  borderRadius?: string;
+  primary_color?: string;
+  background_color?: string;
+  text_color?: string;
+  border_radius?: string;
   width?: string;
   height?: string;
-  position?: "bottom-right" | "bottom-left";
+  position?: "bottom_right" | "bottom_left";
 }
 ```
 
@@ -243,8 +279,8 @@ bot.mount(target: string | HTMLElement): void;
 bot.open(): void;
 bot.close(): void;
 bot.toggle(): void;
-bot.sendMessage(content: string): Promise<void>;
-bot.clearConversation(): Promise<void>;
+bot.send_message(content: string): Promise<void>;
+bot.clear_conversation(): Promise<void>;
 bot.destroy(): void;
 ```
 
@@ -254,7 +290,7 @@ bot.destroy(): void;
 bot.on("open", () => {});
 bot.on("close", () => {});
 bot.on("message", (message) => {});
-bot.on("conversationCreated", ({ conversationId }) => {});
+bot.on("conversation_created", ({ conversation_id }) => {});
 bot.on("error", (error) => {});
 ```
 
@@ -272,7 +308,7 @@ export interface Message {
   id: string;
   role: "user" | "assistant" | "system";
   content: string;
-  createdAt: string;
+  created_at: string;
 }
 ```
 
@@ -282,10 +318,79 @@ export interface Message {
 
 The backend should expose a small REST API.
 
+### Authentication endpoints
+
+The MVP includes minimal platform-user authentication:
+
+```text
+POST /api/v1/auth/register
+POST /api/v1/auth/login
+POST /api/v1/auth/session_token
+```
+
+`register` creates a platform user, and `login` returns a platform JWT.
+Authenticated host applications use that platform identity to request a
+short-lived SDK session token for a specific `bot_id`. The browser SDK uses
+the session token for conversation and message requests. Platform passwords
+must never be sent to or stored by the browser SDK.
+
+Register request:
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "secure-password"
+}
+```
+
+Login request:
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "secure-password"
+}
+```
+
+Login response:
+
+```json
+{
+  "access_token": "platform-jwt",
+  "token_type": "bearer",
+  "expires_in": 3600
+}
+```
+
+Session-token request:
+
+```http
+POST /api/v1/auth/session_token
+Authorization: Bearer PLATFORM_JWT
+Content-Type: application/json
+```
+
+```json
+{
+  "bot_id": "bot_123"
+}
+```
+
+Session-token response:
+
+```json
+{
+  "session_token": "short-lived-sdk-token",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "bot_id": "bot_123"
+}
+```
+
 ### Create a conversation
 
 ```http
-POST /v1/conversations
+POST /api/v1/conversations
 Authorization: Bearer SESSION_TOKEN
 Content-Type: application/json
 ```
@@ -294,7 +399,8 @@ Request:
 
 ```json
 {
-  "userId": "optional-user-id",
+  "bot_id": "bot_123",
+  "external_user_id": "customer_456",
   "metadata": {}
 }
 ```
@@ -303,15 +409,15 @@ Response:
 
 ```json
 {
-  "conversationId": "conv_123",
-  "createdAt": "2026-09-29T10:00:00.000Z"
+  "conversation_id": "conv_123",
+  "created_at": "2026-09-29T10:00:00.000Z"
 }
 ```
 
 ### Send a message
 
 ```http
-POST /v1/conversations/conv_123/messages
+POST /api/v1/conversations/conv_123/messages
 Authorization: Bearer SESSION_TOKEN
 Content-Type: application/json
 ```
@@ -328,17 +434,17 @@ Response:
 
 ```json
 {
-  "userMessage": {
+  "user_message": {
     "id": "msg_1",
     "role": "user",
     "content": "Hello",
-    "createdAt": "2026-09-29T10:00:01.000Z"
+    "created_at": "2026-09-29T10:00:01.000Z"
   },
-  "assistantMessage": {
+  "assistant_message": {
     "id": "msg_2",
     "role": "assistant",
     "content": "Hi! How can I help you?",
-    "createdAt": "2026-09-29T10:00:02.000Z"
+    "created_at": "2026-09-29T10:00:02.000Z"
   }
 }
 ```
@@ -346,7 +452,7 @@ Response:
 ### Get conversation history
 
 ```http
-GET /v1/conversations/conv_123/messages
+GET /api/v1/conversations/conv_123/messages
 Authorization: Bearer SESSION_TOKEN
 ```
 
@@ -354,7 +460,7 @@ Response:
 
 ```json
 {
-  "conversationId": "conv_123",
+  "conversation_id": "conv_123",
   "messages": []
 }
 ```
@@ -362,7 +468,7 @@ Response:
 ### Health check
 
 ```http
-GET /health
+GET /api/v1/health
 ```
 
 ---
@@ -375,7 +481,7 @@ GET /health
 2. The SDK mounts the widget.
 3. The SDK checks for an existing conversation ID.
 4. If no ID exists, the SDK creates a conversation through the backend.
-5. The SDK stores the ID in `sessionStorage` or `localStorage`.
+5. The SDK stores only the conversation ID in `sessionStorage`.
 6. The SDK loads existing messages if a conversation already exists.
 
 ### On message submission
@@ -401,11 +507,56 @@ GET /health
 conversations
 -------------
 id                 primary key
+bot_id             identifier of the configured chatbot
+user_id            nullable platform user foreign key
 external_user_id  nullable
 created_at        timestamp
 updated_at        timestamp
 metadata          jsonb
 ```
+
+### Users table
+
+```text
+users
+-----
+id                 primary key
+email              unique
+password_hash      text
+is_active          boolean
+created_at         timestamp
+updated_at         timestamp
+```
+
+The MVP uses users for platform authentication and bot ownership. It does not
+include password reset, email verification, teams, roles, OAuth, billing, or
+other advanced account-management features.
+
+### Bots table
+
+```text
+bots
+----
+id                 primary key
+owner_id           nullable users foreign key
+name               text
+system_prompt      text
+configuration      jsonb
+created_at         timestamp
+updated_at         timestamp
+```
+
+The MVP uses one default bot. During application startup, the backend checks
+whether a bot exists and creates the default bot only when none exists. This
+initialization must be idempotent and safe to run more than once. The SDK
+sends its `bot_id`, but bot instructions, model settings, and other behavior
+configuration remain on the backend. Bot creation APIs and dashboard-based
+bot management are deferred until multi-bot support is needed.
+
+`main.py` is the application entry point. It starts the FastAPI application
+and invokes the startup service after the database is available. The startup
+service owns the default-bot check so that application wiring remains separate
+from initialization logic.
 
 ### Messages table
 
@@ -432,11 +583,15 @@ The backend must verify that the authenticated client is allowed to access the r
 Do not place a private AI provider key in browser code.
 
 ```text
-Browser SDK
+Platform user or host application
     |
-    | short-lived session token or restricted public client token
+    | password login or server-generated short-lived JWT
     v
 Your Backend
+    |
+    | short-lived SDK session token for browser conversations
+    v
+Browser SDK
     |
     | private server-side credential
     v
@@ -447,12 +602,15 @@ AI Provider
 
 - Store private AI credentials in environment variables or a secret manager.
 - Use HTTPS in production.
-- Validate all request bodies with Zod or equivalent schema validation.
+- Validate all request bodies with Pydantic or equivalent schema validation.
 - Limit message length and request body size.
 - Apply rate limiting per token, user, IP, or origin.
+- Use Redis for rate-limit counters and short-lived rate-limit state only.
 - Validate conversation ownership on every request.
 - Configure allowed origins explicitly.
 - Expire short-lived session tokens.
+- Hash platform-user passwords with a password-hashing algorithm designed for passwords.
+- Sign and validate JWTs securely, including issuer, audience, expiry, and subject claims.
 - Do not return stack traces or provider secrets to the browser.
 - Sanitize or safely render assistant content.
 - Log failures without storing sensitive data unnecessarily.
@@ -460,11 +618,13 @@ AI Provider
 ### Environment variables
 
 ```env
-PORT=4000
+PORT=8000
 DATABASE_URL=postgresql://...
+REDIS_URL=redis://localhost:6379/0
 AI_PROVIDER_API_KEY=...
 ALLOWED_ORIGINS=http://localhost:5173
 SESSION_TOKEN_SECRET=...
+DEMO_SESSION_TOKEN=...
 ```
 
 ---
@@ -537,6 +697,21 @@ export type ChatbotErrorCode =
   | "AI_PROVIDER_ERROR";
 ```
 
+The backend should map errors to stable HTTP statuses:
+
+```text
+400  INVALID_MESSAGE
+401  UNAUTHORIZED
+403  FORBIDDEN
+404  CONVERSATION_NOT_FOUND
+429  RATE_LIMITED
+502  AI_PROVIDER_ERROR
+500  SERVER_ERROR
+```
+
+The SDK should use both the HTTP status and the structured error `code` when
+normalizing API failures.
+
 The SDK should:
 
 - Show a human-readable error message.
@@ -555,7 +730,9 @@ Tasks:
 
 - Create the repository and package structure.
 - Configure TypeScript.
-- Configure the package manager and workspace.
+- Configure the backend `pyproject.toml`.
+- Configure independent `package.json` files for the SDK and demo.
+- Configure Docker Compose for PostgreSQL and Redis.
 - Define SDK types.
 - Define backend request and response schemas.
 - Create a basic demo application.
@@ -567,9 +744,15 @@ Deliverable: The project builds successfully and the SDK/API contracts are docum
 
 Tasks:
 
-- Create the Node.js server.
-- Add `GET /health`.
-- Add authentication middleware.
+- Create the Python/FastAPI server.
+- Add `GET /api/v1/health`.
+- Implement platform-user registration.
+- Hash platform-user passwords securely.
+- Implement platform-user login.
+- Issue and validate platform JWTs.
+- Implement bot-specific session-token creation.
+- Add authentication and bot-ownership checks.
+- Check for an existing bot during startup and create the default bot when none exists.
 - Add request validation.
 - Add conversation creation.
 - Add message submission.
@@ -613,8 +796,8 @@ Deliverable: A user can interact with the chatbot in the demo application.
 Tasks:
 
 - Implement `mount`, `open`, `close`, and `toggle`.
-- Implement `sendMessage`.
-- Implement `clearConversation`.
+- Implement `send_message`.
+- Implement `clear_conversation`.
 - Implement `destroy`.
 - Implement event subscriptions.
 - Export public types from `index.ts`.
@@ -699,6 +882,8 @@ Cover:
 The MVP is complete when:
 
 - A developer can install the SDK with npm.
+- A platform user can register and authenticate with the backend.
+- An authenticated host application can obtain a short-lived SDK session token.
 - The widget mounts with a few lines of code.
 - A user can send and receive text messages.
 - Conversations receive unique IDs.
@@ -761,6 +946,7 @@ import { Chatbot } from "@your-company/chatbot-sdk";
 
 const bot = new Chatbot({
   endpoint: "https://api.example.com",
+  bot_id: "bot_123",
   token: "session-token"
 });
 

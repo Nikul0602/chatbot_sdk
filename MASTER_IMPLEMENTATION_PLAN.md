@@ -1,0 +1,655 @@
+# Chatbot SDK — Master Implementation Plan
+
+> [!IMPORTANT]
+> This is the single authoritative implementation plan, synthesized from the SDK Implementation Plan and the Python Project Structure Guide. Follow phases in order. Do not skip ahead.
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+    A["Developer's Website / App"] -->|installs| B["TypeScript SDK\n(npm package)"]
+    B -->|HTTPS + session token| C["FastAPI Backend"]
+    C --> D[(PostgreSQL\nDurable data)]
+    C --> E[(Redis\nRate limits & temp state)]
+    C --> F["AI Provider\n(LLM)"]
+```
+
+**Core principle:** The browser SDK never holds a private AI key. All credentials live on the backend.
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Client SDK | TypeScript, Web Components, Shadow DOM |
+| SDK bundler | `tsup` |
+| SDK tests | Vitest + Playwright |
+| Backend | Python 3.12+, FastAPI, Uvicorn |
+| Validation | Pydantic v2, pydantic-settings |
+| ORM | SQLAlchemy 2.x (async) |
+| Migrations | Alembic |
+| Database | PostgreSQL 16 |
+| Cache / Rate-limit | Redis 7 |
+| Auth | JWT (python-jose), bcrypt (passlib) |
+| HTTP client | HTTPX |
+| AI integration | Official provider SDK |
+| Backend tests | pytest, pytest-asyncio |
+| Linting | ruff, mypy |
+| Local dev | Docker Compose |
+| Distribution | npm |
+
+---
+
+## Repository Structure
+
+```text
+chatbot-platform/
+├── backend/
+│   ├── pyproject.toml
+│   ├── alembic.ini
+│   ├── Dockerfile
+│   ├── .env.example
+│   └── app/
+│       ├── __init__.py
+│       ├── main.py                        # Entry point — wires app, middleware, routers, startup
+│       ├── api/
+│       │   ├── __init__.py
+│       │   ├── router.py                  # Root router
+│       │   ├── dependencies.py            # Shared FastAPI deps (auth, session)
+│       │   └── v1/
+│       │       ├── __init__.py
+│       │       ├── auth.py                # register, login, session_token
+│       │       ├── conversations.py       # create conversation, list messages
+│       │       ├── chat.py                # send message, stream message
+│       │       └── health.py
+│       ├── core/
+│       │   ├── config.py                  # pydantic-settings Settings class
+│       │   ├── security.py                # JWT sign/verify, password hash
+│       │   ├── errors.py                  # Global exception handlers
+│       │   └── logging.py                 # Structured JSON logging
+│       ├── database/
+│       │   ├── base.py                    # DeclarativeBase
+│       │   ├── session.py                 # AsyncEngine, get_session
+│       │   └── repositories/
+│       │       ├── conversation_repository.py
+│       │       └── message_repository.py
+│       ├── models/
+│       │   ├── __init__.py
+│       │   ├── user.py
+│       │   ├── bot.py
+│       │   ├── conversation.py
+│       │   └── message.py
+│       ├── schemas/
+│       │   ├── __init__.py
+│       │   ├── auth.py
+│       │   ├── conversation.py
+│       │   ├── message.py
+│       │   ├── chat.py
+│       │   └── common.py                  # ErrorResponse, pagination
+│       ├── services/
+│       │   ├── startup_service.py         # Default-bot idempotent init
+│       │   ├── auth_service.py
+│       │   ├── conversation_service.py
+│       │   ├── chat_service.py            # Orchestrates send-message flow
+│       │   ├── llm_service.py
+│       │   └── rate_limit_service.py
+│       ├── integrations/
+│       │   ├── ai_provider.py             # LLMProvider protocol + implementation
+│       │   └── redis_client.py
+│       └── migrations/
+│           ├── env.py
+│           └── versions/
+│   └── tests/
+│       ├── conftest.py
+│       ├── unit/
+│       │   ├── test_chat_service.py
+│       │   └── test_security.py
+│       ├── integration/
+│       │   ├── test_auth_api.py
+│       │   ├── test_chat_api.py
+│       │   └── test_conversations_api.py
+│       └── fixtures/
+│
+├── sdk/
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── tsup.config.ts
+│   ├── README.md
+│   └── src/
+│       ├── types.ts                       # Public TypeScript types & interfaces
+│       ├── event_emitter.ts
+│       ├── transport.ts                   # ApiClient (fetch, auth headers, errors)
+│       ├── conversation_store.ts          # sessionStorage, message state
+│       ├── client.ts                      # Chatbot public class
+│       ├── ui/
+│       │   ├── chat_widget.ts             # Web Component root
+│       │   ├── message_list.ts
+│       │   ├── message_input.ts
+│       │   └── styles.ts                  # CSS custom properties
+│       └── index.ts                       # Package exports
+│
+├── demo/
+│   ├── package.json
+│   ├── index.html
+│   └── src/
+│       ├── main.ts
+│       └── styles.css
+│
+├── docker-compose.yml
+├── Makefile
+├── README.md
+├── .gitignore
+├── .env.example
+└── .github/
+    └── workflows/
+        └── ci.yml
+```
+
+---
+
+## Data Model
+
+```mermaid
+erDiagram
+    USERS {
+        uuid id PK
+        string email "unique"
+        string hashed_password
+        bool is_active
+        timestamp created_at
+        timestamp updated_at
+    }
+    BOTS {
+        uuid id PK
+        uuid owner_id FK
+        string name
+        text system_prompt
+        string model
+        jsonb configuration
+        timestamp created_at
+        timestamp updated_at
+    }
+    CONVERSATIONS {
+        uuid id PK
+        uuid bot_id FK
+        uuid user_id FK "nullable"
+        string external_user_id "nullable"
+        jsonb metadata
+        timestamp created_at
+        timestamp updated_at
+    }
+    MESSAGES {
+        uuid id PK
+        uuid conversation_id FK
+        string role "user|assistant|system"
+        text content
+        string provider_message_id
+        int token_count
+        timestamp created_at
+    }
+    USERS ||--o{ BOTS : owns
+    BOTS ||--o{ CONVERSATIONS : has
+    USERS ||--o{ CONVERSATIONS : participates
+    CONVERSATIONS ||--o{ MESSAGES : contains
+```
+
+**Required indexes:** `conversations.bot_id`, `conversations.user_id`, `messages.conversation_id`, `messages.created_at`
+
+---
+
+## API Contract
+
+### Auth endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/auth/register` | — | Create platform user |
+| POST | `/api/v1/auth/login` | — | Returns platform JWT |
+| POST | `/api/v1/auth/session_token` | Platform JWT | Returns short-lived SDK token |
+| GET | `/api/v1/health` | — | Health check |
+
+### Conversation & chat endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/conversations` | SDK token | Create conversation |
+| POST | `/api/v1/conversations/{id}/messages` | SDK token | Send message → AI response |
+| GET | `/api/v1/conversations/{id}/messages` | SDK token | Get message history |
+
+### Error format (all endpoints)
+
+```json
+{
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "Too many messages. Please try again later."
+  }
+}
+```
+
+| HTTP | Code |
+|---|---|
+| 400 | `INVALID_MESSAGE` / `INVALID_REQUEST` |
+| 401 | `UNAUTHORIZED` |
+| 403 | `FORBIDDEN` |
+| 404 | `CONVERSATION_NOT_FOUND` |
+| 429 | `RATE_LIMITED` |
+| 502 | `AI_PROVIDER_ERROR` |
+| 500 | `SERVER_ERROR` |
+
+---
+
+## SDK Public API
+
+```ts
+const bot = new Chatbot({
+  endpoint: "https://api.example.com",
+  bot_id: "bot_123",
+  token: "session-token",
+  welcome_message: "Hi! How can I help?",
+  theme: { primary_color: "#2563eb" }
+});
+
+bot.mount("#chatbot");
+
+// Methods
+bot.open(); bot.close(); bot.toggle();
+await bot.send_message("Hello");
+await bot.clear_conversation();
+bot.destroy();
+
+// Events (each returns unsubscribe fn)
+const unsub = bot.on("message", (msg) => {});
+bot.on("error", (err) => {});
+bot.on("conversation_created", ({ conversation_id }) => {});
+```
+
+---
+
+## Implementation Phases
+
+> [!NOTE]
+> Each phase has a clear deliverable. Do not begin the next phase until the current deliverable is verified.
+
+---
+
+### Phase 1 — Repository & Contracts
+**Goal:** The project builds. All types and schemas are defined before any logic is written.
+
+#### 1.1 Monorepo scaffold
+- [ ] Create `chatbot-platform/` root with `backend/`, `sdk/`, `demo/`, `docker-compose.yml`, `.gitignore`, root `README.md`
+- [ ] Add `.env.example` at root and `backend/.env.example`
+- [ ] Initialize git repository
+
+#### 1.2 Docker Compose (infrastructure first)
+- [ ] Define `postgres:16` service (port 5432, named volume)
+- [ ] Define `redis:7` service (port 6379)
+- [ ] Verify `docker compose up -d postgres redis` succeeds
+
+#### 1.3 Backend project config
+- [ ] Create `backend/pyproject.toml` with all core and dev dependencies
+- [ ] Install: `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `psycopg[binary]`, `alembic`, `httpx`, `redis`, `python-jose`, `passlib[bcrypt]`, `python-multipart`
+- [ ] Install dev: `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`
+- [ ] Install AI provider SDK (official package)
+- [ ] Configure `ruff` and `mypy` in `pyproject.toml`
+
+#### 1.4 SDK project config
+- [ ] Create `sdk/package.json` with `tsup`, `typescript`, `vitest`, `playwright` as dev deps
+- [ ] Create `sdk/tsconfig.json`
+- [ ] Create `sdk/tsup.config.ts`
+- [ ] Create `demo/package.json`
+
+#### 1.5 Define all contracts (types first, no logic)
+- [ ] Write `sdk/src/types.ts` — `ChatbotOptions`, `ChatbotTheme`, `Message`, `ChatbotErrorCode`
+- [ ] Write `backend/app/schemas/auth.py` — `RegisterRequest`, `LoginRequest`, `LoginResponse`, `SessionTokenRequest`, `SessionTokenResponse`
+- [ ] Write `backend/app/schemas/conversation.py` — `CreateConversationRequest`, `ConversationResponse`
+- [ ] Write `backend/app/schemas/message.py` — `MessageResponse`
+- [ ] Write `backend/app/schemas/chat.py` — `SendMessageRequest`, `SendMessageResponse`
+- [ ] Write `backend/app/schemas/common.py` — `ErrorDetail`, `ErrorResponse`
+
+#### 1.6 CI skeleton
+- [ ] Add `.github/workflows/ci.yml` — runs `ruff check`, `mypy`, `pytest`, `npm test`, `npm run build`
+
+**✅ Deliverable:** Repo builds cleanly. All SDK types and backend schemas are defined and reviewed.
+
+---
+
+### Phase 2 — Backend Foundation
+**Goal:** A running FastAPI server with config, DB, auth, and a startup-initialized default bot.
+
+#### 2.1 App configuration
+- [ ] Implement `app/core/config.py` with `pydantic-settings` `Settings` class
+- [ ] Fields: `database_url`, `redis_url`, `ai_provider_api_key`, `ai_provider_model`, `jwt_secret`, `session_token_secret`, `allowed_origins`, `demo_session_token`
+- [ ] `get_settings()` with `@lru_cache`
+
+#### 2.2 Structured logging
+- [ ] Implement `app/core/logging.py` — JSON structured logs, request ID support
+- [ ] No secrets (keys, passwords, JWTs) in logs
+
+#### 2.3 Database setup
+- [ ] Implement `app/database/base.py` — `DeclarativeBase`
+- [ ] Implement `app/database/session.py` — `AsyncEngine`, `AsyncSession`, `get_session` dependency
+- [ ] Implement `app/models/user.py`, `bot.py`, `conversation.py`, `message.py`
+- [ ] Configure `alembic.ini` and `migrations/env.py` for async
+- [ ] Generate and run first migration: users, bots, conversations, messages + indexes
+
+#### 2.4 Security utilities
+- [ ] Implement `app/core/security.py`:
+  - `hash_password(plain)` → `bcrypt` hash
+  - `verify_password(plain, hash)` → bool
+  - `create_platform_jwt(user_id)` → signed JWT (iss, sub, exp, aud claims)
+  - `decode_platform_jwt(token)` → payload or raise
+  - `create_session_token(bot_id)` → short-lived JWT (15 min)
+  - `decode_session_token(token)` → payload or raise
+
+#### 2.5 Global error handler
+- [ ] Implement `app/core/errors.py` — FastAPI exception handler that always returns `ErrorResponse` shape; never exposes stack traces
+
+#### 2.6 FastAPI app entry point
+- [ ] Implement `app/main.py`:
+  - Create `FastAPI` app
+  - Add CORS middleware (origins from `Settings.allowed_origins`)
+  - Add request-ID middleware
+  - Register `api/router.py`
+  - Register startup event → call `startup_service`
+  - Register global error handlers
+
+#### 2.7 Startup service
+- [ ] Implement `app/services/startup_service.py`:
+  - Check if any `Bot` row exists in DB
+  - If none: create the default bot using `system_prompt` from env or config
+  - Must be idempotent (safe to call on every restart)
+
+#### 2.8 Health check
+- [ ] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity
+
+#### 2.9 Auth service & routes
+- [ ] Implement `app/services/auth_service.py`:
+  - `register_user(email, password)` — creates user, returns user record
+  - `login_user(email, password)` — verifies password, returns platform JWT
+  - `create_session_token(bot_id, user)` — validates bot ownership, returns short-lived token
+- [ ] Implement `app/api/v1/auth.py`:
+  - `POST /api/v1/auth/register`
+  - `POST /api/v1/auth/login`
+  - `POST /api/v1/auth/session_token` (requires platform JWT)
+- [ ] Implement `app/api/dependencies.py`:
+  - `get_current_platform_user` — decodes platform JWT, loads user
+  - `get_session_claims` — decodes SDK session token
+
+#### 2.10 Repository layer
+- [ ] Implement `app/database/repositories/conversation_repository.py`
+- [ ] Implement `app/database/repositories/message_repository.py`
+
+#### 2.11 Conversation & message routes (no AI yet)
+- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`
+- [ ] Implement `app/api/v1/conversations.py`:
+  - `POST /api/v1/conversations` (requires session token)
+  - `GET /api/v1/conversations/{id}/messages` (requires session token + ownership check)
+
+#### 2.12 Rate limiting
+- [ ] Implement `app/integrations/redis_client.py`
+- [ ] Implement `app/services/rate_limit_service.py` — per-token sliding window counter in Redis
+
+**✅ Deliverable:** Backend starts via `uvicorn`, migrations run, `POST /auth/register` + `POST /auth/login` + `POST /auth/session_token` + `POST /conversations` work end-to-end.
+
+---
+
+### Phase 3 — AI Integration & Core Chat Flow
+**Goal:** Full round-trip: send message → LLM → response stored in DB → returned to caller.
+
+#### 3.1 AI provider adapter
+- [ ] Define `LLMProvider` protocol in `app/integrations/ai_provider.py`:
+  ```python
+  class LLMProvider(Protocol):
+      async def generate_response(
+          self, messages: list[dict], system_prompt: str | None = None
+      ) -> str: ...
+  ```
+- [ ] Implement concrete provider class using official SDK
+- [ ] Load API key from `Settings`; never log or return it
+
+#### 3.2 LLM service
+- [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`
+
+#### 3.3 Chat service (orchestrator)
+- [ ] Implement `app/services/chat_service.py`:
+  1. Validate session token ownership of conversation
+  2. Apply rate limit
+  3. Persist user message
+  4. Load full conversation history
+  5. Call `llm_service.generate_response(history, bot.system_prompt)`
+  6. Persist assistant message
+  7. Return both messages
+
+#### 3.4 Chat route
+- [ ] Implement `app/api/v1/chat.py`:
+  - `POST /api/v1/conversations/{id}/messages` — thin handler calling `ChatService`
+  - Validate message length (max 4000 chars)
+  - Return `SendMessageResponse` with `user_message` + `assistant_message`
+
+#### 3.5 Message length & body size limits
+- [ ] Add `max_length` validation to `SendMessageRequest` via Pydantic `Field`
+- [ ] Add FastAPI body size middleware or uvicorn `limit_concurrency`
+
+**✅ Deliverable:** `curl` a message → LLM responds → both messages saved to DB → correct JSON returned.
+
+---
+
+### Phase 4 — SDK Transport & State
+**Goal:** TypeScript SDK can communicate with the backend without any UI.
+
+#### 4.1 API client (`transport.ts`)
+- [ ] `ApiClient` class:
+  - Stores `endpoint`, `bot_id`, `token`
+  - Sets `Authorization: Bearer <token>` header on all requests
+  - Implements request timeout (configurable, default 30s)
+  - Normalizes HTTP errors → typed `ChatbotError` using both status code and `error.code` from body
+  - Methods: `createConversation()`, `sendMessage(convId, content)`, `getMessages(convId)`
+
+#### 4.2 Event emitter (`event_emitter.ts`)
+- [ ] `EventEmitter` class with `on(event, handler)` → returns unsubscribe function
+- [ ] Events: `open`, `close`, `message`, `conversation_created`, `error`
+
+#### 4.3 Conversation store (`conversation_store.ts`)
+- [ ] `ConversationStore` class:
+  - Persist / restore `conversation_id` from `sessionStorage`
+  - In-memory `messages: Message[]` array
+  - `loadHistory(messages)` — populate from API response
+  - `addMessage(message)` — append and notify
+
+#### 4.4 Chatbot client (`client.ts`) — headless
+- [ ] `Chatbot` class (no UI yet):
+  - Constructor accepts `ChatbotOptions`, wires `ApiClient`, `EventEmitter`, `ConversationStore`
+  - `initialize()` — restore or create conversation, load history
+  - `send_message(content)` — validates, calls `ApiClient`, updates store, emits events
+  - `clear_conversation()` — resets store, creates new conversation
+  - `destroy()` — removes listeners, clears state
+
+**✅ Deliverable:** SDK test script can create a conversation and exchange messages with the backend purely via TypeScript API (no DOM).
+
+---
+
+### Phase 5 — Chat Widget (UI)
+**Goal:** Fully interactive embeddable widget using Web Components + Shadow DOM.
+
+#### 5.1 Web Component root (`chat_widget.ts`)
+- [ ] Define `<chatbot-widget>` custom element
+- [ ] Attach Shadow DOM
+- [ ] Render widget shell: launcher button + collapsible panel
+- [ ] Wire to `Chatbot` client instance passed in via property
+
+#### 5.2 Message list (`message_list.ts`)
+- [ ] Scrollable message list inside Shadow DOM
+- [ ] User bubble (right-aligned) and assistant bubble (left-aligned)
+- [ ] Auto-scroll to latest message
+- [ ] ARIA live region for new assistant messages
+
+#### 5.3 Message input (`message_input.ts`)
+- [ ] Textarea with `Enter` to send, `Shift+Enter` for newline
+- [ ] Send button (disabled when empty or loading)
+- [ ] Disabled + loading spinner state while awaiting response
+
+#### 5.4 Loading & error states
+- [ ] Loading indicator (animated dots or spinner)
+- [ ] Error message banner with retry button
+- [ ] Emit `error` event on failure; preserve failed user message in input
+
+#### 5.5 Theming (`styles.ts`)
+- [ ] CSS custom properties inside `:host`:
+  ```css
+  --chatbot-primary-color: #2563eb;
+  --chatbot-background-color: #ffffff;
+  --chatbot-text-color: #111827;
+  --chatbot-border-radius: 16px;
+  --chatbot-width: 360px;
+  --chatbot-height: 560px;
+  ```
+- [ ] Apply theme values from `ChatbotOptions.theme` to custom properties
+
+#### 5.6 Accessibility
+- [ ] Semantic `<button>` elements with `aria-label`
+- [ ] Visible focus indicators
+- [ ] Keyboard navigation for all interactive elements
+- [ ] Announce loading + error states to screen readers
+- [ ] Sufficient color contrast ratios
+
+#### 5.7 `mount()` implementation
+- [ ] `bot.mount(target)` — resolves selector or `HTMLElement`, registers custom element, appends `<chatbot-widget>` to target
+- [ ] `open()`, `close()`, `toggle()` — drive the widget panel state
+- [ ] `destroy()` — remove element from DOM, clean up listeners
+
+**✅ Deliverable:** User can type in the demo app, send a message, and receive an AI response through the widget.
+
+---
+
+### Phase 6 — Public API, Package Exports & Demo
+**Goal:** Clean, documented public API. Demo app works against local backend.
+
+#### 6.1 Package exports (`index.ts`)
+- [ ] Export `Chatbot` class
+- [ ] Export all public types: `ChatbotOptions`, `ChatbotTheme`, `Message`, `ChatbotErrorCode`, event types
+- [ ] No internal implementation details exported
+
+#### 6.2 SDK build
+- [ ] `tsup.config.ts` — builds ESM + CJS + `.d.ts` declaration files
+- [ ] `package.json` `main`, `module`, `types`, `exports` fields set correctly
+
+#### 6.3 Demo application
+- [ ] `demo/index.html` — minimal page with `<div id="chatbot">`
+- [ ] `demo/src/main.ts` — reads `VITE_SESSION_TOKEN` and `VITE_ENDPOINT` from env; mounts bot
+- [ ] Demo `.env` reads `DEMO_SESSION_TOKEN` from backend env (never committed)
+
+**✅ Deliverable:** Developers can use the full SDK through a small documented API. Demo runs against local backend.
+
+---
+
+### Phase 7 — Testing & Hardening
+**Goal:** All critical paths covered by automated tests. Security review passed.
+
+#### 7.1 Backend unit tests
+- [ ] `test_security.py` — password hashing, JWT sign/verify, expired token rejection
+- [ ] `test_chat_service.py` — conversation flow, rate limit enforcement, AI error handling
+- [ ] `test_auth_service.py` — duplicate email, wrong password
+- [ ] `test_rate_limit_service.py` — counter increments, limit enforcement
+
+#### 7.2 Backend integration tests
+- [ ] `test_auth_api.py` — register, login, session_token happy + error paths
+- [ ] `test_conversations_api.py` — create, ownership check, unauthorized access
+- [ ] `test_chat_api.py` — send message, history, rate limiting, invalid payload, AI provider failure
+
+#### 7.3 SDK unit tests (Vitest)
+- [ ] `ApiClient` — request construction, auth headers, error normalization
+- [ ] `ConversationStore` — sessionStorage persistence and restore
+- [ ] `EventEmitter` — subscribe, emit, unsubscribe
+- [ ] `Chatbot` client — initialization, send_message flow, error propagation
+
+#### 7.4 Browser / E2E tests (Playwright)
+- [ ] Widget mounts on `bot.mount()`
+- [ ] Widget opens and closes
+- [ ] Sending a message shows user bubble + assistant response
+- [ ] Loading state appears during request
+- [ ] Error banner shows on network failure with retry
+- [ ] Conversation persists after page refresh (sessionStorage)
+- [ ] Keyboard navigation: Tab focus, Enter to send
+- [ ] Mobile viewport layout
+
+#### 7.5 Security checklist
+- [ ] AI provider key never appears in SDK bundle or browser network traffic
+- [ ] Session token expires (15 min), platform JWT expires (1 hr)
+- [ ] All requests validate conversation ownership
+- [ ] Error responses never include stack traces or internal paths
+- [ ] Rate limiting returns `429` with `RATE_LIMITED` code
+- [ ] Passwords hashed with bcrypt, never logged
+- [ ] CORS allows only explicit origins
+- [ ] Message body size capped
+
+**✅ Deliverable:** MVP passes all automated tests. Security checklist signed off.
+
+---
+
+### Phase 8 — Deployment & Publishing
+**Goal:** External developer can `npm install` and point at a live backend.
+
+#### 8.1 Backend deployment
+- [ ] Finalize `backend/Dockerfile` (multi-stage, non-root user)
+- [ ] Update `docker-compose.yml` with `api` service
+- [ ] Deploy to cloud (managed PostgreSQL, managed Redis, HTTPS)
+- [ ] Set all env vars via secrets manager (never in image)
+- [ ] Run `alembic upgrade head` as part of deploy step
+- [ ] Confirm health check returns `{"status": "ok"}`
+- [ ] Enable structured logging + error monitoring
+
+#### 8.2 SDK publishing
+- [ ] Run `npm run build` — verify ESM + CJS + declarations output
+- [ ] `npm publish --access public`
+- [ ] Tag release `v0.1.0` in git
+
+#### 8.3 CI/CD
+- [ ] CI: on every PR — `ruff check`, `mypy`, `pytest --cov`, `npm test`, `npm run build`
+- [ ] CD: on tag push — build Docker image, deploy backend, publish SDK to npm
+
+#### 8.4 Documentation
+- [ ] Root `README.md` — overview, architecture diagram
+- [ ] `sdk/README.md` — installation, quick-start (5-line example), full API reference
+- [ ] Document all `ChatbotOptions`, `ChatbotTheme`, methods, events
+- [ ] Add local dev setup instructions (Docker Compose, env vars, demo startup)
+
+**✅ Deliverable:** External developer can `npm install`, get a session token, and have a working chatbot in their app.
+
+---
+
+## Definition of Done (MVP)
+
+- [ ] Developer installs SDK with `npm install`
+- [ ] Platform user can register and log in
+- [ ] Authenticated app obtains a short-lived SDK session token
+- [ ] Widget mounts with ≤ 5 lines of code
+- [ ] User can send and receive text messages
+- [ ] Conversations have unique IDs
+- [ ] Message history persists on the backend (PostgreSQL)
+- [ ] SDK handles loading, errors, and retries gracefully
+- [ ] Widget is usable on desktop and mobile
+- [ ] UI is keyboard accessible
+- [ ] Private AI credentials never reach the browser
+- [ ] SDK ships TypeScript declaration files
+- [ ] Unit, integration, and browser tests pass
+- [ ] README contains a working quick-start example
+- [ ] Demo works against the deployed backend
+
+---
+
+## Future Roadmap
+
+```mermaid
+flowchart LR
+    V01["v0.1 MVP\nCore chat flow"] --> V02["v0.2\nStreaming SSE\nCustom launcher\nMore theme options"]
+    V02 --> V03["v0.3\nWebhooks\nUsage limits\nAnalytics events\nMulti-bot config"]
+    V03 --> V04["v0.4\nFile uploads\nFunction calling\nRAG / doc search\nHuman handoff"]
+    V04 --> V10["v1.0\nStable public API\nFramework adapters\nProduction docs\nSLA support"]
+```
+
+> [!TIP]
+> Only move to v0.2 streaming after the core request path (`SDK → FastAPI → LLM → DB → SDK`) is fully reliable and tested. Do not add LangChain, vector databases, agent frameworks, or microservices until streaming is stable.

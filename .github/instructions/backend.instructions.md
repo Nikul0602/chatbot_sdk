@@ -1,0 +1,17 @@
+---
+applyTo: "backend/**/*.py,backend/pyproject.toml,requirements.txt"
+description: "Backend-specific rules for the Python/FastAPI service and its dependency configuration."
+---
+
+# Backend rules
+
+Read `AGENTS.md`, `docs/agent-context/PROJECT.md`, `DECISIONS.md`, and
+`WORKFLOW.md` before changing backend code or Python dependencies.
+
+- Keep HTTP routes thin and place business logic in services.
+- Validate external input with Pydantic schemas.
+- Keep provider integrations behind backend adapters; never expose provider keys
+  or raw provider errors to browser clients.
+- Treat PostgreSQL as durable state and Redis as temporary/rate-limit state.
+- Update or add focused tests with behavior changes when the testing phase and
+  tooling are available.

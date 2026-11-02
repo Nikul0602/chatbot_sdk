@@ -1,0 +1,90 @@
+# Chatbot Platform Agent Instructions
+
+## Purpose and authority
+
+This is a self-hosted chatbot platform with a Python/FastAPI backend, a
+TypeScript browser SDK, and an optional demo application. The repository has no
+standalone customer dashboard or administration frontend.
+
+Follow this authority order when sources disagree:
+
+1. The current user request and explicit approval boundaries
+2. This file and applicable nested agent instructions
+3. `MASTER_IMPLEMENTATION_PLAN.md` for implementation scope and phase order
+4. `docs/agent-context/` for durable decisions, workflow, and current status
+5. Current source code, manifests, tests, and observed command output
+
+`CHATBOT_SDK_IMPLEMENTATION_PLAN.md` and
+`PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md` are historical inputs to the master
+plan; they are not independent implementation authority.
+
+## Before working
+
+1. Read `docs/agent-context/README.md`.
+2. Read the context file relevant to the task:
+   - `PROJECT.md` for architecture or repository orientation
+   - `DECISIONS.md` for product, provider, and security decisions
+   - `WORKFLOW.md` for planning, edits, validation, and approvals
+   - `STATUS.md` before implementation, verification, or reporting progress
+3. For phase work, read the applicable section of
+   `MASTER_IMPLEMENTATION_PLAN.md` before editing.
+4. Inspect `git status` and the relevant current files. Do not assume a planned
+   artifact exists or that a planned check has passed.
+
+At the beginning of a repository task, provide a concise preflight summary that
+names the context files loaded, the relevant implementation phase, and any
+verification/tooling limitation that affects the task. If a required context
+file cannot be accessed, state that before proceeding.
+
+Read only the context that affects the task. Do not load the entire repository
+or every planning document for a small, isolated change.
+
+## Working rules
+
+- Keep planning, implementation, verification, commits, deployment, and external
+  side effects as separately authorized activities.
+- Implement only the user-approved phase or scope. Do not begin the next phase
+  automatically.
+- Preserve unrelated user changes in a dirty worktree.
+- Use the smallest safe change. Do not rewrite the master plan or historical
+  documents unless the user requests it.
+- Treat unexecuted checks as unverified. Report unavailable tools, missing
+  credentials, and blockers accurately.
+- Keep secrets out of source, logs, client-side SDK options, and error responses.
+- Do not put private AI-provider keys in the browser SDK. Self-hosting users
+  configure provider credentials in backend environment variables or deployment
+  secrets.
+- Use Pydantic models and typed interfaces at external boundaries. Add
+  dependencies only when the selected implementation requires them.
+
+## Provider direction
+
+Provider adapters are planned for OpenAI, Gemini, Claude, and OpenRouter. Keep
+provider-specific behavior behind backend adapters and normalized platform
+contracts. The provider-selection and credential-storage implementation is not
+approved or present yet.
+
+## Verification and handoff
+
+Run focused checks that are available for the changed area, then run broader
+checks when the environment supports them. State exactly what ran and its result.
+Do not claim a phase is complete until its acceptance criteria have observed
+evidence.
+
+For reusable repository-workflow requests, use the local
+`.agents/skills/repository-context/` skill when the environment supports
+repository-local skills.
+
+## Cross-agent entry points
+
+This file is the shared repository instruction source. Tool-specific entry
+points intentionally stay short and direct agents back here:
+
+- `.github/copilot-instructions.md` and `.github/instructions/` for GitHub Copilot
+- `GEMINI.md`, `.agents/rules/`, and `.agents/skills/` for Google Antigravity and
+  compatible Google coding agents
+- `.agents/skills/` for Codex and other agents that support repository-local skills
+
+An agent that does not automatically discover one of these conventions must be
+given `AGENTS.md` and `docs/agent-context/README.md` as conversation context by
+its user or workspace configuration.

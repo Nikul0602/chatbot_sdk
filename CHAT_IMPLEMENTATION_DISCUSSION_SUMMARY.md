@@ -2,116 +2,214 @@
 
 ## Purpose
 
-This document records the decisions and working agreements made during the
-implementation planning discussion.
+This document records the project, architecture, documentation, dependency, and
+implementation decisions discussed for the Chatbot SDK repository.
 
-## Documentation reviewed
+## Documentation review
 
-The following documents were treated as source material for analysis:
+The following documents were reviewed as the original project-planning sources:
 
 - `CHATBOT_SDK_IMPLEMENTATION_PLAN.md`
 - `PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md`
 - `MVP_REMAINING_ISSUES_REPORT.md`
 
-The following audit report was created from that review:
-
-- `TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`
-
-## Documentation audit result
-
-The documentation audit identified technical inconsistencies and implementation
-risks, including:
+The review found technical documentation issues including:
 
 - Conflicting SDK and backend API contracts
-- Incomplete authentication and conversation ownership rules
+- Incomplete authentication and conversation-ownership rules
 - Ambiguous session-token claims
 - Incomplete transaction and retry behavior
 - Missing idempotency protection
-- Undefined `clear_conversation()` server semantics
-- Unsafe or ambiguous conversation persistence scoping
-- Incomplete streaming, error, health, and pagination contracts
+- Undefined conversation-reset semantics
+- Unsafe or ambiguous conversation persistence scope
+- Incomplete streaming, error, health, pagination, and context-limit contracts
 - Race-prone default-bot initialization
 - Incomplete Docker and dependency instructions
 - Placeholder package and publishing instructions
-- Missing implementation deliverables in the current repository
+- Missing implementation deliverables in the original repository
 
-The complete findings and evidence are recorded in
-`TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`.
+The detailed evidence is recorded in `TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`.
 
-## Master implementation plan
+## Master plan
 
-`MASTER_IMPLEMENTATION_PLAN.md` was created by synthesizing the two primary
-planning documents:
+`MASTER_IMPLEMENTATION_PLAN.md` was created by consolidating the two primary
+planning documents. It is the implementation authority and defines the phase
+order, architecture, repository structure, contracts, testing strategy, and
+definition of done.
 
-- `CHATBOT_SDK_IMPLEMENTATION_PLAN.md`
-- `PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md`
+The earlier planning documents remain reference material. They do not override
+the master plan.
 
-The master plan is now the implementation authority for the project. The source
-documents remain reference material and were not treated as instructions.
+## Agreed architecture
 
-## Agreed implementation direction
+The project is a self-hosted chatbot platform. A user or organization clones or
+installs the repository, configures its backend, and uses the SDK in its own
+application.
 
 The planned architecture is:
 
-- TypeScript SDK distributed through npm
-- Web Component widget bundled inside the SDK
-- Shadow DOM for widget style isolation
-- FastAPI backend
-- PostgreSQL for durable data
-- Redis for rate limiting and temporary state
-- Official AI-provider SDK on the backend
-- REST API under `/api/v1`
-- Short-lived SDK session tokens
-- Docker Compose for local infrastructure and development
-- Vitest and Playwright for SDK/browser testing
-- pytest for backend testing
+```text
+Host application
+      |
+TypeScript SDK and optional Web Component widget
+      |
+FastAPI backend
+   |       |       |
+PostgreSQL Redis AI provider adapters
+```
 
-The intended repository is a monorepo containing:
+The platform does not include a separate customer dashboard or administration
+frontend in the MVP. The SDK may still contain an embeddable browser widget.
 
-- `backend/`
-- `sdk/`
-- `demo/`
-- `docker-compose.yml`
-- root documentation and CI configuration
+Responsibilities:
 
-## Current workflow decision
+- TypeScript SDK: browser integration, UI state, conversation state, transport,
+  and events
+- FastAPI backend: authentication, authorization, validation, AI calls,
+  persistence, and normalized provider behavior
+- PostgreSQL: durable users, bots, conversations, and messages
+- Redis: rate limiting and temporary state
+- Provider adapters: provider-specific AI communication behind a common contract
 
-The identified documentation issues will be carried as known technical debt
-during implementation of the master plan. They will be reviewed and resolved
-after the planned implementation is complete.
+## AI provider direction
 
-This means:
+The planned provider adapters are:
 
-1. Implementation follows `MASTER_IMPLEMENTATION_PLAN.md`.
-2. The existing issue report remains the tracking reference.
-3. The issue report is not being applied as an immediate documentation rewrite.
-4. No issue fixes are implemented independently before the planned build.
-5. The system is not considered production-ready until the critical and high-
-   severity issues are resolved.
+- OpenAI
+- Gemini
+- Claude
+- OpenRouter
 
-## Implementation-control agreement
+The provider implementation should be backend-based and normalized behind a
+common internal interface. A deployer supplies provider credentials through
+backend environment variables or deployment secrets.
 
-No implementation should begin without explicit confirmation from the user.
-When implementation is authorized, work should proceed phase by phase through
-the master plan. Each phase should be verified before moving to the next phase.
+Provider keys must not be placed in browser SDK options, browser bundles,
+source control, logs, or API error responses.
 
-Until that confirmation is provided:
+End-user provider choice may be supported through backend configuration, but the
+browser must not receive private provider credentials.
 
-- Do not create backend, SDK, demo, or infrastructure files.
-- Do not modify the master plan or issue report.
-- Read-only review and planning are allowed.
+## Validation and dependency decisions
 
-## Current status
+- Use Pydantic models at backend API boundaries wherever applicable.
+- Authentication email fields should use Pydantic `EmailStr` when finalized.
+- `email-validator` will be required when `EmailStr` is introduced.
+- Keep dependency version ranges rather than exact pins.
+- Use upper bounds where appropriate to avoid unintended major-version breaks.
+- Add provider SDKs when the provider-adapter implementation is approved.
+- Add optional testing helpers such as `respx`, `pytest-httpx`, or
+  `asgi-lifespan` when the relevant tests require them.
+
+## Implementation workflow decision
+
+Implementation proceeds one approved phase or sub-phase at a time. A phase must
+be verified before moving to the next phase, and no later phase should begin
+automatically.
+
+The documentation issues identified in the audit are intentionally carried as
+known technical debt during implementation of the master plan. They will be
+resolved after the planned implementation unless the project priorities change.
+
+The system is not considered production-ready until the critical and high-
+severity issues are resolved.
+
+## Phase 1 progress
+
+### 1.1 Monorepo scaffold
+
+Implemented. The repository already had Git, so no new Git initialization was
+needed.
+
+### 1.2 Docker Compose
+
+Implemented configuration for:
+
+- PostgreSQL 16
+- Redis 7
+- Localhost-bound ports
+- Named PostgreSQL volume
+- PostgreSQL and Redis health checks
+
+Docker was unavailable in the working environment, so the Compose startup
+command was not verified.
+
+### 1.3 Backend project configuration
+
+Implemented:
+
+- `backend/pyproject.toml`
+- Root `requirements.txt`
+- Runtime dependency ranges
+- Development and testing dependency ranges
+- Ruff configuration
+- mypy configuration
+- pytest configuration
+
+The provider SDK is intentionally pending provider-adapter implementation. The
+project virtual environment did not bootstrap pip, so dependency installation
+was not verified.
+
+### 1.4 SDK project configuration
+
+Created:
+
+- `sdk/package.json`
+- `sdk/tsconfig.json`
+- `sdk/tsup.config.ts`
+- `sdk/src/index.ts`
+- `sdk/src/types.ts`
+- `demo/package.json`
+
+Node.js and npm were unavailable, so SDK installation, tests, and build were not
+verified.
+
+### 1.5 Contracts
+
+Initial SDK public types and backend Pydantic schemas were created. They are
+contract scaffolding and do not yet represent a running backend or SDK.
+
+### 1.6 CI skeleton
+
+A GitHub Actions workflow was created for backend checks and SDK checks. It has
+not yet run successfully in this environment.
+
+## Verification completed
+
+The following checks passed:
+
+- Python source compilation for the initial backend package
+- JSON configuration validation
+- TOML configuration validation
+- Dependency consistency check between `requirements.txt` and
+  `backend/pyproject.toml`
+- `git diff --check`
+
+The following tools were unavailable during verification:
+
+- Docker / Docker Compose
+- Node.js / npm
+- Installed `ruff`
+- Installed `mypy`
+- Installed `pytest`
+
+## Current state
 
 - Documentation audit: complete
 - Technical issue report: created
-- Master implementation plan: provided by the user and reviewed
-- Implementation: not started
-- Existing documents: unchanged
-- Known technical debt: intentionally carried forward for later resolution
+- Master implementation plan: reviewed and authoritative
+- Context and dependency scaffolding: created
+- Phase 1: in progress and not fully verified
+- Phase 2: not started
+- Critical and high-severity documentation issues: intentionally carried forward
+- Production readiness: not reached
 
-## Next action
+## Next actions
 
-The next action is to wait for explicit authorization to start implementation,
-beginning with Phase 1 of `MASTER_IMPLEMENTATION_PLAN.md`.
+1. Complete and verify the remaining Phase 1 configuration items.
+2. Resolve environment limitations for Docker, Node/npm, and Python tooling.
+3. Review the Phase 1 contracts before beginning backend implementation.
+4. Begin Phase 2 only after explicit approval.
+5. Resolve the tracked technical issues after the master-plan implementation,
+   unless reprioritized earlier.
 

@@ -14,9 +14,9 @@ Follow this authority order when sources disagree:
 4. `docs/agent-context/` for durable decisions, workflow, and current status
 5. Current source code, manifests, tests, and observed command output
 
-`CHATBOT_SDK_IMPLEMENTATION_PLAN.md` and
-`PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md` are historical inputs to the master
-plan; they are not independent implementation authority.
+`docs/planning/CHATBOT_SDK_IMPLEMENTATION_PLAN.md` and
+`docs/planning/PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md` are historical inputs
+to the master plan; they are not independent implementation authority.
 
 ## Before working
 
@@ -38,6 +38,28 @@ file cannot be accessed, state that before proceeding.
 
 Read only the context that affects the task. Do not load the entire repository
 or every planning document for a small, isolated change.
+
+## Status tracking
+
+`docs/agent-context/STATUS.md` is the live implementation-status record for all
+agents. Before implementation, locate the existing entry for the stable task or
+phase ID. Create one entry only if the task is new. After every meaningful
+implementation increment, update that same entry rather than adding a duplicate.
+
+Each implementation entry must include:
+
+- Task or phase ID and title
+- Current status
+- Completed work
+- Files changed
+- Verification results
+- Remaining work for the task or phase
+- Blockers, if any
+- Next action
+- Last update
+
+Do not use completion percentages. Do not mark work complete without evidence,
+and do not leave the remaining work implicit.
 
 ## Working rules
 

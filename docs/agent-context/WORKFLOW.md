@@ -10,6 +10,29 @@
 4. Make only changes needed for that scope.
 5. Stop after the selected scope; do not start the next phase without approval.
 
+## Universal status protocol
+
+`docs/agent-context/STATUS.md` is the shared progress record for every agent.
+
+Before implementation:
+
+1. Identify the stable task or phase ID from the approved request or master plan.
+2. Find the existing `STATUS.md` entry for that ID.
+3. Create one entry only when the task is new.
+
+After every meaningful implementation increment, including partial work, failed
+verification, or a newly discovered blocker:
+
+1. Update the existing entry for the same task or phase.
+2. Record completed work and files changed.
+3. Record the verification that actually ran and its result.
+4. Explicitly record remaining work for the task or phase.
+5. Record blockers, the next action, and the last update.
+
+Do not create duplicate entries and do not use completion percentages. A task is
+complete only when its acceptance criteria have evidence; otherwise keep its
+entry in progress or blocked with the remaining work stated.
+
 ## Change discipline
 
 - Inspect the current worktree before editing.

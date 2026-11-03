@@ -15,3 +15,5 @@ Read `AGENTS.md`, `docs/agent-context/PROJECT.md`, `DECISIONS.md`, and
   approved phase changes the contract.
 - Use the backend's normalized API contracts rather than provider-specific
   response shapes.
+- Update the existing task or phase entry in `docs/agent-context/STATUS.md` after
+  meaningful implementation progress; include remaining work and verification.

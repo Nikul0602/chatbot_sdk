@@ -4,8 +4,8 @@
 
 Reviewed every tracked project file relevant to the implementation documentation:
 
-- `CHATBOT_SDK_IMPLEMENTATION_PLAN.md`
-- `PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md`
+- `../planning/CHATBOT_SDK_IMPLEMENTATION_PLAN.md`
+- `../planning/PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md`
 - `MVP_REMAINING_ISSUES_REPORT.md`
 - `.gitignore`
 

@@ -15,3 +15,5 @@ Read `AGENTS.md`, `docs/agent-context/PROJECT.md`, `DECISIONS.md`, and
 - Treat PostgreSQL as durable state and Redis as temporary/rate-limit state.
 - Update or add focused tests with behavior changes when the testing phase and
   tooling are available.
+- Update the existing task or phase entry in `docs/agent-context/STATUS.md` after
+  meaningful implementation progress; include remaining work and verification.

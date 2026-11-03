@@ -11,7 +11,7 @@ The following documents were reviewed as the original project-planning sources:
 
 - `CHATBOT_SDK_IMPLEMENTATION_PLAN.md`
 - `PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md`
-- `MVP_REMAINING_ISSUES_REPORT.md`
+- `../reports/MVP_REMAINING_ISSUES_REPORT.md`
 
 The review found technical documentation issues including:
 
@@ -28,11 +28,12 @@ The review found technical documentation issues including:
 - Placeholder package and publishing instructions
 - Missing implementation deliverables in the original repository
 
-The detailed evidence is recorded in `TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`.
+The detailed evidence is recorded in
+`../reports/TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`.
 
 ## Master plan
 
-`MASTER_IMPLEMENTATION_PLAN.md` was created by consolidating the two primary
+`../../MASTER_IMPLEMENTATION_PLAN.md` was created by consolidating the two primary
 planning documents. It is the implementation authority and defines the phase
 order, architecture, repository structure, contracts, testing strategy, and
 definition of done.

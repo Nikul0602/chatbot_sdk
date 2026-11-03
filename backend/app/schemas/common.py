@@ -1,10 +1,24 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
+
+ChatbotErrorCode = Literal[
+    "NETWORK_ERROR",
+    "INVALID_MESSAGE",
+    "INVALID_REQUEST",
+    "UNAUTHORIZED",
+    "FORBIDDEN",
+    "CONVERSATION_NOT_FOUND",
+    "RATE_LIMITED",
+    "AI_PROVIDER_ERROR",
+    "SERVER_ERROR",
+]
 
 
 class ErrorDetail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    code: str
+    code: ChatbotErrorCode
     message: str
 
 

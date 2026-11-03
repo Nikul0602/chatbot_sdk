@@ -47,5 +47,5 @@ npm run build
 
 Implementation follows [`MASTER_IMPLEMENTATION_PLAN.md`](MASTER_IMPLEMENTATION_PLAN.md)
 phase by phase. Known technical debt is tracked in
-[`TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`](TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md)
+[`docs/reports/TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md`](docs/reports/TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md)
 and will be resolved after the planned implementation is complete.

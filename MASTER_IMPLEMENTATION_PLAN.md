@@ -280,40 +280,41 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 **Goal:** The project builds. All types and schemas are defined before any logic is written.
 
 #### 1.1 Monorepo scaffold
-- [ ] Create `chatbot-platform/` root with `backend/`, `sdk/`, `demo/`, `docker-compose.yml`, `.gitignore`, root `README.md`
-- [ ] Add `.env.example` at root and `backend/.env.example`
-- [ ] Initialize git repository
+- [x] Create `chatbot-platform/` root with `backend/`, `sdk/`, `demo/`, `docker-compose.yml`, `.gitignore`, root `README.md`
+- [x] Add `.env.example` at root and `backend/.env.example`
+- [x] Initialize git repository
 
 #### 1.2 Docker Compose (infrastructure first)
-- [ ] Define `postgres:16` service (port 5432, named volume)
-- [ ] Define `redis:7` service (port 6379)
-- [ ] Verify `docker compose up -d postgres redis` succeeds
+- [x] Define `postgres:16` service (port 5432, named volume)
+- [x] Define `redis:7` service (port 6379)
+- [ ] Verify `docker compose up -d postgres redis` succeeds (pending; deferred until implementation is complete)
 
 #### 1.3 Backend project config
-- [ ] Create `backend/pyproject.toml` with all core and dev dependencies
-- [ ] Install: `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `psycopg[binary]`, `alembic`, `httpx`, `redis`, `python-jose`, `passlib[bcrypt]`, `python-multipart`
-- [ ] Install dev: `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`
-- [ ] Install AI provider SDK (official package)
-- [ ] Configure `ruff` and `mypy` in `pyproject.toml`
+- [x] Create `backend/pyproject.toml` with all core and dev dependencies
+- [x] Install: `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `psycopg[binary]`, `alembic`, `httpx`, `redis`, `python-jose`, `passlib[bcrypt]`, `python-multipart`
+- [x] Install dev: `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`
+- [x] Install AI provider SDKs (official packages)
+- [x] Configure `ruff` and `mypy` in `pyproject.toml`
 
 #### 1.4 SDK project config
-- [ ] Create `sdk/package.json` with `tsup`, `typescript`, `vitest`, `playwright` as dev deps
-- [ ] Create `sdk/tsconfig.json`
-- [ ] Create `sdk/tsup.config.ts`
-- [ ] Create `demo/package.json`
+- [x] Create `sdk/package.json` with `tsup`, `typescript`, `vitest`, `playwright` as dev deps
+- [x] Create `sdk/tsconfig.json`
+- [x] Create `sdk/tsup.config.ts`
+- [x] Create `demo/package.json`
+- [ ] Install SDK npm dependencies and verify `npm run build` (pending; deferred until implementation is complete)
 
 #### 1.5 Define all contracts (types first, no logic)
-- [ ] Write `sdk/src/types.ts` — `ChatbotOptions`, `ChatbotTheme`, `Message`, `ChatbotErrorCode`
-- [ ] Write `backend/app/schemas/auth.py` — `RegisterRequest`, `LoginRequest`, `LoginResponse`, `SessionTokenRequest`, `SessionTokenResponse`
-- [ ] Write `backend/app/schemas/conversation.py` — `CreateConversationRequest`, `ConversationResponse`
-- [ ] Write `backend/app/schemas/message.py` — `MessageResponse`
-- [ ] Write `backend/app/schemas/chat.py` — `SendMessageRequest`, `SendMessageResponse`
-- [ ] Write `backend/app/schemas/common.py` — `ErrorDetail`, `ErrorResponse`
+- [x] Write `sdk/src/types.ts` — `ChatbotOptions`, `ChatbotTheme`, `Message`, `ChatbotErrorCode`
+- [x] Write `backend/app/schemas/auth.py` — `RegisterRequest`, `LoginRequest`, `LoginResponse`, `SessionTokenRequest`, `SessionTokenResponse`
+- [x] Write `backend/app/schemas/conversation.py` — `CreateConversationRequest`, `ConversationResponse`
+- [x] Write `backend/app/schemas/message.py` — `MessageResponse`
+- [x] Write `backend/app/schemas/chat.py` — `SendMessageRequest`, `SendMessageResponse`
+- [x] Write `backend/app/schemas/common.py` — `ErrorDetail`, `ErrorResponse`
 
 #### 1.6 CI skeleton
-- [ ] Add `.github/workflows/ci.yml` — runs `ruff check`, `mypy`, `pytest`, `npm test`, `npm run build`
+- [x] Add `.github/workflows/ci.yml` — runs `ruff check`, `mypy`, `pytest`, `npm test`, `npm run build`
 
-**✅ Deliverable:** Repo builds cleanly. All SDK types and backend schemas are defined and reviewed.
+**Deliverable:** Repository structure, configurations, SDK types, and backend schemas are defined and reviewed. Build verification remains pending until SDK dependencies can be installed and the build is run.
 
 ---
 

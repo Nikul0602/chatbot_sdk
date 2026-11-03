@@ -23,7 +23,12 @@ jobs:
       - name: Mypy
         run: mypy app
       - name: Tests
-        run: pytest
+        run: |
+          if find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            pytest
+          else
+            echo "No backend tests found yet; skipping pytest."
+          fi
 
   sdk:
     runs-on: ubuntu-latest
@@ -38,6 +43,6 @@ jobs:
       - name: Install SDK dependencies
         run: npm install
       - name: Tests
-        run: npm test
+        run: npm test -- --passWithNoTests
       - name: Build
         run: npm run build

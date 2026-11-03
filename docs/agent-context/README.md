@@ -21,6 +21,14 @@ copied into prompts or source code.
 - `WORKFLOW.md`: approval, editing, and verification process
 - `STATUS.md`: observed implementation and verification state
 
+## Status update rule
+
+`STATUS.md` contains one entry per stable task or phase ID. Every agent updates
+the existing entry after meaningful implementation progress; it must not create
+a second entry for the same task. Each entry records completed work, files
+changed, verification, remaining work, blockers, next action, and last update.
+Completion percentages are not used.
+
 Update a context file only when a user decision, observed verification result, or
 material repository change would otherwise cause future agents to make a wrong
 decision. Do not use these files as a task log.

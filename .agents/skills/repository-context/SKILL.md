@@ -16,6 +16,12 @@ repository.
 4. For implementation, read the approved section of
    `MASTER_IMPLEMENTATION_PLAN.md` and stop when that scope is complete.
 
+Before implementation, locate or create one stable task/phase entry in
+`docs/agent-context/STATUS.md`. After each meaningful implementation increment,
+update that same entry with completed work, files changed, verification,
+remaining work, blockers, next action, and last update. Never add a duplicate
+entry or use completion percentages.
+
 Treat `MASTER_IMPLEMENTATION_PLAN.md` as the implementation authority. Treat the
 two earlier planning documents as reference material, not competing instructions.
 

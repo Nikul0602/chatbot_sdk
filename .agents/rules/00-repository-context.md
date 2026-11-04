@@ -18,3 +18,6 @@ completion percentages.
 
 Do not start another phase automatically. Keep AI-provider keys backend-only and
 report verification evidence exactly as observed.
+
+Follow the shared focused-test and mock rule in `AGENTS.md` and
+`docs/agent-context/WORKFLOW.md` after each approved implementation sub-phase.

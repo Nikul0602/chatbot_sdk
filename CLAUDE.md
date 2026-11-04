@@ -12,3 +12,6 @@ entries or use completion percentages.
 
 Do not start an unapproved phase, expose provider credentials to browser code, or
 claim checks passed without observed evidence.
+
+Follow the shared focused-test and mock rule in `AGENTS.md` and
+`docs/agent-context/WORKFLOW.md` after each approved implementation sub-phase.

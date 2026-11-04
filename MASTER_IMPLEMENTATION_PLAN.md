@@ -322,20 +322,21 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 **Goal:** A running FastAPI server with config, DB, auth, and a startup-initialized default bot.
 
 #### 2.1 App configuration
-- [ ] Implement `app/core/config.py` with `pydantic-settings` `Settings` class
-- [ ] Fields: `database_url`, `redis_url`, `ai_provider_api_key`, `ai_provider_model`, `jwt_secret`, `session_token_secret`, `allowed_origins`, `demo_session_token`
-- [ ] `get_settings()` with `@lru_cache`
+- [x] Implement `app/core/config.py` with `pydantic-settings` `Settings` class
+- [x] Fields: `database_url`, `redis_url`, `openai_api_key`, `gemini_api_key`, `anthropic_api_key`, `openrouter_api_key`, `openai_model`, `gemini_model`, `anthropic_model`, `openrouter_model`, `jwt_secret`, `session_token_secret`, `allowed_origins`, `demo_session_token`.
+  Provider-specific key and model settings are optional; each deployment configures the pair matching its imported integration.
+- [x] `get_settings()` with `@lru_cache`
 
 #### 2.2 Structured logging
-- [ ] Implement `app/core/logging.py` — JSON structured logs, request ID support
-- [ ] No secrets (keys, passwords, JWTs) in logs
+- [x] Implement `app/core/logging.py` — JSON structured logs, request ID support
+- [x] No secrets (keys, passwords, JWTs) in logs
 
 #### 2.3 Database setup
-- [ ] Implement `app/database/base.py` — `DeclarativeBase`
-- [ ] Implement `app/database/session.py` — `AsyncEngine`, `AsyncSession`, `get_session` dependency
-- [ ] Implement `app/models/user.py`, `bot.py`, `conversation.py`, `message.py`
-- [ ] Configure `alembic.ini` and `migrations/env.py` for async
-- [ ] Generate and run first migration: users, bots, conversations, messages + indexes
+- [x] Implement `app/database/base.py` — `DeclarativeBase`
+- [x] Implement `app/database/session.py` — `AsyncEngine`, `AsyncSession`, `get_session` dependency
+- [x] Implement `app/models/user.py`, `bot.py`, `conversation.py`, `message.py`
+- [x] Configure `alembic.ini` and `migrations/env.py` for async
+- [ ] Generate and run first migration: users, bots, conversations, messages + indexes (migration generated and offline SQL verified; running against PostgreSQL is deferred until Docker verification)
 
 #### 2.4 Security utilities
 - [ ] Implement `app/core/security.py`:

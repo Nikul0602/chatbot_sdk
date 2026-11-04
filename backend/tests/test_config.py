@@ -1,0 +1,106 @@
+"""Focused checks for application settings."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings, get_settings
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+SETTING_ENV_NAMES = (
+    "DATABASE_URL",
+    "REDIS_URL",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "OPENROUTER_API_KEY",
+    "OPENAI_MODEL",
+    "GEMINI_MODEL",
+    "ANTHROPIC_MODEL",
+    "OPENROUTER_MODEL",
+    "JWT_SECRET",
+    "SESSION_TOKEN_SECRET",
+    "ALLOWED_ORIGINS",
+    "DEMO_SESSION_TOKEN",
+)
+
+
+def _clear_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in SETTING_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def _set_minimum_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    values = {
+        "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
+        "REDIS_URL": "redis://localhost:6379/0",
+        "JWT_SECRET": "j" * 32,
+        "SESSION_TOKEN_SECRET": "s" * 32,
+        "ALLOWED_ORIGINS": '["https://example.test"]',
+        "DEMO_SESSION_TOKEN": "fake-demo-token",
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.parametrize(
+    "env_file",
+    [REPOSITORY_ROOT / ".env.example", REPOSITORY_ROOT / "backend" / ".env.example"],
+)
+def test_settings_load_from_both_examples(
+    env_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _clear_settings_environment(monkeypatch)
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.database_url.startswith("postgresql+")
+    assert settings.redis_url.startswith("redis://")
+    assert settings.openai_model == "replace-me"
+    assert settings.gemini_model == "replace-me"
+    assert settings.anthropic_model == "replace-me"
+    assert settings.openrouter_model == "replace-me"
+    assert settings.openai_api_key is None
+    assert settings.gemini_api_key is None
+    assert settings.anthropic_api_key is None
+    assert settings.openrouter_api_key is None
+
+
+def test_provider_specific_environment_names_and_secret_masking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai-key")
+    monkeypatch.setenv("OPENAI_MODEL", "fake-openai-model")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.openai_api_key is not None
+    assert settings.openai_api_key.get_secret_value() == "fake-openai-key"
+    assert settings.openai_model == "fake-openai-model"
+    assert settings.gemini_api_key is None
+    assert "fake-openai-key" not in repr(settings)
+
+
+def test_jwt_secrets_require_at_least_32_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, jwt_secret="too-short")
+
+
+def test_get_settings_returns_cached_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+    get_settings.cache_clear()
+    try:
+        first = get_settings()
+        second = get_settings()
+        assert first is second
+    finally:
+        get_settings.cache_clear()

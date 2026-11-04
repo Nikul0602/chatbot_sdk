@@ -28,3 +28,6 @@ two earlier planning documents as reference material, not competing instructions
 Do not assume a planned component exists, that a command passed, or that another
 phase is authorized. Keep provider keys backend-only and do not introduce a
 provider-specific SDK until the relevant provider-adapter work is approved.
+
+Follow the shared focused-test and mock rule in `AGENTS.md` and
+`docs/agent-context/WORKFLOW.md` after each approved implementation sub-phase.

@@ -93,6 +93,13 @@ checks when the environment supports them. State exactly what ran and its result
 Do not claim a phase is complete until its acceptance criteria have observed
 evidence.
 
+After implementing each approved phase or sub-phase, add or update focused
+automated tests for the implemented behavior and run them before marking the
+work complete. Mock external APIs and services where appropriate, use fake
+credentials, and do not make live provider calls in routine tests. If focused
+tests cannot be run, record why in the existing `STATUS.md` entry and leave the
+verification pending.
+
 For reusable repository-workflow requests, use the local
 `.agents/skills/repository-context/` skill when the environment supports
 repository-local skills.

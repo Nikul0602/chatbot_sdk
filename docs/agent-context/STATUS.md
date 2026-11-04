@@ -1,11 +1,13 @@
 # Current Repository Status
 
-Last updated: 2026-11-03
+Last updated: 2026-11-04
 
 ## Implementation state
 
-The repository is in Phase 1 of `MASTER_IMPLEMENTATION_PLAN.md`. Some Phase 1
-scaffolding and contracts exist; later product phases have not started.
+The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
+Phase 2.1 app configuration and Phase 2.2 structured logging are implemented.
+Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
+until implementation is complete, per the user's direction.
 
 ### Observed Phase 1 progress
 
@@ -40,6 +42,8 @@ scaffolding and contracts exist; later product phases have not started.
 Completed checks:
 
 - Python source compilation for the initial backend package
+- Focused tests for Phase 2.1 and 2.2 pass; the full backend suite reports 14
+  passed.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -62,9 +66,8 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Do not start another product implementation sub-phase until the user explicitly
-approves it. This context-engineering setup is being created before further
-product implementation.
+Phase 2.1 and Phase 2.2 are complete. Do not start Phase 2.3 or another
+implementation sub-phase until the user approves it.
 
 ## Tracked work items
 
@@ -294,3 +297,217 @@ also requires Node.js/npm, which are unavailable locally.
 
 Next action: Review the result of a GitHub Actions run when available; do not
 start another implementation sub-phase without approval.
+
+### P2.1 — App configuration
+
+Status: Complete
+
+Phase: 2.1 App configuration
+
+Last updated: 2026-11-04
+
+Completed work:
+
+- Added the Pydantic Settings class with all fields specified in the master
+  plan.
+- Added optional `SecretStr` settings for the OpenAI, Gemini, Anthropic, and
+  OpenRouter keys, using each provider's conventional environment variable.
+- Added optional provider-specific model settings to match the selected
+  provider integration.
+- Marked tokens as `SecretStr`; JWT secrets require at least 32 characters.
+- Configured root and backend dotenv files, environment variable loading, and
+  cached access through `get_settings()`.
+- Changed the example `ALLOWED_ORIGINS` values to JSON list syntax for the
+  `list[str]` setting.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/tests/test_config.py`
+- `.env.example`
+- `backend/.env.example`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `ruff check app tests` passed.
+- `mypy app` passed with no issues in 16 source files.
+- Python compilation passed for the backend app package.
+- `git diff --check` passed.
+- Loaded settings from both `.env.example` files successfully.
+- A runtime environment check confirmed provider-specific key/model mapping,
+  JSON origin parsing, secret masking, and `get_settings()` caching.
+- An initial mismatch between the generic model field and provider-specific
+  model variables was corrected by adding the four optional model settings and
+  aligning the backend example.
+- `pytest -p no:cacheprovider tests/test_config.py -q`: 5 passed. The tests
+  cover both example files, provider-specific environment names, secret masking,
+  JWT length validation, and settings caching.
+
+Remaining work for this task:
+
+- None for the Phase 2.1 checklist.
+
+Blockers: None.
+
+Next action: Keep this entry as the Phase 2.1 record; Phase 2.2 is tracked in its
+own entry below.
+
+### P2.2 — Structured logging
+
+Status: Complete
+
+Phase: 2.2 Structured logging
+
+Last updated: 2026-11-04
+
+Completed work:
+
+- Added a JSON formatter with UTC timestamps, severity, logger name, message,
+  request ID, and sanitized exception details.
+- Added request ID context helpers using `ContextVar`; IDs are constrained to
+  safe ASCII characters and a bounded length.
+- Added root logger configuration that emits one JSON object per line.
+- Redacted common provider key, bearer token, JWT, password, and secret patterns
+  from messages and exceptions. Arbitrary extra log fields are not serialized.
+
+Files changed:
+
+- `backend/app/core/logging.py`
+- `backend/tests/test_logging.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Ruff passed for `app` and `tests`.
+- Mypy passed with no issues in 17 backend source files.
+- Python compilation passed for the backend app package.
+- `git diff --check` passed.
+- `pytest -p no:cacheprovider tests/test_logging.py -q`: 9 passed.
+- Full backend suite, `pytest -p no:cacheprovider -q`: 14 passed.
+- Tests cover JSON fields, request ID context and validation, credential/JWT
+  redaction, exception redaction, omission of extra fields, and logger setup.
+
+Remaining work for this task:
+
+- None for the Phase 2.2 checklist. Connect the request ID helpers to request
+  middleware in Phase 2.6.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 2.3.
+
+### P2.3 — Database setup
+
+Status: Implementation complete; PostgreSQL migration execution pending
+
+Phase: 2.3 Database setup
+
+Last updated: 2026-11-04
+
+Completed work:
+
+- Began the approved Phase 2.3 implementation.
+- Confirmed the model requirements and required indexes in the master plan.
+- Confirmed Docker/PostgreSQL runtime verification remains deferred by the user.
+- Added the shared SQLAlchemy declarative base and cached async engine/session
+  factory with a request-scoped `get_session` dependency.
+- Added User, Bot, Conversation, and Message models, relationships, constraints,
+  JSONB fields, timestamps, and all required indexes.
+- Added the async Alembic environment, configuration, migration template, and
+  initial schema migration.
+- Added focused tests for model metadata, fake session lifecycle, async engine
+  configuration without connecting, and offline migration SQL generation.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `backend/app/database/base.py`
+- `backend/app/database/session.py`
+- `backend/app/database/__init__.py`
+- `backend/app/models/__init__.py`
+- `backend/app/models/user.py`
+- `backend/app/models/bot.py`
+- `backend/app/models/conversation.py`
+- `backend/app/models/message.py`
+- `backend/alembic.ini`
+- `backend/app/migrations/env.py`
+- `backend/app/migrations/script.py.mako`
+- `backend/app/migrations/versions/20261104_01_initial_schema.py`
+- `backend/tests/test_database.py`
+
+Verification:
+
+- Pre-implementation context and worktree review completed.
+- `pytest -p no:cacheprovider tests/test_database.py -q`: 4 passed; tests cover
+  model metadata/indexes, fake session lifecycle, engine configuration without
+  connecting, and offline PostgreSQL migration SQL generation.
+- Full backend suite, `pytest -p no:cacheprovider -q`: 18 passed.
+- Ruff passed for `app tests`.
+- Mypy passed for `app` with no issues in 23 source files.
+- Python source compilation passed for the backend app package.
+- `git diff --check` passed.
+- `mypy app tests` reports existing errors in `tests/test_config.py` and
+  `tests/test_logging.py`; these are outside the Phase 2.3 changes. The current
+  app type check passes.
+
+Remaining work for this task:
+
+- Apply the generated migration against PostgreSQL after Docker/runtime checks
+  are no longer deferred.
+
+Blockers: Live PostgreSQL migration execution is deferred until the postponed
+Docker verification.
+
+Next action: Revisit live PostgreSQL migration execution after the postponed
+Docker verification; Phase 2.4 requires separate approval.
+
+### CTX-TEST-001 — Universal per-sub-phase mock testing rule
+
+Status: Complete
+
+Phase: Shared agent workflow
+
+Last updated: 2026-11-04
+
+Completed work:
+
+- Required agents to add or update focused automated behavior tests after each
+  approved implementation phase or sub-phase and run them before marking the
+  work complete.
+- Required mocks or fakes for external services where appropriate, fake
+  credentials, and status tracking when tests cannot run.
+- Connected Codex, Claude, Gemini/Antigravity, and Copilot entry points to the
+  shared rule in `AGENTS.md` and `docs/agent-context/WORKFLOW.md`.
+
+Files changed:
+
+- `AGENTS.md`
+- `docs/agent-context/WORKFLOW.md`
+- `CLAUDE.md`
+- `GEMINI.md`
+- `.agents/rules/00-repository-context.md`
+- `.agents/skills/repository-context/SKILL.md`
+- `.github/copilot-instructions.md`
+- `.github/instructions/backend.instructions.md`
+- `.github/instructions/sdk.instructions.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed the shared mock-testing rule and the supported agent entry-point
+  references with `rg`.
+- The Phase 2.1 and 2.2 focused tests pass: 5 settings tests and 9 logging
+  tests; the full backend suite reports 14 passed.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- Apply the rule to future approved implementation sub-phases.
+
+Blockers: None.
+
+Next action: Use this rule for the next approved implementation sub-phase.

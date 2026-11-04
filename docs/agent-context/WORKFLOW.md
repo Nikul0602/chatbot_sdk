@@ -50,6 +50,12 @@ entry in progress or blocked with the remaining work stated.
   assumed success.
 - Do not mark a phase complete solely because files exist.
 
+After each approved implementation phase or sub-phase, add or update focused
+automated tests for its behavior and run them before marking it complete. Mock
+external APIs and services where appropriate, and use fake credentials so tests
+never make live provider calls. If focused tests cannot run, record the reason
+and leave verification pending in the existing `STATUS.md` entry.
+
 ## Context maintenance
 
 Update `DECISIONS.md` for material user decisions and `STATUS.md` for observed

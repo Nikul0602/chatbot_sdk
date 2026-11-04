@@ -15,3 +15,6 @@ stable task or phase entry, and update that same entry after every meaningful
 increment. Include completed work, files changed, verification, remaining work,
 blockers, next action, and last update. Do not create duplicate entries or use
 completion percentages.
+
+Follow the shared focused-test and mock rule in `AGENTS.md` and
+`docs/agent-context/WORKFLOW.md` after each approved implementation sub-phase.

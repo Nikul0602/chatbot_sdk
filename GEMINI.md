@@ -20,3 +20,6 @@ Do not begin an unapproved phase, expose provider credentials to browser code,
 or claim that a check passed without observed evidence. The durable rules and
 project decisions live in the shared documents above; do not duplicate or
 override them here.
+
+Follow the shared focused-test and mock rule in `AGENTS.md` and
+`docs/agent-context/WORKFLOW.md` after each approved implementation sub-phase.

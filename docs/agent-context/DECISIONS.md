@@ -40,6 +40,29 @@
 - Add provider SDKs and optional test helpers only in the phase that implements
   their supported behavior.
 
+## Anonymous external sessions
+
+- This policy applies to external visitors without an account. It does not
+  change conversation-history behavior for registered platform users or
+  authenticated host-application users.
+- A trusted host backend obtains an anonymous visitor's SDK token through the
+  platform-authenticated session-token route. A platform JWT or other backend
+  credential must never be exposed to the browser SDK.
+- The chatbot backend creates a cryptographically secure opaque session ID,
+  stores an active bot-scoped record in Redis with a TTL no longer than the SDK
+  token lifetime, and includes the session ID and bot ID in the signed SDK
+  token.
+- Anonymous conversation authorization is scoped to the conversation ID, bot
+  ID, and active session ID. The browser must not supply the identity used for
+  that check.
+- An explicit End chat request revokes the current anonymous session and clears
+  local SDK state. Expiry is the fallback when a leave request cannot be sent.
+  Revocation prevents future access; it does not define data-retention or
+  deletion behavior.
+- A future schema migration will add `Conversation.external_session_id` for
+  anonymous session binding. The existing `external_user_id` remains reserved
+  for trusted host identities.
+
 ## Process
 
 - `MASTER_IMPLEMENTATION_PLAN.md` is the implementation authority.

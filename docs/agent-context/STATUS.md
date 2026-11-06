@@ -1,11 +1,14 @@
 # Current Repository Status
 
-Last updated: 2026-11-04
+Last updated: 2026-11-07
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phase 2.1 app configuration and Phase 2.2 structured logging are implemented.
+Phase 2.1 app configuration, Phase 2.2 structured logging, and the code and
+offline migration work for Phase 2.3 database setup are implemented. Phase 2.4
+security utilities are implemented and verified. Applying the Phase 2.3
+migration to live PostgreSQL remains pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
 
@@ -42,8 +45,7 @@ until implementation is complete, per the user's direction.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Focused tests for Phase 2.1 and 2.2 pass; the full backend suite reports 14
-  passed.
+- Latest full backend suite: 50 passed after Phase 2.4 implementation.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -66,7 +68,8 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.1 and Phase 2.2 are complete. Do not start Phase 2.3 or another
+Phase 2.3 implementation is complete pending live PostgreSQL migration
+execution. Phase 2.4 is complete. Do not start Phase 2.5 or another
 implementation sub-phase until the user approves it.
 
 ## Tracked work items
@@ -464,6 +467,113 @@ Docker verification.
 
 Next action: Revisit live PostgreSQL migration execution after the postponed
 Docker verification; Phase 2.4 requires separate approval.
+
+### P2.4 — Security utilities
+
+Status: Complete
+
+Phase: 2.4 Security utilities
+
+Last updated: 2026-11-07
+
+Completed work:
+
+- User approved Phase 2.4 implementation.
+- Loaded the Phase 2.4 plan, relevant durable context, current settings,
+  schemas, dependency declarations, and test conventions.
+- Implemented bcrypt password hashing and verification with an explicit guard
+  against bcrypt's 72-byte input limit.
+- Implemented platform JWT and SDK session-token creation and validation with
+  distinct audiences, fixed HS256 signing, expiry checks, and required claims.
+- Validated bot IDs, opaque session IDs, and the `anonymous` / `authenticated`
+  session-kind values in SDK tokens.
+- Constrained bcrypt to compatible 4.x releases because the installed Passlib
+  1.7.4 backend fails with bcrypt 5.x; installed bcrypt 4.3.0 in the repository
+  virtual environment.
+- Added focused security tests for hashing, malformed passwords and hashes,
+  token claims and lifetimes, expiry, malformed tokens, wrong secrets, and
+  platform/session token separation.
+- Updated the Phase 2.4 acceptance criteria to document bcrypt's 72-byte UTF-8
+  limit and the supported session-kind values.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `backend/app/core/security.py`
+- `backend/tests/test_security.py`
+- `backend/pyproject.toml`
+- `requirements.txt`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+
+Verification:
+
+- Pre-implementation context and worktree review completed.
+- Confirmed Passlib 1.7.4 fails to hash with bcrypt 5.0.0; upgraded the repo
+  virtual environment to bcrypt 4.3.0 after the sandbox blocked package access
+  and escalation approval was granted.
+- `pytest -p no:cacheprovider tests/test_security.py -q`: 32 passed.
+- `pytest -p no:cacheprovider -q`: 50 passed.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 24 source files.
+- `pip check`: passed (`No broken requirements found`).
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.4. Anonymous session issuance and Redis revocation remain in
+  the later Phase 2.9 scope; live PostgreSQL migration execution remains
+  pending from Phase 2.3.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 2.5.
+
+### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
+
+Status: Planned
+
+Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.3, 4, 5, and 7
+
+Last updated: 2026-11-06
+
+Completed work:
+
+- Recorded the user-approved anonymous external-session policy in the master
+  plan and durable decisions.
+- Defined server-generated, Redis-backed anonymous session IDs; explicit
+  idempotent revocation; automatic expiry; and conversation authorization
+  scoped to the active bot and session.
+- Kept registered platform users and authenticated host-application users out
+  of this anonymous-session rule.
+- Planned a forward migration for `Conversation.external_session_id`, leaving
+  `external_user_id` for trusted host identities.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Reviewed the affected plan phases, current conversation model, and schema
+  contracts for consistency.
+- `git diff --check` passed.
+- Documentation-only change; no runtime behavior or tests were executed.
+
+Remaining work for this task:
+
+- Implement the defined behavior only when its individual implementation
+  phases are approved.
+- Add focused fake-Redis, API, SDK, and browser tests specified in Phase 7.
+- Apply the planned schema migration using the repository's established
+  migration process.
+
+Blockers: None for planning. Implementation awaits approval of the relevant
+phase or sub-phase.
+
+Next action: Retain this policy when Phase 2.4 and later approved phases are
+implemented; do not begin implementation from this planning update alone.
 
 ### CTX-TEST-001 — Universal per-sub-phase mock testing rule
 

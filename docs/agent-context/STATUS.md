@@ -1,14 +1,15 @@
 # Current Repository Status
 
-Last updated: 2026-11-07
+Last updated: 2026-11-14
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phase 2.1 app configuration, Phase 2.2 structured logging, and the code and
-offline migration work for Phase 2.3 database setup are implemented. Phase 2.4
-security utilities are implemented and verified. Applying the Phase 2.3
-migration to live PostgreSQL remains pending.
+Phase 2.1 app configuration, Phase 2.2 structured logging, the code and offline
+migration work for Phase 2.3 database setup, Phase 2.4 security utilities,
+Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, and Phase 2.7
+startup service are implemented and verified. Applying the Phase 2.3 migration
+to live PostgreSQL remains pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
 
@@ -45,7 +46,7 @@ until implementation is complete, per the user's direction.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 50 passed after Phase 2.4 implementation.
+- Latest full backend suite: 62 passed after Phase 2.7 implementation.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -69,8 +70,8 @@ Backend dependency installation:
 ## Current stop condition
 
 Phase 2.3 implementation is complete pending live PostgreSQL migration
-execution. Phase 2.4 is complete. Do not start Phase 2.5 or another
-implementation sub-phase until the user approves it.
+execution. Phases 2.4 through 2.7 are complete. Do not start Phase 2.8 or
+another implementation sub-phase until the user approves it.
 
 ## Tracked work items
 
@@ -527,6 +528,155 @@ Remaining work for this task:
 Blockers: None.
 
 Next action: Wait for approval before starting Phase 2.5.
+
+### P2.5 — Global error handler
+
+Status: Complete
+
+Phase: 2.5 Global error handler
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- Added registration for normalized Starlette/FastAPI HTTP errors, request
+  validation failures, and unexpected application exceptions.
+- All responses use the shared `ErrorResponse` schema and existing SDK error
+  codes, with stable public messages that omit submitted values and internal
+  exception details.
+- Unexpected exceptions are logged without their message or traceback; only
+  their exception class is included in the log message.
+- Added focused tests for HTTP errors, validation failures, hidden unexpected
+  exceptions, default 404 responses, and rate-limit status mapping.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/tests/test_errors.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_errors.py`: 4 passed.
+- Full backend suite: 54 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 25 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.5. Register these handlers on the FastAPI app in Phase 2.6.
+
+Blockers: None.
+
+Next action: None. Phase 2.6 registered the handlers; its entry follows.
+
+### P2.6 — FastAPI app entry point
+
+Status: Complete
+
+Phase: 2.6 FastAPI app entry point
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- User approved implementation of Phase 2.6.
+- Loaded the required project context and inspected the Phase 2.6 scope,
+  current settings, logging, errors, database setup, and tests.
+- Added the FastAPI app factory and Uvicorn `app` entry point, CORS configuration
+  from `Settings.allowed_origins`, request-ID middleware, API router mounting,
+  startup hook registration, and global error-handler registration.
+- Added the versioned API router and a startup hook placeholder. Default bot
+  initialization remains Phase 2.7 work.
+- Corrected error mapping so unknown routes return `INVALID_REQUEST`, while a
+  404 from a matched conversation route returns `CONVERSATION_NOT_FOUND`.
+- Added focused tests for router/startup wiring, CORS, request IDs, generic and
+  conversation 404s, and sanitized server errors.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/app/core/middleware.py`
+- `backend/app/main.py`
+- `backend/app/api/router.py`
+- `backend/app/services/startup_service.py`
+- `backend/tests/test_main.py`
+- `backend/tests/test_errors.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_main.py tests/test_errors.py`: 9 passed.
+- Full backend suite: 59 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 29 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.6. Phase 2.7 has implemented the startup behavior called by
+  the registered hook.
+
+Blockers: None.
+
+Next action: Phase 2.7 was approved and implemented; see its entry below.
+
+### P2.7 — Startup service
+
+Status: Complete
+
+Phase: 2.7 Startup service
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- User approved implementation of Phase 2.7.
+- Loaded required project context and reviewed the startup hook, Bot/User
+  models, database session, settings, migration, and existing test patterns.
+- Added typed `DEFAULT_BOT_SYSTEM_PROMPT` configuration, already represented in
+  both environment examples.
+- Implemented startup creation of a default bot only when the bots table is
+  empty. Existing bots are left unchanged.
+- Created a disabled internal owner account to satisfy the required bot owner
+  foreign key, and used the provider-neutral `default` model alias.
+- Used stable owner/bot IDs and PostgreSQL conflict-safe inserts for repeated
+  and concurrent startup attempts.
+- Added mocked-session tests for default creation, existing-bot no-op behavior,
+  idempotence, and insert conflict handling.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/app/main.py`
+- `backend/app/services/startup_service.py`
+- `backend/tests/test_config.py`
+- `backend/tests/test_startup_service.py`
+- `backend/tests/test_main.py`
+- `docs/agent-context/DECISIONS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_startup_service.py tests/test_config.py tests/test_main.py`:
+  13 passed.
+- Full backend suite: 62 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 29 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.7. A live PostgreSQL startup check remains deferred with the
+  previously deferred Docker/PostgreSQL runtime verification.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 2.8.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

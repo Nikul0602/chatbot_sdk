@@ -381,10 +381,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
     or malformed session claims
 
 #### 2.5 Global error handler
-- [ ] Implement `app/core/errors.py` — FastAPI exception handler that always returns `ErrorResponse` shape; never exposes stack traces
+- [x] Implement `app/core/errors.py` — FastAPI exception handler that always returns `ErrorResponse` shape; never exposes stack traces
 
 #### 2.6 FastAPI app entry point
-- [ ] Implement `app/main.py`:
+- [x] Implement `app/main.py`:
   - Create `FastAPI` app
   - Add CORS middleware (origins from `Settings.allowed_origins`)
   - Add request-ID middleware
@@ -393,7 +393,7 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - Register global error handlers
 
 #### 2.7 Startup service
-- [ ] Implement `app/services/startup_service.py`:
+- [x] Implement `app/services/startup_service.py`:
   - Check if any `Bot` row exists in DB
   - If none: create the default bot using `system_prompt` from env or config
   - Must be idempotent (safe to call on every restart)

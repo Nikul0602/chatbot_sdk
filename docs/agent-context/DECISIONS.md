@@ -63,6 +63,18 @@
   anonymous session binding. The existing `external_user_id` remains reserved
   for trusted host identities.
 
+## Default bot startup
+
+- The default bot is owned by a dedicated inactive internal user because
+  `bots.owner_id` is required. Startup uses stable internal IDs and a reserved
+  `.invalid` email address; it stores only a hash of a randomly generated
+  password, which is never returned or logged.
+- The default bot uses the neutral model alias `default`. The imported provider
+  integration resolves that alias using its provider-specific model setting;
+  startup does not select an AI provider.
+- Stable IDs and PostgreSQL `ON CONFLICT DO NOTHING` keep repeated or concurrent
+  startup attempts from creating duplicate system owners or default bots.
+
 ## Process
 
 - `MASTER_IMPLEMENTATION_PLAN.md` is the implementation authority.

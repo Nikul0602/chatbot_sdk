@@ -1,0 +1,144 @@
+"""Focused checks for FastAPI application middleware and wiring."""
+
+from __future__ import annotations
+
+import importlib
+
+import pytest
+from fastapi import APIRouter, HTTPException
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings, get_settings
+
+
+@pytest.fixture
+def main_module(monkeypatch: pytest.MonkeyPatch):
+    environment = {
+        "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
+        "REDIS_URL": "redis://localhost:6379/0",
+        "JWT_SECRET": "j" * 32,
+        "SESSION_TOKEN_SECRET": "s" * 32,
+        "ALLOWED_ORIGINS": '["http://localhost:5173"]',
+        "DEMO_SESSION_TOKEN": "fake-demo-token",
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    get_settings.cache_clear()
+    module = importlib.import_module("app.main")
+    get_settings.cache_clear()
+
+    async def no_op_startup_service(_settings=None) -> None:
+        return None
+
+    monkeypatch.setattr(module, "startup_service", no_op_startup_service)
+    return module
+
+
+def _settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
+        redis_url="redis://localhost:6379/0",
+        jwt_secret="j" * 32,
+        session_token_secret="s" * 32,
+        allowed_origins=["http://localhost:5173"],
+        demo_session_token="fake-demo-token",
+    )
+
+
+def test_app_registers_startup_hook_and_versioned_router(
+    main_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    startup_calls = 0
+
+    async def fake_startup_service(_settings=None) -> None:
+        nonlocal startup_calls
+        startup_calls += 1
+
+    test_router = APIRouter(prefix="/api/v1")
+
+    @test_router.get("/wiring-check")
+    async def wiring_check() -> dict[str, bool]:
+        return {"included": True}
+
+    monkeypatch.setattr(main_module, "api_router", test_router)
+    monkeypatch.setattr(main_module, "startup_service", fake_startup_service)
+    application = main_module.create_app(_settings())
+
+    assert any(
+        getattr(handler, "func", handler) is main_module.startup_service
+        for handler in application.router.on_startup
+    )
+
+    with TestClient(application) as client:
+        response = client.get("/api/v1/wiring-check")
+
+    assert response.status_code == 200
+    assert response.json() == {"included": True}
+    assert startup_calls == 1
+    assert response.headers.get("x-request-id")
+
+
+def test_request_id_accepts_safe_value_and_replaces_invalid_value(main_module) -> None:
+    client = TestClient(main_module.create_app(_settings()))
+
+    accepted = client.get("/docs", headers={"X-Request-ID": "caller-safe-id_123"})
+    replaced = client.get("/docs", headers={"X-Request-ID": "bad id with spaces"})
+
+    assert accepted.headers["x-request-id"] == "caller-safe-id_123"
+    assert replaced.headers["x-request-id"] != "bad id with spaces"
+    assert replaced.headers["x-request-id"].isalnum()
+
+
+def test_cors_allows_configured_origin_and_rejects_unknown_origin(main_module) -> None:
+    client = TestClient(main_module.create_app(_settings()))
+    preflight_headers = {
+        "Origin": "http://localhost:5173",
+        "Access-Control-Request-Method": "POST",
+    }
+
+    allowed = client.options("/api/v1/anything", headers=preflight_headers)
+    denied = client.options(
+        "/api/v1/anything",
+        headers={**preflight_headers, "Origin": "https://untrusted.example"},
+    )
+
+    assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert allowed.headers.get("x-request-id")
+    assert "access-control-allow-origin" not in denied.headers
+
+
+def test_error_responses_keep_request_id_and_generic_404_code(main_module) -> None:
+    application = main_module.create_app(_settings())
+
+    @application.get("/api/v1/conversations/{conversation_id}")
+    async def missing_conversation(conversation_id: str) -> None:
+        raise HTTPException(status_code=404)
+
+    client = TestClient(application)
+
+    response = client.get("/missing-route", headers={"X-Request-ID": "request-404"})
+    missing_conversation_response = client.get("/api/v1/conversations/unknown")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    assert response.headers["x-request-id"] == "request-404"
+    assert missing_conversation_response.status_code == 404
+    assert missing_conversation_response.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+
+def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_module) -> None:
+    application = main_module.create_app(_settings())
+
+    @application.get("/unexpected-error")
+    async def unexpected_error() -> None:
+        raise RuntimeError("secret-internal-message")
+
+    client = TestClient(application, raise_server_exceptions=False)
+    response = client.get("/unexpected-error", headers={"X-Request-ID": "request-500"})
+
+    assert response.status_code == 500
+    assert response.headers["x-request-id"] == "request-500"
+    assert "secret-internal-message" not in response.text
+    assert "Traceback" not in response.text

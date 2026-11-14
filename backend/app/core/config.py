@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     session_token_secret: SecretStr = Field(min_length=32)
     allowed_origins: list[str]
     demo_session_token: SecretStr = Field(min_length=1)
+    default_bot_system_prompt: str = Field(
+        default="You are a helpful assistant.", min_length=1
+    )
 
 
 @lru_cache

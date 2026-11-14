@@ -1,0 +1,38 @@
+"""FastAPI application construction and runtime wiring."""
+
+from __future__ import annotations
+
+from functools import partial
+
+from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
+
+from app.api.router import router as api_router
+from app.core.config import Settings, get_settings
+from app.core.errors import register_exception_handlers
+from app.core.middleware import RequestIDMiddleware
+from app.services.startup_service import startup_service
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create the configured API application."""
+
+    configured_settings = settings or get_settings()
+    application = FastAPI(title="Chatbot API")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=configured_settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.add_middleware(RequestIDMiddleware)
+    application.include_router(api_router)
+    application.router.add_event_handler(
+        "startup", partial(startup_service, configured_settings)
+    )
+    register_exception_handlers(application)
+    return application
+
+
+app = create_app()

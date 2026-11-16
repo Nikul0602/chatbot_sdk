@@ -1,15 +1,15 @@
 # Current Repository Status
 
-Last updated: 2026-11-14
+Last updated: 2026-11-16
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
 Phase 2.1 app configuration, Phase 2.2 structured logging, the code and offline
 migration work for Phase 2.3 database setup, Phase 2.4 security utilities,
-Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, and Phase 2.7
-startup service are implemented and verified. Applying the Phase 2.3 migration
-to live PostgreSQL remains pending.
+Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, Phase 2.7 startup
+service, Phase 2.8 health check, and Phase 2.9 auth code are implemented. Live
+PostgreSQL migration and PostgreSQL/Redis integration checks remain pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
 
@@ -46,7 +46,8 @@ until implementation is complete, per the user's direction.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 62 passed after Phase 2.7 implementation.
+- Latest full backend suite: 87 passed after restoring the virtual environment's
+  bcrypt version to the project-declared 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -69,9 +70,9 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.3 implementation is complete pending live PostgreSQL migration
-execution. Phases 2.4 through 2.7 are complete. Do not start Phase 2.8 or
-another implementation sub-phase until the user approves it.
+Phase 2.9 code and mock verification are complete. Live PostgreSQL/Redis
+verification and the Phase 2.3 migration application remain pending. Do not
+start Phase 2.10 or another implementation sub-phase until the user approves it.
 
 ## Tracked work items
 
@@ -475,7 +476,7 @@ Status: Complete
 
 Phase: 2.4 Security utilities
 
-Last updated: 2026-11-07
+Last updated: 2026-11-16
 
 Completed work:
 
@@ -491,6 +492,9 @@ Completed work:
 - Constrained bcrypt to compatible 4.x releases because the installed Passlib
   1.7.4 backend fails with bcrypt 5.x; installed bcrypt 4.3.0 in the repository
   virtual environment.
+- Corrected environment drift after bcrypt 5.0.0 was found installed despite
+  both dependency manifests requiring `bcrypt>=4,<5`; restored bcrypt 4.3.0 in
+  the repository virtual environment.
 - Added focused security tests for hashing, malformed passwords and hashes,
   token claims and lifetimes, expiry, malformed tokens, wrong secrets, and
   platform/session token separation.
@@ -513,10 +517,13 @@ Verification:
   virtual environment to bcrypt 4.3.0 after the sandbox blocked package access
   and escalation approval was granted.
 - `pytest -p no:cacheprovider tests/test_security.py -q`: 32 passed.
-- `pytest -p no:cacheprovider -q`: 50 passed.
+- Latest `pytest -p no:cacheprovider -q`: 67 passed, including the password
+  hashing/verification test that had failed under bcrypt 5.0.0.
 - `ruff check app tests`: passed.
 - `mypy app`: passed with no issues in 24 source files.
 - `pip check`: passed (`No broken requirements found`).
+- Confirmed the active virtual environment now has bcrypt 4.3.0, matching the
+  declared `bcrypt>=4,<5` range.
 - `git diff --check`: passed.
 
 Remaining work for this task:
@@ -677,6 +684,120 @@ Remaining work for this task:
 Blockers: None.
 
 Next action: Wait for approval before starting Phase 2.8.
+
+### P2.8 — Health check
+
+Status: Implementation complete; live PostgreSQL/Redis verification pending
+
+Phase: 2.8 Health check
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.8 implementation.
+- Reviewed the health-check acceptance criteria, API/error-handler wiring,
+  database engine, Redis dependency, workflow, and current worktree.
+- Added `GET /api/v1/health`, mounted under the versioned API router.
+- The endpoint checks PostgreSQL with `SELECT 1` and Redis with `PING` in
+  parallel, closes the Redis client after use, and returns `{"status":"ok"}`
+  only when both checks succeed.
+- Service failures produce a generic normalized 503 response; connection
+  details are not returned or logged.
+- Added focused tests for success, either dependency failing, and resource
+  cleanup.
+
+Files changed:
+
+- `backend/app/api/v1/health.py`
+- `backend/app/api/router.py`
+- `backend/tests/test_health.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `pytest -p no:cacheprovider tests/test_health.py -q`: 5 passed.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 30 source files.
+- Full backend suite: 67 passed.
+- `git diff --check`: passed.
+- Live PostgreSQL and Redis endpoint checks were not run because Docker checks
+  remain deferred.
+
+Remaining work for this task:
+
+- Verify the endpoint against live PostgreSQL and Redis after Docker/runtime
+  checks are no longer deferred.
+
+Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+
+Next action: Phase 2.9 is approved and implemented; see its entry below.
+
+### P2.9 — Auth service and routes
+
+Status: Implementation complete; live PostgreSQL/Redis verification pending
+
+Phase: 2.9 Auth service and routes
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.9 implementation.
+- Reviewed authentication schemas, security utilities, models, database,
+  routers, anonymous-session decisions, and Phase 2.9 acceptance criteria.
+- Implemented registration with normalized email, bcrypt password hashing,
+  duplicate-email handling, and a response that omits the password hash.
+- Implemented login with a generic invalid-credentials response and one-hour
+  platform JWTs; inactive users cannot log in.
+- Implemented bot-owner validation before issuing an SDK token. Anonymous
+  session IDs are server-generated UUIDs stored as bot-scoped Redis keys with
+  a 15-minute TTL and collision-safe creation.
+- Implemented idempotent Redis revocation and validation of active anonymous
+  sessions on SDK bearer-token dependencies.
+- Added the platform-user and SDK-session bearer dependencies, all four auth
+  routes, and a nullable `Conversation.external_session_id` model field.
+- Added a forward Alembic migration for that column and its required index.
+- Added focused service, route, dependency, password-contract, and offline
+  migration tests with fake database/Redis behavior.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `backend/app/schemas/auth.py`
+- `backend/app/models/conversation.py`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/router.py`
+- `backend/app/api/v1/auth.py`
+- `backend/app/services/auth_service.py`
+- `backend/app/migrations/versions/20261116_02_add_external_session_id.py`
+- `backend/tests/test_auth_service.py`
+- `backend/tests/test_auth_dependencies.py`
+- `backend/tests/test_auth_api.py`
+- `backend/tests/test_database.py`
+
+Verification:
+
+- Focused Phase 2.9 tests, including offline Alembic generation:
+  `pytest -p no:cacheprovider tests/test_auth_service.py tests/test_auth_dependencies.py tests/test_auth_api.py tests/test_database.py -q` — 24 passed.
+- Full backend suite: 87 passed.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 33 source files.
+- Python compilation and `pip check` passed.
+- `git diff --check` passed.
+- Live PostgreSQL/Redis integration checks were not run; Docker remains
+  deferred. The migration is generated but has not been applied to a database.
+
+Remaining work for this task:
+
+- Apply the Phase 2.3 and 2.9 migrations and verify authentication flows against
+  live PostgreSQL/Redis after Docker checks are no longer deferred.
+
+Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+
+Next action: Wait for approval before starting Phase 2.10.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

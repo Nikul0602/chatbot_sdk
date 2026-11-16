@@ -28,9 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.add_middleware(RequestIDMiddleware)
     application.include_router(api_router)
-    application.router.add_event_handler(
-        "startup", partial(startup_service, configured_settings)
-    )
+    application.router.add_event_handler("startup", partial(startup_service, configured_settings))
     register_exception_handlers(application)
     return application
 

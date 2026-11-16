@@ -28,9 +28,7 @@ class _FakeSession:
 
     async def execute(self, statement: Insert) -> None:
         compiled = statement.compile(dialect=dialect())
-        self.statements.append(
-            (statement.table.name, str(compiled), dict(compiled.params))
-        )
+        self.statements.append((statement.table.name, str(compiled), dict(compiled.params)))
         if statement.table.name == "bots":
             self.bot_exists = True
 

@@ -46,4 +46,3 @@ async def startup_service(settings: Settings | None = None) -> None:
         )
         await session.execute(default_bot.on_conflict_do_nothing(index_elements=[Bot.id]))
         await session.commit()
-

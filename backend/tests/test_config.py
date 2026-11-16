@@ -49,9 +49,7 @@ def _set_minimum_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     "env_file",
     [REPOSITORY_ROOT / ".env.example", REPOSITORY_ROOT / "backend" / ".env.example"],
 )
-def test_settings_load_from_both_examples(
-    env_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_settings_environment(monkeypatch)
 
     settings = Settings(_env_file=env_file)

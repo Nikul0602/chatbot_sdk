@@ -399,32 +399,32 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - Must be idempotent (safe to call on every restart)
 
 #### 2.8 Health check
-- [ ] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity
+- [x] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity (mock-tested; live checks deferred with Docker)
 
 #### 2.9 Auth service & routes
-- [ ] Implement `app/services/auth_service.py`:
-  - `register_user(email, password)` — creates user, returns user record
-  - `login_user(email, password)` — verifies password, returns platform JWT
-  - `create_session_token(bot_id, user)` — validates bot ownership; for an
+- [x] Implement `app/services/auth_service.py`:
+  - [x] `register_user(email, password)` — creates user, returns user record
+  - [x] `login_user(email, password)` — verifies password, returns platform JWT
+  - [x] `create_session_token(bot_id, user)` — validates bot ownership; for an
     anonymous external visitor, generates a server-side opaque session ID,
     stores its active bot-scoped record in Redis, and returns a short-lived SDK
     token
-  - `end_anonymous_session(session_claims)` — idempotently revokes only the
+  - [x] `end_anonymous_session(session_claims)` — idempotently revokes only the
     caller's active anonymous session in Redis
-  - Add a forward Alembic migration and model update for nullable
+  - [x] Add a forward Alembic migration and model update for nullable
     `conversations.external_session_id`; keep `external_user_id` available for
     trusted host identities rather than using browser-provided values as an
-    authorization source
-- [ ] Implement `app/api/v1/auth.py`:
-  - `POST /api/v1/auth/register`
-  - `POST /api/v1/auth/login`
-  - `POST /api/v1/auth/session_token` (requires platform JWT; called from the
+    authorization source (live PostgreSQL application remains deferred)
+- [x] Implement `app/api/v1/auth.py`:
+  - [x] `POST /api/v1/auth/register`
+  - [x] `POST /api/v1/auth/login`
+  - [x] `POST /api/v1/auth/session_token` (requires platform JWT; called from the
     trusted host backend, never from SDK code with a platform JWT)
-  - `DELETE /api/v1/auth/session` (requires SDK token; ends the current
+  - [x] `DELETE /api/v1/auth/session` (requires SDK token; ends the current
     anonymous external session with a `204 No Content` response)
-- [ ] Implement `app/api/dependencies.py`:
-  - `get_current_platform_user` — decodes platform JWT, loads user
-  - `get_session_claims` — decodes SDK session token and, for anonymous
+- [x] Implement `app/api/dependencies.py`:
+  - [x] `get_current_platform_user` — decodes platform JWT, loads user
+  - [x] `get_session_claims` — decodes SDK session token and, for anonymous
     sessions, verifies its active Redis record
 
 #### 2.10 Repository layer

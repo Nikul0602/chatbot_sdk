@@ -57,15 +57,11 @@ def _http_error(request: Request, status_code: int) -> tuple[ChatbotErrorCode, s
     return "INVALID_REQUEST", "The request could not be processed."
 
 
-async def http_exception_handler(
-    request: Request, exc: Exception
-) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Return a normalized response for FastAPI and Starlette HTTP errors."""
 
     if not isinstance(exc, StarletteHTTPException):
-        return _error_response(
-            request, 500, "SERVER_ERROR", "An unexpected server error occurred."
-        )
+        return _error_response(request, 500, "SERVER_ERROR", "An unexpected server error occurred.")
 
     code, message = _http_error(request, exc.status_code)
     safe_headers = {
@@ -76,9 +72,7 @@ async def http_exception_handler(
     return _error_response(request, exc.status_code, code, message, headers=safe_headers)
 
 
-async def validation_exception_handler(
-    request: Request, _exc: Exception
-) -> JSONResponse:
+async def validation_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
     """Hide submitted values and schema internals in validation failures."""
 
     return _error_response(request, 422, "INVALID_REQUEST", "The request is invalid.")
@@ -88,9 +82,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     """Log only a generic event and return no exception details to the caller."""
 
     logger.error("Unhandled application exception (%s)", type(exc).__name__)
-    return _error_response(
-        request, 500, "SERVER_ERROR", "An unexpected server error occurred."
-    )
+    return _error_response(request, 500, "SERVER_ERROR", "An unexpected server error occurred.")
 
 
 def register_exception_handlers(app: FastAPI) -> None:

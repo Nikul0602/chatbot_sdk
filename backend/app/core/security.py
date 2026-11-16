@@ -178,7 +178,5 @@ def decode_session_token(token: str) -> dict[str, object]:
             "session_kind",
         ],
     )
-    _validate_session_claims(
-        claims["bot_id"], claims["session_id"], claims["session_kind"]
-    )
+    _validate_session_claims(claims["bot_id"], claims["session_id"], claims["session_kind"])
     return claims

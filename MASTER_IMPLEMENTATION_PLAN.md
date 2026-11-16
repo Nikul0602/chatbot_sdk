@@ -428,8 +428,8 @@ bot.on("conversation_created", ({ conversation_id }) => {});
     sessions, verifies its active Redis record
 
 #### 2.10 Repository layer
-- [ ] Implement `app/database/repositories/conversation_repository.py`
-- [ ] Implement `app/database/repositories/message_repository.py`
+- [x] Implement `app/database/repositories/conversation_repository.py`
+- [x] Implement `app/database/repositories/message_repository.py`
 
 #### 2.11 Conversation & message routes (no AI yet)
 - [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and anonymous-session identity from validated session claims

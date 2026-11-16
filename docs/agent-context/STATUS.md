@@ -8,8 +8,9 @@ The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
 Phase 2.1 app configuration, Phase 2.2 structured logging, the code and offline
 migration work for Phase 2.3 database setup, Phase 2.4 security utilities,
 Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, Phase 2.7 startup
-service, Phase 2.8 health check, and Phase 2.9 auth code are implemented. Live
-PostgreSQL migration and PostgreSQL/Redis integration checks remain pending.
+service, Phase 2.8 health check, Phase 2.9 auth code, and Phase 2.10 repository
+layer are implemented. Live PostgreSQL migration and PostgreSQL/Redis
+integration checks remain pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
 
@@ -46,8 +47,8 @@ until implementation is complete, per the user's direction.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 87 passed after restoring the virtual environment's
-  bcrypt version to the project-declared 4.x range.
+- Latest full backend suite: 94 passed after Phase 2.10 repository tests were
+  added; the virtual environment uses the project-declared bcrypt 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -70,9 +71,9 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.9 code and mock verification are complete. Live PostgreSQL/Redis
+Phase 2.10 repository code and verification are complete. Live PostgreSQL/Redis
 verification and the Phase 2.3 migration application remain pending. Do not
-start Phase 2.10 or another implementation sub-phase until the user approves it.
+start Phase 2.11 or another implementation sub-phase until the user approves it.
 
 ## Tracked work items
 
@@ -797,7 +798,60 @@ Remaining work for this task:
 
 Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
 
-Next action: Wait for approval before starting Phase 2.10.
+Next action: Phase 2.10 was approved and completed; see its entry below.
+
+### P2.10 — Repository layer
+
+Status: Complete
+
+Phase: 2.10 Repository layer
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.10 implementation.
+- Added async conversation persistence operations for creation and identity-
+  scoped lookup. Lookups require a bot ID and at least one participant identity;
+  supplied identity fields are combined as restrictive filters.
+- Added async message persistence operations for creation and stable
+  chronological listing within one conversation.
+- Repositories flush changes but leave transaction commit/rollback to the
+  calling service.
+- Added focused mock-based tests for creation, persistence behavior, scoped
+  lookups, missing-identity rejection, and message ordering.
+
+Files changed:
+
+- `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/database/repositories/message_repository.py`
+- `backend/tests/test_repositories.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused repository tests: 7 passed.
+- Latest full backend suite: 94 passed.
+- An earlier full-suite run encountered one Psycopg binary import failure in
+  the existing engine setup test because Windows Application Control blocked
+  the DLL; the subsequent full-suite run passed all 94 tests.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 35 source files.
+- `git diff --check`: passed.
+- Live PostgreSQL verification was not run; Docker/runtime checks remain
+  deferred.
+
+Remaining work for this task:
+
+- None for Phase 2.10. Live database integration checks remain pending at the
+  repository level.
+
+Blockers: None for Phase 2.10.
+
+`Before implementing Phase 2.11, resolve one access rule: the auth service checks that a user owns the requested bot, while the default bot is owned by an internal system account. As written, a regular user therefore cannot request a session token for that default bot. Decide whether the default bot is shared with host users or each user needs their own bot.`
+
+Next action: Wait for approval before starting Phase 2.11.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

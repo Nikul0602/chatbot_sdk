@@ -52,16 +52,40 @@
   stores an active bot-scoped record in Redis with a TTL no longer than the SDK
   token lifetime, and includes the session ID and bot ID in the signed SDK
   token.
+- While an anonymous chat is active, the SDK may renew its short-lived token
+  before expiry for the same active session. Renewal must not revive a revoked
+  or expired session, and must not put long-lived credentials in the browser.
 - Anonymous conversation authorization is scoped to the conversation ID, bot
   ID, and active session ID. The browser must not supply the identity used for
   that check.
 - An explicit End chat request revokes the current anonymous session and clears
-  local SDK state. Expiry is the fallback when a leave request cannot be sent.
-  Revocation prevents future access; it does not define data-retention or
-  deletion behavior.
+  local SDK state and immediately deletes the anonymous conversation and its
+  associated session data. Expiry is the fallback when a leave request cannot
+  be sent; abandoned anonymous chats should be deleted when their inactivity
+  timeout expires. Revocation prevents future access while cleanup is pending.
+- Anonymous users cannot resume a chat after ending it. Returning later starts
+  a new session and conversation. This policy does not change conversation
+  history behavior for registered platform users or authenticated
+  host-application users.
 - A future schema migration will add `Conversation.external_session_id` for
   anonymous session binding. The existing `external_user_id` remains reserved
   for trusted host identities.
+
+## Authenticated conversation resumption
+
+- A registered platform user or a user authenticated by the host application
+  may resume a saved conversation after returning, subject to the configured
+  conversation-retention policy.
+- The backend must verify the user's identity and authorization for the
+  conversation, then issue a fresh short-lived SDK access token scoped to that
+  existing conversation/session. Expired access tokens are not reused.
+- During an active chat, the SDK obtains a renewed short-lived access token
+  through a trusted host-backend token provider before expiry. Platform JWTs
+  and long-lived renewal credentials remain backend-only.
+- Ending an authenticated user's active visit may revoke its current access
+  session, but must not delete the saved conversation. Deletion follows the
+  authenticated conversation-retention policy, whose duration remains to be
+  defined.
 
 ## Default bot startup
 

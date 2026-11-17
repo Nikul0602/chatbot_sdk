@@ -122,7 +122,7 @@ chatbot-platform/
 │       ├── types.ts                       # Public TypeScript types & interfaces
 │       ├── event_emitter.ts
 │       ├── transport.ts                   # ApiClient (fetch, auth headers, errors)
-│       ├── conversation_store.ts          # sessionStorage, message state
+│       ├── conversation_store.ts          # conversation ID, message state
 │       ├── client.ts                      # Chatbot public class
 │       ├── ui/
 │       │   ├── chat_widget.ts             # Web Component root
@@ -211,8 +211,9 @@ erDiagram
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | — | Create platform user |
 | POST | `/api/v1/auth/login` | — | Returns platform JWT |
-| POST | `/api/v1/auth/session_token` | Platform JWT | Trusted host backend obtains a short-lived SDK token |
-| DELETE | `/api/v1/auth/session` | SDK token | End the current anonymous external session |
+| POST | `/api/v1/auth/session_token` | Trusted backend credential | Obtain a short-lived SDK token for an anonymous session or an authorized authenticated conversation |
+| POST | `/api/v1/auth/session_token/refresh` | Current SDK token | Renew an active SDK session before token expiry |
+| DELETE | `/api/v1/auth/session` | SDK token | End the current SDK session; delete anonymous chat data, preserve authenticated conversations |
 | GET | `/api/v1/health` | — | Health check |
 
 ### Conversation & chat endpoints
@@ -229,24 +230,44 @@ This policy applies only to external visitors who do not have an account. It
 does not change history handling for registered platform users or authenticated
 host-application users.
 
-1. A trusted host backend requests an SDK token using its platform JWT; the
-   browser SDK never receives that platform JWT.
+1. A trusted host backend authenticates to the platform and requests an SDK
+   token. For authenticated visitors, it also supplies only a server-verified
+   identity. The browser SDK never receives the platform JWT or other
+   host-backend credential.
 2. For an anonymous visitor, the chatbot backend generates a cryptographically
    secure opaque session ID, stores its active state in Redis with a TTL no
    longer than the SDK token lifetime, and includes the session ID and bot ID
    in the signed SDK token.
 3. A conversation created with that token is bound to the bot ID and anonymous
    session ID. The browser cannot choose either identity value.
-4. An explicit **End chat** action calls `DELETE /api/v1/auth/session`. The
-   backend revokes that session and the SDK clears its locally stored
-   conversation state. Revocation is idempotent.
-5. Automatic expiry is the fallback when a tab closes, a browser crashes, or a
-   leave request cannot be sent. A revoked or expired session cannot retrieve
-   or send messages for its former conversations.
+4. While an anonymous chat is active, the SDK renews its short-lived token
+   before expiry. Renewal preserves the same bot-scoped session and does not
+   extend access after the session is ended or expires.
+5. An explicit **End chat** action calls `DELETE /api/v1/auth/session`. The
+   backend revokes the session, immediately deletes its conversation and
+   messages, and the SDK clears its local conversation state. Revocation and
+   deletion are idempotent.
+6. Automatic inactivity expiry is the fallback when a tab closes, a browser
+   crashes, or a leave request cannot be sent. Expiry revokes the session and
+   deletes its conversation and messages. A revoked or expired session cannot
+   retrieve or send messages for its former conversations.
 
-Conversation records remain subject to the deployment's retention policy;
-revoking an anonymous session removes access rather than prescribing data
-deletion.
+### Authenticated conversation resumption
+
+1. A registered platform user or a user authenticated by the host application
+   may resume a saved conversation, subject to the configured conversation
+   retention policy.
+2. On return, the trusted backend authenticates the user and asks the platform
+   for a fresh short-lived SDK token for that existing conversation. The
+   platform verifies conversation ownership and binds the token to the
+   authenticated actor, bot, and conversation/session.
+3. During an active chat, the SDK renews its short-lived token before expiry
+   using the current valid SDK token. If that token has expired, the trusted
+   backend must re-authenticate the user and obtain a replacement; platform
+   JWTs and long-lived renewal credentials are never exposed to the browser SDK.
+4. Ending an authenticated user's visit revokes the current access session but
+   does not delete the saved conversation. Authenticated conversation retention
+   duration is a deployment/product setting that remains to be defined.
 
 ### Error format (all endpoints)
 
@@ -432,19 +453,40 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [x] Implement `app/database/repositories/message_repository.py`
 
 #### 2.11 Conversation & message routes (no AI yet)
-- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and anonymous-session identity from validated session claims
+- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and authenticated actor or anonymous-session identity from validated session claims
 - [ ] Implement `app/api/v1/conversations.py`:
   - `POST /api/v1/conversations` (requires session token; does not accept a
     browser-selected bot, user, or anonymous-session identity)
   - `GET /api/v1/conversations/{id}/messages` (requires session token +
-    ownership check scoped to the conversation ID, bot ID, and active anonymous
-    session ID where applicable)
+    ownership check scoped to the conversation ID and bot ID, using the
+    authenticated actor or active anonymous session as appropriate)
 
 #### 2.12 Rate limiting
 - [ ] Implement `app/integrations/redis_client.py`
 - [ ] Implement `app/services/rate_limit_service.py` — per-token sliding window counter in Redis
 
-**✅ Deliverable:** Backend starts via `uvicorn`, migrations run, `POST /auth/register` + `POST /auth/login` + `POST /auth/session_token` + `POST /conversations` work end-to-end.
+#### 2.13 Session renewal, authenticated resumption & anonymous cleanup
+- [ ] Extend `auth_service.py` and session claims to carry a server-verified
+  authenticated actor as well as anonymous-session identity.
+- [ ] Extend SDK token issuance to support an authenticated platform user or
+  trusted host-application identity, after verifying access to the requested
+  existing conversation.
+- [ ] Add `POST /api/v1/auth/session_token/refresh` to renew an active session
+  with the same bot, actor, and session scope; reject expired or revoked
+  sessions.
+- [ ] Extend `DELETE /api/v1/auth/session` to revoke the current authenticated
+  access session while preserving its conversation; anonymous sessions also
+  delete their conversation and messages.
+- [ ] Keep platform JWTs and any long-lived renewal credentials on the trusted
+  backend; do not expose them to the browser SDK.
+- [ ] Make explicit anonymous End chat revoke the session and immediately
+  delete its conversation and messages.
+- [ ] Delete abandoned anonymous conversations and messages when their session
+  inactivity timeout expires.
+- [ ] Add focused backend tests for renewal, authenticated ownership checks,
+  anonymous deletion, and expiry cleanup.
+
+**✅ Deliverable:** Backend starts via `uvicorn`, migrations run, registration/login, anonymous and authenticated SDK token issuance and renewal, conversation routes, and rate limiting work end-to-end.
 
 ---
 
@@ -467,8 +509,8 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 3.3 Chat service (orchestrator)
 - [ ] Implement `app/services/chat_service.py`:
-  1. Validate session token ownership of conversation, including active
-     anonymous-session status where applicable
+  1. Validate session token ownership of conversation for the authenticated
+     actor or anonymous session, including active anonymous-session status
   2. Apply rate limit
   3. Persist user message
   4. Load full conversation history
@@ -495,8 +537,11 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 4.1 API client (`transport.ts`)
 - [ ] `ApiClient` class:
-  - Stores `endpoint`, `bot_id`, `token`
+  - Stores `endpoint`, `bot_id`, and the current short-lived token
   - Sets `Authorization: Bearer <token>` header on all requests
+  - Renews an active session before expiry with its current valid SDK token;
+    after expiry, obtains a replacement through a host-provided asynchronous
+    token provider without exposing platform or renewal credentials
   - Implements request timeout (configurable, default 30s)
   - Normalizes HTTP errors → typed `ChatbotError` using both status code and `error.code` from body
   - Methods: `createConversation()`, `sendMessage(convId, content)`, `getMessages(convId)`, `endSession()`
@@ -507,12 +552,15 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 4.3 Conversation store (`conversation_store.ts`)
 - [ ] `ConversationStore` class:
-  - Persist / restore `conversation_id` from `sessionStorage`
+  - Persist / restore the active `conversation_id` for authenticated users so
+    they can resume after returning; do not treat the ID as authorization
+  - Keep anonymous conversation state temporary and clear it after session end,
+    expiry, or rejection
   - In-memory `messages: Message[]` array
   - `loadHistory(messages)` — populate from API response
   - `addMessage(message)` — append and notify
-  - `clearSession()` — remove the persisted conversation ID and in-memory
-    messages after an anonymous session ends or is rejected as expired
+  - `clearSession()` — remove anonymous conversation state after its session
+    ends, expires, or is rejected
 
 #### 4.4 Chatbot client (`client.ts`) — headless
 - [ ] `Chatbot` class (no UI yet):
@@ -522,6 +570,8 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - `clear_conversation()` — resets store, creates new conversation
   - `end_session()` — explicitly ends an anonymous external session, then
     clears local conversation state; it does not mint a replacement token
+  - Authenticated initialization restores the prior conversation and obtains
+    a fresh SDK token through the configured token provider
   - `destroy()` — removes listeners, clears state
 
 **✅ Deliverable:** SDK test script can create a conversation and exchange messages with the backend purely via TypeScript API (no DOM).
@@ -553,8 +603,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Error message banner with retry button
 - [ ] Emit `error` event on failure; preserve failed user message in input
 - [ ] Provide an explicit End chat control for anonymous sessions that calls
-  `end_session()`; closing or collapsing the widget alone must not be treated
-  as reliable session revocation
+  `end_session()` and deletes the anonymous conversation; closing or
+  collapsing the widget alone must not be treated as reliable session
+  revocation. Ending an authenticated visit must preserve its saved conversation.
 
 #### 5.5 Theming (`styles.ts`)
 - [ ] CSS custom properties inside `:host`:
@@ -614,7 +665,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] `test_auth_service.py` — duplicate email, wrong password
 - [ ] `test_rate_limit_service.py` — counter increments, limit enforcement
 - [ ] Test anonymous session issuance, server-generated session IDs, expiry,
-  and idempotent revocation with fake Redis state
+  idempotent revocation, and conversation deletion with fake Redis and database
+  dependencies
+- [ ] Test authenticated conversation resumption after issuing a fresh SDK
+  token, active-session token renewal, and rejection of expired/revoked tokens
 
 #### 7.2 Backend integration tests
 - [ ] `test_auth_api.py` — register, login, session_token happy + error paths
@@ -625,12 +679,15 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   expiry blocks subsequent requests
 
 #### 7.3 SDK unit tests (Vitest)
-- [ ] `ApiClient` — request construction, auth headers, error normalization
-- [ ] `ConversationStore` — sessionStorage persistence and restore
+- [ ] `ApiClient` — request construction, auth headers, token-provider renewal,
+  and error normalization
+- [ ] `ConversationStore` — anonymous temporary state and authenticated
+  conversation persistence/restore
 - [ ] `EventEmitter` — subscribe, emit, unsubscribe
 - [ ] `Chatbot` client — initialization, send_message flow, error propagation
-- [ ] Verify `end_session()` calls the session-ending endpoint and clears local
-  conversation state; verify expired-session handling clears stale state
+- [ ] Verify anonymous `end_session()` deletes server conversation data and
+  clears local state; verify authenticated sessions can restore a saved
+  conversation with a fresh token
 
 #### 7.4 Browser / E2E tests (Playwright)
 - [ ] Widget mounts on `bot.mount()`
@@ -638,18 +695,24 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Sending a message shows user bubble + assistant response
 - [ ] Loading state appears during request
 - [ ] Error banner shows on network failure with retry
-- [ ] Conversation persists after page refresh (sessionStorage)
-- [ ] End chat revokes an anonymous session and a new trusted token starts a
-  separate conversation
+- [ ] Authenticated conversation can be resumed after page refresh or return
+  using a freshly issued SDK token
+- [ ] End chat revokes and deletes an anonymous conversation; a later visit
+  starts a separate conversation
 - [ ] Keyboard navigation: Tab focus, Enter to send
 - [ ] Mobile viewport layout
 
 #### 7.5 Security checklist
 - [ ] AI provider key never appears in SDK bundle or browser network traffic
-- [ ] Session token expires (15 min), platform JWT expires (1 hr)
+- [ ] Session token expires (15 min); active sessions can renew before expiry;
+  platform JWT expires (1 hr)
 - [ ] All requests validate conversation ownership
 - [ ] Anonymous sessions are backend-generated, Redis-revocable, and scoped to
   a bot and session ID; a browser cannot choose the identity used for access
+- [ ] Authenticated conversation access is checked against a server-verified
+  actor; SDK token renewal never exposes platform or long-lived credentials
+- [ ] Ending an anonymous chat deletes its conversation and messages; ending
+  an authenticated visit preserves the conversation subject to retention
 - [ ] Error responses never include stack traces or internal paths
 - [ ] Rate limiting returns `429` with `RATE_LIMITED` code
 - [ ] Passwords hashed with bcrypt, never logged
@@ -696,6 +759,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Developer installs SDK with `npm install`
 - [ ] Platform user can register and log in
 - [ ] Authenticated app obtains a short-lived SDK session token
+- [ ] Authenticated user can resume an authorized saved conversation with a
+  fresh SDK token
+- [ ] Anonymous sessions renew while active and are revoked/deleted on end or
+  inactivity expiry
 - [ ] Widget mounts with ≤ 5 lines of code
 - [ ] User can send and receive text messages
 - [ ] Conversations have unique IDs

@@ -9,9 +9,20 @@ This repository contains the planned chatbot platform monorepo:
 
 ## Current implementation status
 
-Phase 1 is being implemented from `MASTER_IMPLEMENTATION_PLAN.md`.
-The current phase defines project configuration and API contracts. Runtime
-backend, SDK, and widget behavior will be added in later phases.
+The repository is in Phase 2. Phases 2.1–2.10 are implemented; conversation
+routes, AI calls, and the working SDK client/widget are still planned. See
+[`docs/agent-context/STATUS.md`](docs/agent-context/STATUS.md) for verification
+details and pending infrastructure checks.
+
+The MVP deployment model is one operator per self-hosted installation. The
+operator owns/configures the bot; visitors to the operator's host applications
+are chat users, not bot owners. This decision is recorded, but its bootstrap
+and server-credential flow is not implemented yet.
+
+The MVP also includes an operator-managed knowledge base for each bot. The
+backend will retrieve relevant bot-specific content for chat responses. The
+ingestion workflow and underlying storage, embedding, and retrieval choices are
+still to be designed; this feature is not implemented yet.
 
 ## Local infrastructure
 
@@ -31,9 +42,9 @@ cd backend
 python -m pip install -e ".[dev]"
 ```
 
-The selected AI provider SDK is intentionally not installed yet because the
-master plan does not select a provider. Add the provider package when the AI
-integration phase begins.
+Provider adapters for OpenAI, Gemini, Claude, and OpenRouter are planned but
+not implemented yet. Add the official provider package when its adapter is
+implemented.
 
 ## SDK setup
 

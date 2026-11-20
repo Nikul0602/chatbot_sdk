@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-11-16
+Last updated: 2026-11-20
 
 ## Implementation state
 
@@ -13,6 +13,11 @@ layer are implemented. Live PostgreSQL migration and PostgreSQL/Redis
 integration checks remain pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
+The MVP deployment model is now decided as single-operator per installation;
+the bootstrap and installation-credential behavior is planned but not yet
+implemented. The MVP knowledge-base scope is also decided: each bot will use
+operator-provided knowledge, with retrieval isolated by bot. Its management
+workflow and technical design are not settled or implemented yet.
 
 ### Observed Phase 1 progress
 
@@ -849,7 +854,7 @@ Remaining work for this task:
 
 Blockers: None for Phase 2.10.
 
-`Before implementing Phase 2.11, resolve one access rule: the auth service checks that a user owns the requested bot, while the default bot is owned by an internal system account. As written, a regular user therefore cannot request a session token for that default bot. Decide whether the default bot is shared with host users or each user needs their own bot.`
+`Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. The operator owns/configures the bot or bots; host-site visitors are chat users, not bot owners. Phase 2.11 must replace the temporary system-owned default-bot fixture and platform-user-only token path with operator bootstrap and a trusted installation-scoped backend credential. The exact bootstrap and credential-rotation mechanics remain to be implemented. This decision does not approve starting Phase 2.11.`
 
 Next action: Wait for approval before starting Phase 2.11.
 
@@ -857,7 +862,7 @@ Next action: Wait for approval before starting Phase 2.11.
 
 Status: Planned
 
-Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.3, 4, 5, and 7
+Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.4, 4, 5, and 7
 
 Last updated: 2026-11-06
 
@@ -946,3 +951,86 @@ Remaining work for this task:
 Blockers: None.
 
 Next action: Use this rule for the next approved implementation sub-phase.
+
+### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
+
+Status: Scope decided; technical design and implementation pending
+
+Phase: MVP scope / planned Phase 3.3
+
+Last updated: 2026-11-20
+
+Completed work:
+
+- Recorded the decision that the MVP includes an operator-managed knowledge
+  base for each bot and uses relevant bot-scoped content in chat responses.
+- Added a Phase 3.3 planning gate for the operator workflow, formats, embedding
+  model/provider, storage/index, retrieval, and document lifecycle decisions.
+- Added planned knowledge-base testing and isolation criteria to the master
+  plan.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `README.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+- `Chatbot SDK Revised Project Review and Next Steps.md` (subsequently removed in `DOC-CLEANUP-001`)
+
+Verification:
+
+- Reviewed Phase 3 numbering, MVP acceptance criteria, status references, and
+  the removal of RAG from the v0.4 roadmap; `git diff --check` passed.
+- No code or automated tests were run; this is a planning/documentation change.
+
+Remaining work for this task:
+
+- Decide and record the technical design before implementing Phase 3.3.
+- Implement the knowledge-base workflow and retrieval only after the relevant
+  implementation scope is approved.
+
+Blockers: The ingestion interface and knowledge indexing/retrieval choices are
+not decided. Implementation has not been approved.
+
+Next action: Plan the Phase 3.3 technical design, then request approval before
+implementing it.
+
+### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
+
+Status: Complete
+
+Phase: Documentation maintenance
+
+Last updated: 2026-11-20
+
+Completed work:
+
+- Removed the standalone revised project review, default-bot decision, and
+  deployment-model decision documents at the user's request.
+- Kept the active product and implementation decisions in `MASTER_IMPLEMENTATION_PLAN.md`
+  and `docs/agent-context/DECISIONS.md`.
+- Marked the earlier review-document reference in the knowledge-base status
+  entry as subsequently removed.
+
+Files changed:
+
+- Deleted `Chatbot SDK Revised Project Review and Next Steps.md`
+- Deleted `Default Bot Final Decision.md`
+- Deleted `deployment-model-decision.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed the three target files existed before removal.
+- Searched the Markdown files; remaining mentions only document this removal in
+  the status history, and no active links point to the removed files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None.
+
+Blockers: None.
+
+Next action: Wait for the next approved repository task.

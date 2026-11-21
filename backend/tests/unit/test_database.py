@@ -101,7 +101,7 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
     for name, value in fake_env.items():
         monkeypatch.setenv(name, value)
 
-    backend_dir = Path(__file__).resolve().parents[1]
+    backend_dir = Path(__file__).resolve().parents[2]
     config = Config(str(backend_dir / "alembic.ini"))
     command.upgrade(config, "head", sql=True)
     sql = capsys.readouterr().out

@@ -42,10 +42,11 @@ PostgreSQL Redis  Provider adapter
 
 ## Repository layout
 
-- `backend/`: Python backend package and API schemas
+- `backend/`: Python backend package, API schemas, and unit/integration tests
 - `sdk/`: TypeScript SDK package and public types
 - `demo/`: local SDK demonstration application
 - `docs/agent-context/`: durable context for coding agents
+- `docs/guides/`: user-facing explanations of implementation concepts
 - `.agents/skills/`: repository-local Codex skills
 - `.github/`: CI and GitHub Copilot instructions
 

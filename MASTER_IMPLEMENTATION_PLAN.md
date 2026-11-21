@@ -124,14 +124,25 @@ chatbot-platform/
 │           ├── env.py
 │           └── versions/
 │   └── tests/
+│       ├── __init__.py
 │       ├── conftest.py
 │       ├── unit/
-│       │   ├── test_chat_service.py
-│       │   └── test_security.py
+│       │   ├── test_auth_dependencies.py
+│       │   ├── test_auth_service.py
+│       │   ├── test_config.py
+│       │   ├── test_database.py
+│       │   ├── test_logging.py
+│       │   ├── test_repositories.py
+│       │   ├── test_security.py
+│       │   ├── test_startup_service.py
+│       │   └── test_chat_service.py        # planned
 │       ├── integration/
 │       │   ├── test_auth_api.py
-│       │   ├── test_chat_api.py
-│       │   └── test_conversations_api.py
+│       │   ├── test_errors.py
+│       │   ├── test_health.py
+│       │   ├── test_main.py
+│       │   ├── test_chat_api.py            # planned
+│       │   └── test_conversations_api.py   # planned
 │       └── fixtures/
 │
 ├── sdk/

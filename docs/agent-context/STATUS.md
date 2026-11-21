@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-11-20
+Last updated: 2026-11-21
 
 ## Implementation state
 
@@ -11,8 +11,10 @@ Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, Phase 2.7 startup
 service, Phase 2.8 health check, Phase 2.9 auth code, and Phase 2.10 repository
 layer are implemented. Live PostgreSQL migration and PostgreSQL/Redis
 integration checks remain pending.
-Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
-until implementation is complete, per the user's direction.
+SDK install/build checks from Phase 1 remain deferred until implementation is
+complete, per the user's direction. The user now requires real PostgreSQL and
+Redis readiness before Phase 2.11; live service verification is therefore a
+prerequisite rather than an end-of-implementation check.
 The MVP deployment model is now decided as single-operator per installation;
 the bootstrap and installation-credential behavior is planned but not yet
 implemented. The MVP knowledge-base scope is also decided: each bot will use
@@ -26,8 +28,8 @@ workflow and technical design are not settled or implemented yet.
 - **1.2 Docker Compose:** PostgreSQL 16 and Redis 7 services are defined with
   localhost-bound ports, a named PostgreSQL volume, and health checks. Docker was
   unavailable in the working environment, so the Compose startup command has not
-  been verified. Per the user's direction, this runtime check is deferred until
-  implementation is complete.
+  been verified. The latest user direction requires real PostgreSQL and Redis
+  readiness before Phase 2.11; see `INFRA-READY-001`.
 - **1.3 Backend project configuration:** `backend/pyproject.toml` and root
   `requirements.txt` define runtime, development, validation, provider, and
   testing-helper dependency ranges. The repository root `venv` has all declared
@@ -59,11 +61,17 @@ Completed checks:
   configuration, and CI commands
 - `git diff --check`
 
-Unavailable in the working environment and deferred until implementation is
-complete at the user's direction:
+Unavailable in the working environment:
 
 - Docker / Docker Compose
 - Node.js / npm
+- PostgreSQL / Redis services
+
+Timing:
+
+- SDK install/build checks remain deferred until implementation is complete.
+- Live PostgreSQL/Redis readiness is required before Phase 2.11; see
+  `INFRA-READY-001`.
 
 Backend dependency installation:
 
@@ -76,9 +84,12 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.10 repository code and verification are complete. Live PostgreSQL/Redis
-verification and the Phase 2.3 migration application remain pending. Do not
-start Phase 2.11 or another implementation sub-phase until the user approves it.
+Phase 2.10 repository code and verification are complete. Do not start Phase
+2.11 until the Phase 2.3 migration has been applied to a live PostgreSQL
+database and both PostgreSQL and Redis connections have been verified. The
+current environment has no Docker CLI, PostgreSQL or Redis executables, or
+listeners on ports 5432 and 6379. A root `.env` exists but has not been
+inspected; process `DATABASE_URL` and `REDIS_URL` variables are unset.
 
 ## Tracked work items
 
@@ -1025,6 +1036,137 @@ Verification:
 - Confirmed the three target files existed before removal.
 - Searched the Markdown files; remaining mentions only document this removal in
   the status history, and no active links point to the removed files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None.
+
+Blockers: None.
+
+Next action: Wait for the next approved repository task.
+
+### TEST-STRUCTURE-001 — Organize backend tests by test scope
+
+Status: Complete
+
+Phase: Repository test organization
+
+Last updated: 2026-11-21
+
+Completed work:
+
+- Moved isolated service, configuration, database-metadata, logging,
+  repository, security, and startup tests into `backend/tests/unit/`.
+- Moved FastAPI endpoint, error-response, health-route, and app-wiring tests
+  into `backend/tests/integration/`.
+- Updated the repository-root and backend-root path calculations affected by
+  the move.
+- Updated the master-plan repository tree and project layout description.
+
+Files changed:
+
+- Moved eight test modules to `backend/tests/unit/`.
+- Moved four test modules to `backend/tests/integration/`.
+- `backend/tests/unit/test_config.py`
+- `backend/tests/unit/test_database.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed pytest's `testpaths = ["tests"]`, CI's recursive test discovery,
+  and Ruff's `app tests` target include nested test directories.
+- Confirmed the moved config test resolves the repository root and the database
+  test resolves the backend root from their new locations.
+- Automated tests were not run; this task only reorganized test files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None for file organization.
+
+Blockers: None.
+
+Next action: Use the unit and integration folders for future backend tests.
+
+### INFRA-READY-001 — Establish live PostgreSQL and Redis before Phase 2.11
+
+Status: Blocked pending local service availability
+
+Phase: Infrastructure readiness gate before Phase 2.11
+
+Last updated: 2026-11-21
+
+Completed work:
+
+- Confirmed the backend has SQLAlchemy database-session code and Redis client
+  code for anonymous-session storage and revocation; existing tests use mocks.
+- Checked for Docker, PostgreSQL, and Redis executables, local `.env` files,
+  process environment URLs, and listeners on ports 5432 and 6379.
+- Recorded that the Phase 2.3 live migration and PostgreSQL/Redis connection
+  checks must finish before Phase 2.11 begins.
+- Added `docs/guides/postgresql-redis-docker-setup.md` with local Docker,
+  environment, migration, and connection-check instructions.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `docs/guides/postgresql-redis-docker-setup.md`
+
+Verification:
+
+- Docker CLI, `psql`, `pg_ctl`, `redis-server`, and `redis-cli` are unavailable.
+- Root `.env` exists and was not read; `backend/.env` is absent. Process
+  `DATABASE_URL` and `REDIS_URL` are unset.
+- No process is listening on ports 5432 or 6379.
+- Matched guide commands to `docker-compose.yml`, backend settings, Alembic
+  configuration, and the health endpoint. The Docker install and Compose links
+  point to official Docker documentation.
+- No live database or Redis checks were run because no services are available.
+
+Remaining work for this task:
+
+- Start Docker Desktop with the PostgreSQL and Redis Compose services, or make
+  equivalent local services available and configure the backend connection
+  URLs without exposing credentials.
+- Apply the pending Alembic migrations and verify live PostgreSQL and Redis
+  connections before starting Phase 2.11.
+
+Blockers: No local PostgreSQL or Redis services are available in the current
+environment.
+
+Next action: Make PostgreSQL and Redis services available, then complete the
+live migration and connectivity checks.
+
+### DOC-LOCATION-001 — Place the Phase 2.3 guide in its documentation location
+
+Status: Complete
+
+Phase: Documentation organization
+
+Last updated: 2026-11-21
+
+Completed work:
+
+- Moved the Phase 2.3 database explanation out of the repository root into
+  `docs/guides/phase-2.3-database-setup.md`.
+- Replaced machine-specific absolute links with repository-relative links.
+- Added `docs/guides/` to the documented repository layout.
+- Confirmed both root and backend `.env.example` files are specified by the
+  master plan and configuration tests, so they remain in place.
+
+Files changed:
+
+- Renamed `explaination.md` to `docs/guides/phase-2.3-database-setup.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed the destination exists and the root-level source no longer exists.
+- Checked the guide's referenced source files resolve from its new location.
 - `git diff --check` passed.
 
 Remaining work for this task:

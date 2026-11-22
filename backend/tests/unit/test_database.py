@@ -93,10 +93,10 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
     fake_env = {
         "DATABASE_URL": "postgresql+psycopg://fake:fake@localhost/chatbot",
         "REDIS_URL": "redis://localhost:6379/0",
+        "OPERATOR_EMAIL": "operator@example.com",
         "JWT_SECRET": "x" * 32,
         "SESSION_TOKEN_SECRET": "y" * 32,
         "ALLOWED_ORIGINS": '["http://localhost"]',
-        "DEMO_SESSION_TOKEN": "fake-demo-token",
     }
     for name, value in fake_env.items():
         monkeypatch.setenv(name, value)

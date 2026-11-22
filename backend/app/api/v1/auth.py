@@ -7,46 +7,26 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_platform_user, get_session_claims
+from app.api.dependencies import get_installation_credential, get_session_claims_for_end
 from app.core.security import PLATFORM_TOKEN_LIFETIME, SESSION_TOKEN_LIFETIME
 from app.database.session import get_session
-from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
-    RegisterRequest,
-    RegisterResponse,
     SessionClaims,
     SessionTokenRequest,
     SessionTokenResponse,
 )
 from app.services.auth_service import (
-    AccountAlreadyExistsError,
     BotAccessError,
     InvalidCredentialsError,
     create_session_token,
     end_anonymous_session,
     login_user,
-    register_user,
 )
+from app.services.conversation_service import delete_anonymous_conversations
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
-async def register(
-    payload: RegisterRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> RegisterResponse:
-    """Register a platform user without exposing the stored password hash."""
-    try:
-        user = await register_user(session, str(payload.email), payload.password)
-    except AccountAlreadyExistsError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with those details already exists.",
-        ) from None
-    return RegisterResponse(id=user.id, email=user.email, is_active=user.is_active)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -73,11 +53,15 @@ async def login(
 async def issue_session_token(
     payload: SessionTokenRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
-    user: Annotated[User, Depends(get_current_platform_user)],
+    _credential: Annotated[None, Depends(get_installation_credential)],
 ) -> SessionTokenResponse:
-    """Issue a bot-scoped anonymous SDK token for a trusted host backend."""
+    """Issue an SDK token to a trusted host backend for an operator-owned bot."""
     try:
-        token = await create_session_token(session, payload.bot_id, user)
+        token = await create_session_token(
+            session,
+            payload.bot_id,
+            payload.external_user_id,
+        )
     except BotAccessError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -92,8 +76,10 @@ async def issue_session_token(
 
 @router.delete("/session", status_code=status.HTTP_204_NO_CONTENT)
 async def end_current_session(
-    claims: Annotated[SessionClaims, Depends(get_session_claims)],
+    claims: Annotated[SessionClaims, Depends(get_session_claims_for_end)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> Response:
-    """Idempotently end the current anonymous SDK session."""
+    """End an anonymous session and remove its conversation data."""
     await end_anonymous_session(claims)
+    await delete_anonymous_conversations(session, claims)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

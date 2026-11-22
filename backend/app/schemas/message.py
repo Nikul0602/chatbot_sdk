@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class MessageResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     id: UUID
     role: Literal["user", "assistant", "system"]

@@ -82,7 +82,7 @@ chatbot-platform/
 │       │   ├── dependencies.py            # Shared FastAPI deps (auth, session)
 │       │   └── v1/
 │       │       ├── __init__.py
-│       │       ├── auth.py                # register, login, session_token
+│       │       ├── auth.py                # operator login, install-key SDK token, session end
 │       │       ├── conversations.py       # create conversation, list messages
 │       │       ├── chat.py                # send message, stream message
 │       │       └── health.py
@@ -241,12 +241,15 @@ erDiagram
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/auth/register` | — | One-time operator bootstrap only; no open registration for additional owners |
 | POST | `/api/v1/auth/login` | Operator credentials | Returns an operator platform JWT for operator-only management |
 | POST | `/api/v1/auth/session_token` | Installation credential | Trusted host backend obtains a short-lived SDK token for a bot owned by this installation's operator |
 | POST | `/api/v1/auth/session_token/refresh` | Current SDK token | Renew an active SDK session before token expiry |
 | DELETE | `/api/v1/auth/session` | SDK token | End the current SDK session; delete anonymous chat data, preserve authenticated conversations |
 | GET | `/api/v1/health` | — | Health check |
+
+There is no public registration route. The first startup provisions the
+configured operator from `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD`;
+the bootstrap password can be removed after that account exists.
 
 ### Conversation & chat endpoints
 
@@ -490,26 +493,29 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [x] Implement `app/database/repositories/message_repository.py`
 
 #### 2.11 Single-operator bootstrap, bot allocation & conversation routes (no AI yet)
-- [ ] Provision exactly one operator account per installation; disable public
+- [x] Provision exactly one operator account per installation; disable public
   self-registration for additional owners. Define the one-time bootstrap path.
-- [ ] Assign the configured default bot to that operator. Provide minimal
+- [x] Assign the configured default bot to that operator. Provide minimal
   operator bot configuration through deployment settings or a protected
   operator-only API; full multi-owner bot CRUD is out of MVP scope.
-- [ ] Add one installation-scoped backend credential for the host application;
+- [x] Add one installation-scoped backend credential for the host application;
   store it in backend configuration, support rotation, and never expose it to
   the SDK or browser.
-- [ ] Remove the unused `DEMO_SESSION_TOKEN` setting and examples from the
+- [x] Remove the unused `DEMO_SESSION_TOKEN` setting and examples from the
   normal product flow; public demo access is not part of this MVP decision.
-- [ ] Change `POST /api/v1/auth/session_token` to require that credential and
+- [x] Change `POST /api/v1/auth/session_token` to require that credential and
   verify the requested bot belongs to the installation's operator.
-- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and authenticated actor or anonymous-session identity from validated session claims
-- [ ] Implement `app/api/v1/conversations.py`:
+- [x] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and authenticated actor or anonymous-session identity from validated session claims
+- [x] On anonymous session end, revoke access and delete that session's
+  conversations and messages; keep authenticated conversations and support a
+  repeated end request.
+- [x] Implement `app/api/v1/conversations.py`:
   - `POST /api/v1/conversations` (requires session token; does not accept a
     browser-selected bot, user, or anonymous-session identity)
   - `GET /api/v1/conversations/{id}/messages` (requires session token +
     ownership check scoped to the conversation ID and bot ID, using the
     authenticated actor or active anonymous session as appropriate)
-- [ ] Add focused tests for operator bootstrap, credential-to-operator/bot
+- [x] Add focused tests for operator bootstrap, credential-to-operator/bot
   authorization, and conversation isolation before marking this sub-phase
   complete.
 
@@ -529,12 +535,11 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   with the same bot, actor, and session scope; reject expired or revoked
   sessions.
 - [ ] Extend `DELETE /api/v1/auth/session` to revoke the current authenticated
-  access session while preserving its conversation; anonymous sessions also
-  delete their conversation and messages.
+  access session while preserving its conversation.
 - [ ] Keep platform JWTs and any long-lived renewal credentials on the trusted
   backend; do not expose them to the browser SDK.
-- [ ] Make explicit anonymous End chat revoke the session and immediately
-  delete its conversation and messages.
+- [x] Make explicit anonymous End chat revoke the session and immediately
+  delete its conversation and messages (implemented in Phase 2.11).
 - [ ] Delete abandoned anonymous conversations and messages when their session
   inactivity timeout expires.
 - [ ] Add focused backend tests for renewal, authenticated ownership checks,

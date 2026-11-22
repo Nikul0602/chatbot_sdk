@@ -1,0 +1,127 @@
+"""API tests for verified-claim conversation creation and history access."""
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import get_session_claims
+from app.api.router import router
+from app.api.v1 import conversations as conversations_module
+from app.core.errors import register_exception_handlers
+from app.database.session import get_session
+from app.schemas.auth import SessionClaims
+from app.services import conversation_service
+
+
+@pytest.fixture
+def conversation_client() -> tuple[TestClient, SessionClaims]:
+    claims = SessionClaims(
+        bot_id=uuid4(),
+        session_id=uuid4(),
+        session_kind="anonymous",
+    )
+    application = FastAPI()
+    application.include_router(router)
+    register_exception_handlers(application)
+    application.dependency_overrides[get_session] = lambda: object()
+    application.dependency_overrides[get_session_claims] = lambda: claims
+    return TestClient(application), claims
+
+
+def test_create_conversation_uses_token_claims_not_client_identity(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, claims = conversation_client
+    calls: list[tuple[object, object, object]] = []
+    conversation = SimpleNamespace(
+        id=uuid4(),
+        bot_id=claims.bot_id,
+        created_at=datetime.now(UTC),
+    )
+
+    async def create(_session: object, received_claims: object, metadata: object) -> object:
+        calls.append((_session, received_claims, metadata))
+        return conversation
+
+    monkeypatch.setattr(conversations_module, "create_conversation", create)
+    response = client.post(
+        "/api/v1/conversations",
+        json={
+            "metadata": {"page": "pricing"},
+            "bot_id": str(uuid4()),
+            "external_user_id": "attacker-selected-user",
+        },
+    )
+
+    assert response.status_code == 422
+    assert calls == []
+
+    response = client.post(
+        "/api/v1/conversations",
+        json={"metadata": {"page": "pricing"}},
+    )
+
+    assert response.status_code == 201
+    response_json = response.json()
+    assert response_json == {
+        "conversation_id": str(conversation.id),
+        "bot_id": str(claims.bot_id),
+        "created_at": conversation.created_at.isoformat().replace("+00:00", "Z"),
+    }
+    assert len(calls) == 1
+    assert calls[0][1:] == (claims, {"page": "pricing"})
+
+
+def test_get_messages_returns_history_for_authorized_conversation(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, claims = conversation_client
+    conversation_id = uuid4()
+    message = SimpleNamespace(
+        id=uuid4(),
+        role="assistant",
+        content="Hello!",
+        created_at=datetime.now(UTC),
+    )
+    calls: list[tuple[object, object]] = []
+
+    async def get_messages(_session: object, claims: object, requested_id: object) -> list[object]:
+        calls.append((claims, requested_id))
+        return [message]
+
+    monkeypatch.setattr(conversations_module, "get_messages", get_messages)
+    response = client.get(f"/api/v1/conversations/{conversation_id}/messages")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": str(message.id),
+            "role": "assistant",
+            "content": "Hello!",
+            "created_at": message.created_at.isoformat().replace("+00:00", "Z"),
+        }
+    ]
+    assert calls == [(claims, conversation_id)]
+
+
+def test_get_messages_hides_cross_session_conversation(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = conversation_client
+
+    async def forbidden(*_args: object) -> list[object]:
+        raise conversation_service.ConversationNotFoundError
+
+    monkeypatch.setattr(conversations_module, "get_messages", forbidden)
+    response = client.get(f"/api/v1/conversations/{uuid4()}/messages")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["message"] == "The requested conversation was not found."
+

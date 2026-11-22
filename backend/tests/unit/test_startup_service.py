@@ -1,36 +1,34 @@
-"""Focused tests for idempotent startup initialization."""
+"""Focused tests for idempotent single-operator startup provisioning."""
 
 from __future__ import annotations
 
+from collections import deque
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy.dialects.postgresql import dialect
-from sqlalchemy.sql.dml import Insert
 
 from app.services import startup_service as startup_module
 
 _DEFAULT_BOT_ID = UUID("00000000-0000-0000-0000-000000000002")
-_SYSTEM_OWNER_ID = UUID("00000000-0000-0000-0000-000000000001")
+_OPERATOR_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
 class _FakeSession:
-    def __init__(self, *, bot_exists: bool = False) -> None:
-        self.bot_exists = bot_exists
+    def __init__(self, scalar_results: list[object]) -> None:
+        self.scalar_results = deque(scalar_results)
         self.statements: list[tuple[str, str, dict[str, object]]] = []
         self.commit_count = 0
-        self.scalar_count = 0
 
-    async def scalar(self, _statement: object) -> UUID | None:
-        self.scalar_count += 1
-        return _DEFAULT_BOT_ID if self.bot_exists else None
+    async def scalar(self, _statement: object) -> object:
+        return self.scalar_results.popleft()
 
-    async def execute(self, statement: Insert) -> None:
-        compiled = statement.compile(dialect=dialect())
-        self.statements.append((statement.table.name, str(compiled), dict(compiled.params)))
-        if statement.table.name == "bots":
-            self.bot_exists = True
+    async def execute(self, statement: object) -> None:
+        compiled = statement.compile(dialect=dialect())  # type: ignore[attr-defined]
+        table = statement.table.name  # type: ignore[attr-defined]
+        self.statements.append((table, str(compiled), dict(compiled.params)))
 
     async def commit(self) -> None:
         self.commit_count += 1
@@ -50,59 +48,126 @@ class _SessionContext:
 def _configure_service(
     monkeypatch: pytest.MonkeyPatch,
     session: _FakeSession,
+    *,
+    bootstrap_password: str | None = "bootstrap-password",
 ) -> None:
     context = _SessionContext(session)
-
-    def factory() -> _SessionContext:
-        return context
-
-    monkeypatch.setattr(startup_module, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(startup_module, "get_session_factory", lambda: lambda: context)
     monkeypatch.setattr(
         startup_module,
         "get_settings",
-        lambda: SimpleNamespace(default_bot_system_prompt="Configured system prompt."),
+        lambda: SimpleNamespace(
+            operator_email=" Operator@Example.com ",
+            operator_bootstrap_password=(
+                SecretStr(bootstrap_password) if bootstrap_password is not None else None
+            ),
+            default_bot_name="Support Bot",
+            default_bot_model="configured-model",
+            default_bot_system_prompt="Configured system prompt.",
+        ),
     )
     monkeypatch.setattr(startup_module, "hash_password", lambda _password: "fake-hash")
 
 
 @pytest.mark.asyncio
-async def test_startup_creates_system_owner_and_default_bot_once(
+async def test_startup_bootstraps_operator_and_assigns_configured_default_bot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session = _FakeSession()
+    operator = SimpleNamespace(id=_OPERATOR_ID)
+    session = _FakeSession([None, None, operator])
     _configure_service(monkeypatch, session)
 
     await startup_module.startup_service()
-    await startup_module.startup_service()
 
-    assert session.scalar_count == 2
     assert session.commit_count == 1
-    assert [table for table, _, _ in session.statements] == ["users", "bots"]
+    assert [table for table, _, _ in session.statements] == [
+        "users",
+        "users",
+        "bots",
+        "bots",
+    ]
+    user_insert = next(
+        row for row in session.statements if row[0] == "users" and "INSERT" in row[1]
+    )
+    assert "ON CONFLICT (id) DO NOTHING" in user_insert[1]
+    assert user_insert[2]["id"] == _OPERATOR_ID
+    assert user_insert[2]["email"] == "operator@example.com"
+    assert user_insert[2]["is_active"] is True
+    assert user_insert[2]["hashed_password"] == "fake-hash"
 
-    owner_sql, owner_params = session.statements[0][1:]
-    bot_sql, bot_params = session.statements[1][1:]
-    assert "ON CONFLICT (id) DO NOTHING" in owner_sql
-    assert owner_params["id"] == _SYSTEM_OWNER_ID
-    assert owner_params["email"] == "system-bot-owner@chatbot.invalid"
-    assert owner_params["is_active"] is False
-    assert owner_params["hashed_password"] == "fake-hash"
-    assert "ON CONFLICT (id) DO NOTHING" in bot_sql
-    assert bot_params["id"] == _DEFAULT_BOT_ID
-    assert bot_params["owner_id"] == _SYSTEM_OWNER_ID
-    assert bot_params["name"] == "Default Chatbot"
-    assert bot_params["system_prompt"] == "Configured system prompt."
-    assert bot_params["model"] == "default"
+    bot_insert = next(row for row in session.statements if row[0] == "bots")
+    assert "ON CONFLICT (id) DO UPDATE" in bot_insert[1]
+    assert bot_insert[2]["id"] == _DEFAULT_BOT_ID
+    assert bot_insert[2]["owner_id"] == _OPERATOR_ID
+    assert bot_insert[2]["name"] == "Support Bot"
+    assert bot_insert[2]["system_prompt"] == "Configured system prompt."
+    assert bot_insert[2]["model"] == "configured-model"
 
 
 @pytest.mark.asyncio
-async def test_startup_does_not_modify_database_when_a_bot_exists(
+async def test_startup_reuses_existing_operator_and_reassigns_default_bot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session = _FakeSession(bot_exists=True)
+    operator = SimpleNamespace(id=UUID("00000000-0000-0000-0000-000000000099"))
+    session = _FakeSession([operator])
+    _configure_service(monkeypatch, session, bootstrap_password=None)
+
+    await startup_module.startup_service()
+
+    assert session.commit_count == 1
+    assert all("INSERT INTO users" not in statement for _, statement, _ in session.statements)
+    bot_insert = next(row for row in session.statements if row[0] == "bots")
+    assert bot_insert[2]["owner_id"] == operator.id
+    assert any(
+        table == "users" and statement.startswith("UPDATE users")
+        for table, statement, _ in session.statements
+    )
+    assert any(
+        table == "bots" and statement.startswith("UPDATE bots")
+        for table, statement, _ in session.statements
+    )
+
+
+@pytest.mark.asyncio
+async def test_startup_adopts_legacy_system_owner_as_operator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    legacy_owner = SimpleNamespace(id=_OPERATOR_ID, email="system-bot-owner@chatbot.invalid")
+    session = _FakeSession([None, legacy_owner])
     _configure_service(monkeypatch, session)
 
     await startup_module.startup_service()
 
-    assert session.scalar_count == 1
+    assert legacy_owner.email == "operator@example.com"
+    assert legacy_owner.hashed_password == "fake-hash"
+    assert legacy_owner.is_active is True
+    assert all("INSERT INTO users" not in statement for _, statement, _ in session.statements)
+    default_bot = next(row for row in session.statements if row[0] == "bots")
+    assert default_bot[2]["owner_id"] == _OPERATOR_ID
+    assert session.commit_count == 1
+
+
+@pytest.mark.asyncio
+async def test_first_startup_requires_bootstrap_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _FakeSession([None, None])
+    _configure_service(monkeypatch, session, bootstrap_password=None)
+
+    with pytest.raises(startup_module.OperatorBootstrapError, match="OPERATOR_BOOTSTRAP_PASSWORD"):
+        await startup_module.startup_service()
+
+    assert session.statements == []
+    assert session.commit_count == 0
+
+
+@pytest.mark.asyncio
+async def test_startup_rejects_bcrypt_oversized_bootstrap_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _FakeSession([None, None])
+    _configure_service(monkeypatch, session, bootstrap_password="🔒" * 19)
+
+    with pytest.raises(startup_module.OperatorBootstrapError, match="72-byte"):
+        await startup_module.startup_service()
+
     assert session.statements == []
     assert session.commit_count == 0

@@ -1,21 +1,16 @@
+from __future__ import annotations
+
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-
-
-class RegisterRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    email: EmailStr = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("password")
-    @classmethod
-    def validate_bcrypt_password_length(cls, password: str) -> str:
-        if len(password.encode("utf-8")) > 72:
-            raise ValueError("Password exceeds bcrypt's 72-byte input limit.")
-        return password
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class LoginRequest(BaseModel):
@@ -32,14 +27,6 @@ class LoginRequest(BaseModel):
         return password
 
 
-class RegisterResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: UUID
-    email: EmailStr
-    is_active: bool
-
-
 class LoginResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -52,6 +39,17 @@ class SessionTokenRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     bot_id: UUID
+    external_user_id: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("external_user_id")
+    @classmethod
+    def normalize_external_user_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("External user identity cannot be blank.")
+        return normalized
 
 
 class SessionTokenResponse(BaseModel):
@@ -69,3 +67,22 @@ class SessionClaims(BaseModel):
     bot_id: UUID
     session_id: UUID
     session_kind: Literal["anonymous", "authenticated"]
+    external_user_id: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @field_validator("external_user_id")
+    @classmethod
+    def normalize_external_user_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("External user identity cannot be blank.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_identity_scope(self) -> SessionClaims:
+        if self.session_kind == "authenticated" and self.external_user_id is None:
+            raise ValueError("Authenticated sessions require a verified external user identity.")
+        if self.session_kind == "anonymous" and self.external_user_id is not None:
+            raise ValueError("Anonymous sessions cannot include an external user identity.")
+        return self

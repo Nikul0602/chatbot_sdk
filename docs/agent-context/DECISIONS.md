@@ -10,11 +10,15 @@
   hosting remains a possible future model.
 - A trusted host backend uses an installation-scoped credential to obtain SDK
   tokens for bots owned by that installation's operator. This credential must
-  remain server-side and never reach the browser SDK. Its bootstrap and
-  rotation mechanics are implementation work, not yet implemented.
-- Public self-registration for additional owners is outside the MVP. The
-  operator bootstrap and account-provisioning flow must be defined during
-  backend implementation.
+  remain server-side and never reach the browser SDK. `INSTALLATION_API_KEY`
+  is the current key; `INSTALLATION_API_KEY_PREVIOUS` temporarily accepts the
+  prior key during rotation. Both are deployment secrets and must be at least
+  32 characters.
+- Public self-registration for additional owners is outside the MVP. On first
+  startup, `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` provision the
+  single operator. The password is only needed for that first provisioning
+  and can then be removed from the deployment environment. Operator login is
+  limited to the configured email; other existing user records are inactive.
 
 - The project is self-hosted: users clone or install the repository and operate
   their own backend.
@@ -127,6 +131,8 @@
   startup does not select an AI provider.
 - Startup remains idempotent so repeated or concurrent startup attempts do not
   create duplicate operator or default-bot records.
+- `DEFAULT_BOT_NAME`, `DEFAULT_BOT_MODEL`, and `DEFAULT_BOT_SYSTEM_PROMPT` are
+  deployment settings for the installation's default bot.
 
 ## Process
 

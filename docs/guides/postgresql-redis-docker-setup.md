@@ -131,6 +131,9 @@ Set-Location backend
 ..\venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
+Keep `--reload` for this local Windows command. Uvicorn's no-reload Windows
+event loop is incompatible with Psycopg's async PostgreSQL driver.
+
 From another window, request the health endpoint:
 
 ```powershell

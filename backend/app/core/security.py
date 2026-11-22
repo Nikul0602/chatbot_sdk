@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 from uuid import UUID
 
+import bcrypt
 from jose import JWTError, jwt  # type: ignore[import-untyped]
-from passlib.context import CryptContext  # type: ignore[import-untyped]
 
 from app.core.config import get_settings
 
@@ -20,11 +20,6 @@ SESSION_TOKEN_LIFETIME = timedelta(minutes=15)
 SessionKind = Literal["anonymous", "authenticated"]
 
 _SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_PASSWORD_CONTEXT = CryptContext(
-    schemes=["bcrypt"],
-    deprecated="auto",
-    bcrypt__truncate_error=True,
-)
 
 
 def _check_bcrypt_password(password: str) -> None:
@@ -38,7 +33,8 @@ def hash_password(plain: str) -> str:
     """Hash a password with bcrypt, rejecting input bcrypt cannot represent safely."""
 
     _check_bcrypt_password(plain)
-    return cast(str, _PASSWORD_CONTEXT.hash(plain))
+    password_hash = bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt())
+    return password_hash.decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
@@ -46,8 +42,8 @@ def verify_password(plain: str, hashed: str) -> bool:
 
     try:
         _check_bcrypt_password(plain)
-        return bool(_PASSWORD_CONTEXT.verify(plain, hashed))
-    except (TypeError, ValueError):
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except (TypeError, UnicodeError, ValueError):
         return False
 
 
@@ -125,27 +121,40 @@ def decode_platform_jwt(token: str) -> dict[str, object]:
     return claims
 
 
-def create_session_token(bot_id: UUID, session_id: str, session_kind: SessionKind) -> str:
-    """Create a 15-minute SDK token scoped to a bot and opaque session ID."""
+def create_session_token(
+    bot_id: UUID,
+    session_id: str,
+    session_kind: SessionKind,
+    *,
+    external_user_id: str | None = None,
+) -> str:
+    """Create a 15-minute SDK token scoped to a bot and verified actor/session."""
 
-    _validate_session_claims(str(bot_id), session_id, session_kind)
+    if external_user_id is not None:
+        external_user_id = external_user_id.strip()
+    _validate_session_claims(str(bot_id), session_id, session_kind, external_user_id)
     issued_at, expires_at = _issued_at_and_expiry(SESSION_TOKEN_LIFETIME)
     settings = get_settings()
-    return _encode_token(
-        {
-            "iss": SESSION_TOKEN_ISSUER,
-            "aud": SESSION_TOKEN_AUDIENCE,
-            "iat": issued_at,
-            "exp": expires_at,
-            "bot_id": str(bot_id),
-            "session_id": session_id,
-            "session_kind": session_kind,
-        },
-        settings.session_token_secret.get_secret_value(),
-    )
+    payload: dict[str, str | int] = {
+        "iss": SESSION_TOKEN_ISSUER,
+        "aud": SESSION_TOKEN_AUDIENCE,
+        "iat": issued_at,
+        "exp": expires_at,
+        "bot_id": str(bot_id),
+        "session_id": session_id,
+        "session_kind": session_kind,
+    }
+    if external_user_id is not None:
+        payload["external_user_id"] = external_user_id
+    return _encode_token(payload, settings.session_token_secret.get_secret_value())
 
 
-def _validate_session_claims(bot_id: object, session_id: object, session_kind: object) -> None:
+def _validate_session_claims(
+    bot_id: object,
+    session_id: object,
+    session_kind: object,
+    external_user_id: object = None,
+) -> None:
     if not isinstance(bot_id, str):
         raise JWTError("Invalid authentication token.")
     try:
@@ -156,6 +165,14 @@ def _validate_session_claims(bot_id: object, session_id: object, session_kind: o
     if not isinstance(session_id, str) or _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         raise JWTError("Invalid authentication token.")
     if session_kind not in ("anonymous", "authenticated"):
+        raise JWTError("Invalid authentication token.")
+    if session_kind == "anonymous" and external_user_id is not None:
+        raise JWTError("Invalid authentication token.")
+    if session_kind == "authenticated" and (
+        not isinstance(external_user_id, str)
+        or not external_user_id.strip()
+        or len(external_user_id) > 255
+    ):
         raise JWTError("Invalid authentication token.")
 
 
@@ -178,5 +195,10 @@ def decode_session_token(token: str) -> dict[str, object]:
             "session_kind",
         ],
     )
-    _validate_session_claims(claims["bot_id"], claims["session_id"], claims["session_kind"])
+    _validate_session_claims(
+        claims["bot_id"],
+        claims["session_id"],
+        claims["session_kind"],
+        claims.get("external_user_id"),
+    )
     return claims

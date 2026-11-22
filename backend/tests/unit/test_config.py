@@ -11,6 +11,10 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 SETTING_ENV_NAMES = (
     "DATABASE_URL",
     "REDIS_URL",
+    "OPERATOR_EMAIL",
+    "OPERATOR_BOOTSTRAP_PASSWORD",
+    "INSTALLATION_API_KEY",
+    "INSTALLATION_API_KEY_PREVIOUS",
     "OPENAI_API_KEY",
     "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -22,7 +26,8 @@ SETTING_ENV_NAMES = (
     "JWT_SECRET",
     "SESSION_TOKEN_SECRET",
     "ALLOWED_ORIGINS",
-    "DEMO_SESSION_TOKEN",
+    "DEFAULT_BOT_NAME",
+    "DEFAULT_BOT_MODEL",
     "DEFAULT_BOT_SYSTEM_PROMPT",
 )
 
@@ -36,10 +41,10 @@ def _set_minimum_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     values = {
         "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
         "REDIS_URL": "redis://localhost:6379/0",
+        "OPERATOR_EMAIL": "operator@example.com",
         "JWT_SECRET": "j" * 32,
         "SESSION_TOKEN_SECRET": "s" * 32,
         "ALLOWED_ORIGINS": '["https://example.test"]',
-        "DEMO_SESSION_TOKEN": "fake-demo-token",
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
@@ -60,6 +65,10 @@ def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.Mo
     assert settings.gemini_model == "replace-me"
     assert settings.anthropic_model == "replace-me"
     assert settings.openrouter_model == "replace-me"
+    assert str(settings.operator_email) == "operator@example.com"
+    assert settings.installation_api_key is None
+    assert settings.default_bot_name == "Default Chatbot"
+    assert settings.default_bot_model == "default"
     assert settings.default_bot_system_prompt == "You are a helpful assistant."
     assert settings.openai_api_key is None
     assert settings.gemini_api_key is None

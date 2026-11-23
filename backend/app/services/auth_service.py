@@ -50,7 +50,7 @@ async def login_user(session: AsyncSession, email: str, password: str) -> str:
     if (
         user is None
         or not user.is_active
-        or normalized_email != _normalize_email(str(settings.operator_email))
+        or normalized_email != _normalize_email(settings.operator_email)
         or not verify_password(password, user.hashed_password)
     ):
         raise InvalidCredentialsError
@@ -64,7 +64,7 @@ async def create_session_token(
 ) -> str:
     """Issue an operator-bot SDK token for an anonymous or host-authenticated visitor."""
     settings = get_settings()
-    operator_email = _normalize_email(str(settings.operator_email))
+    operator_email = _normalize_email(settings.operator_email)
     bot = await session.scalar(
         select(Bot)
         .join(User, Bot.owner_id == User.id)

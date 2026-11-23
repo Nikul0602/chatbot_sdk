@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import ModuleType
 import importlib
 
 import pytest
@@ -12,7 +13,7 @@ from app.core.config import Settings, get_settings
 
 
 @pytest.fixture
-def main_module(monkeypatch: pytest.MonkeyPatch):
+def main_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     environment = {
         "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
         "REDIS_URL": "redis://localhost:6379/0",
@@ -48,7 +49,7 @@ def _settings() -> Settings:
 
 
 def test_app_registers_startup_hook_and_versioned_router(
-    main_module, monkeypatch: pytest.MonkeyPatch
+    main_module : ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     startup_calls = 0
 
@@ -80,7 +81,7 @@ def test_app_registers_startup_hook_and_versioned_router(
     assert response.headers.get("x-request-id")
 
 
-def test_request_id_accepts_safe_value_and_replaces_invalid_value(main_module) -> None:
+def test_request_id_accepts_safe_value_and_replaces_invalid_value(main_module : ModuleType ) -> None:
     client = TestClient(main_module.create_app(_settings()))
 
     accepted = client.get("/docs", headers={"X-Request-ID": "caller-safe-id_123"})
@@ -91,7 +92,7 @@ def test_request_id_accepts_safe_value_and_replaces_invalid_value(main_module) -
     assert replaced.headers["x-request-id"].isalnum()
 
 
-def test_cors_allows_configured_origin_and_rejects_unknown_origin(main_module) -> None:
+def test_cors_allows_configured_origin_and_rejects_unknown_origin(main_module : ModuleType) -> None:
     client = TestClient(main_module.create_app(_settings()))
     preflight_headers = {
         "Origin": "http://localhost:5173",
@@ -109,7 +110,7 @@ def test_cors_allows_configured_origin_and_rejects_unknown_origin(main_module) -
     assert "access-control-allow-origin" not in denied.headers
 
 
-def test_error_responses_keep_request_id_and_generic_404_code(main_module) -> None:
+def test_error_responses_keep_request_id_and_generic_404_code(main_module : ModuleType) -> None:
     application = main_module.create_app(_settings())
 
     @application.get("/api/v1/conversations/{conversation_id}")
@@ -128,7 +129,7 @@ def test_error_responses_keep_request_id_and_generic_404_code(main_module) -> No
     assert missing_conversation_response.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
 
 
-def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_module) -> None:
+def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_module : ModuleType) -> None:
     application = main_module.create_app(_settings())
 
     @application.get("/unexpected-error")

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects.postgresql import dialect
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import SessionClaims
 from app.services import auth_service
@@ -23,7 +25,7 @@ class _FakeSession:
     def add(self, value: object) -> None:
         self.added = value
         if hasattr(value, "id"):
-            value.id = uuid4()
+            setattr(value, "id", uuid4())
 
     async def commit(self) -> None:
         self.committed += 1
@@ -47,17 +49,31 @@ async def test_login_rejects_missing_inactive_and_wrong_password_users(
         "get_settings",
         lambda: SimpleNamespace(operator_email="operator@example.com"),
     )
-    monkeypatch.setattr(auth_service, "verify_password", lambda _plain, _hashed: False)
+
+    def fake_verify_password(_plain: str, _hashed: str) -> bool:
+        return False
+
+    monkeypatch.setattr(auth_service, "verify_password", fake_verify_password)
     with pytest.raises(auth_service.InvalidCredentialsError):
-        await auth_service.login_user(_FakeSession(), "missing@example.com", "password")
+        await auth_service.login_user(
+            cast(AsyncSession, _FakeSession()), "missing@example.com", "password"
+        )
 
     inactive = SimpleNamespace(id=uuid4(), is_active=False, hashed_password="fake")
     with pytest.raises(auth_service.InvalidCredentialsError):
-        await auth_service.login_user(_FakeSession(inactive), "operator@example.com", "password")
+        await auth_service.login_user(
+            cast(AsyncSession, _FakeSession(inactive)),
+            "operator@example.com",
+            "password",
+        )
 
     active = SimpleNamespace(id=uuid4(), is_active=True, hashed_password="fake")
     with pytest.raises(auth_service.InvalidCredentialsError):
-        await auth_service.login_user(_FakeSession(active), "operator@example.com", "password")
+        await auth_service.login_user(
+            cast(AsyncSession, _FakeSession(active)),
+            "operator@example.com",
+            "password",
+        )
 
 
 @pytest.mark.asyncio
@@ -68,10 +84,19 @@ async def test_login_returns_jwt_for_configured_operator(monkeypatch: pytest.Mon
         "get_settings",
         lambda: SimpleNamespace(operator_email="person@example.com"),
     )
-    monkeypatch.setattr(auth_service, "verify_password", lambda _plain, _hashed: True)
-    monkeypatch.setattr(auth_service, "create_platform_jwt", lambda user_id: f"jwt:{user_id}")
 
-    token = await auth_service.login_user(_FakeSession(user), " PERSON@example.com ", "password")
+    def fake_verify_password(_plain: str, _hashed: str) -> bool:
+        return True
+
+    def fake_create_platform_jwt(user_id: UUID | str) -> str:
+        return f"jwt:{user_id}"
+
+    monkeypatch.setattr(auth_service, "verify_password", fake_verify_password)
+    monkeypatch.setattr(auth_service, "create_platform_jwt", fake_create_platform_jwt)
+
+    token = await auth_service.login_user(
+        cast(AsyncSession, _FakeSession(user)), " PERSON@example.com ", "password"
+    )
 
     assert token == f"jwt:{user.id}"
 
@@ -112,7 +137,11 @@ async def test_token_creation_stores_ttl_limited_anonymous_session(
     redis = _FakeRedis()
     encoded: list[tuple[UUID, str, str, str | None]] = []
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+
+    def fake_from_url(*_args: object, **_kwargs: object) -> _FakeRedis:
+        return redis
+
+    monkeypatch.setattr(auth_service.Redis, "from_url", fake_from_url)
 
     def encode_session_token(
         requested_bot: UUID,
@@ -126,7 +155,9 @@ async def test_token_creation_stores_ttl_limited_anonymous_session(
 
     monkeypatch.setattr(auth_service, "encode_session_token", encode_session_token)
 
-    token = await auth_service.create_session_token(_FakeSession(bot), bot_id)
+    token = await auth_service.create_session_token(
+        cast(AsyncSession, _FakeSession(bot)), bot_id
+    )
 
     assert token == "sdk-token"
     assert encoded[0][0] == bot_id
@@ -161,7 +192,9 @@ async def test_session_token_creation_rejects_non_owned_bot(
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
 
     with pytest.raises(auth_service.BotAccessError):
-        await auth_service.create_session_token(_NoOwnedBotSession(), uuid4())  # type: ignore[arg-type]
+        await auth_service.create_session_token(
+            cast(AsyncSession, _NoOwnedBotSession()), uuid4()
+        )
 
     assert redis_factory_calls == 0
     assert "JOIN users ON bots.owner_id = users.id" in statement_sql
@@ -178,10 +211,14 @@ async def test_authenticated_token_uses_host_identity_without_redis(
     bot = SimpleNamespace(id=bot_id, owner_id=uuid4())
     encoded: list[tuple[UUID, str, str, str | None]] = []
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
+
+    def fail_from_url(*_args: object, **_kwargs: object) -> Any:
+        pytest.fail("authenticated tokens do not need Redis")
+
     monkeypatch.setattr(
         auth_service.Redis,
         "from_url",
-        lambda *_args, **_kwargs: pytest.fail("authenticated tokens do not need Redis"),
+        fail_from_url,
     )
 
     def encode_session_token(
@@ -196,7 +233,7 @@ async def test_authenticated_token_uses_host_identity_without_redis(
 
     monkeypatch.setattr(auth_service, "encode_session_token", encode_session_token)
     token = await auth_service.create_session_token(
-        _FakeSession(bot), bot_id, external_user_id
+        cast(AsyncSession, _FakeSession(bot)), bot_id, external_user_id
     )
 
     assert token == "authenticated-sdk-token"
@@ -214,7 +251,11 @@ async def test_anonymous_session_validation_and_revocation_are_bot_scoped(
     key = auth_service.anonymous_session_key(bot_id, session_id)
     redis.values[key] = "active"
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+
+    def fake_from_url(*_args: object, **_kwargs: object) -> _FakeRedis:
+        return redis
+
+    monkeypatch.setattr(auth_service.Redis, "from_url", fake_from_url)
 
     assert await auth_service.is_anonymous_session_active(bot_id, session_id)
     await auth_service.end_anonymous_session(
@@ -226,10 +267,13 @@ async def test_anonymous_session_validation_and_revocation_are_bot_scoped(
 
 @pytest.mark.asyncio
 async def test_ending_authenticated_session_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fail_revoke(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("authenticated session should not be revoked via Redis")
+
     monkeypatch.setattr(
         auth_service,
         "_revoke_anonymous_session",
-        lambda *_args: pytest.fail("authenticated session should not be revoked via Redis"),
+        fail_revoke,
     )
     await auth_service.end_anonymous_session(
         SessionClaims(

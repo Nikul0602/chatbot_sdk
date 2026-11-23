@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import SessionClaims
 from app.services import conversation_service
@@ -28,7 +30,7 @@ class _ConversationRepo:
     created: dict[str, object] = {}
     get_kwargs: dict[str, object] = {}
     result: object | None = None
-    anonymous_ids: list[object] = []
+    anonymous_ids: list[Any] = []
     delete_ids: list[object] = []
 
     def __init__(self, _session: object) -> None:
@@ -89,7 +91,7 @@ class _MessageRepo:
         type(self).deleted_ids = conversation_ids
 
 
-def _claims(kind: str = "anonymous") -> SessionClaims:
+def _claims(kind: Literal["anonymous", "authenticated"] = "anonymous") -> SessionClaims:
     return SessionClaims(
         bot_id=uuid4(),
         session_id=uuid4(),
@@ -108,7 +110,7 @@ async def test_create_anonymous_conversation_binds_token_session(
     monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
 
     conversation = await conversation_service.create_conversation(
-        session, claims, {"source": "widget"}
+        cast(AsyncSession, session), claims, {"source": "widget"}
     )
 
     assert conversation.bot_id == claims.bot_id
@@ -129,7 +131,7 @@ async def test_create_authenticated_conversation_uses_signed_host_identity(
     _ConversationRepo.created = {}
     monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
 
-    await conversation_service.create_conversation(_FakeSession(), claims)
+    await conversation_service.create_conversation(cast(AsyncSession, _FakeSession()), claims)
 
     assert _ConversationRepo.created == {
         "bot_id": claims.bot_id,
@@ -150,7 +152,9 @@ async def test_get_messages_scopes_anonymous_identity_to_bot_and_session(
     monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
     monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
 
-    result = await conversation_service.get_messages(_FakeSession(), claims, conversation_id)
+    result = await conversation_service.get_messages(
+        cast(AsyncSession, _FakeSession()), claims, conversation_id
+    )
 
     assert result == _MessageRepo.listed
     assert _ConversationRepo.get_kwargs == {
@@ -171,7 +175,9 @@ async def test_authenticated_history_is_scoped_to_host_identity(
     monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
     monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
 
-    await conversation_service.get_messages(_FakeSession(), claims, uuid4())
+    await conversation_service.get_messages(
+        cast(AsyncSession, _FakeSession()), claims, uuid4()
+    )
 
     assert _ConversationRepo.get_kwargs["bot_id"] == claims.bot_id
     assert _ConversationRepo.get_kwargs["external_user_id"] == "host-user-42"
@@ -184,14 +190,19 @@ async def test_unknown_or_other_actor_conversation_is_not_found(
     claims = _claims()
     _ConversationRepo.result = None
     monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
+    def fail_message_repository(*_args: object, **_kwargs: object) -> Any:
+        pytest.fail("messages must not be queried before authorization")
+
     monkeypatch.setattr(
         conversation_service,
         "MessageRepository",
-        lambda *_args: pytest.fail("messages must not be queried before authorization"),
+        fail_message_repository,
     )
 
     with pytest.raises(conversation_service.ConversationNotFoundError):
-        await conversation_service.get_messages(_FakeSession(), claims, uuid4())
+        await conversation_service.get_messages(
+            cast(AsyncSession, _FakeSession()), claims, uuid4()
+        )
 
 
 @pytest.mark.asyncio
@@ -206,14 +217,16 @@ async def test_user_and_assistant_messages_require_access_and_preserve_roles(
     monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
     session = _FakeSession()
 
-    await conversation_service.add_user_message(session, claims, conversation_id, "question")
+    await conversation_service.add_user_message(
+        cast(AsyncSession, session), claims, conversation_id, "question"
+    )
     assert _MessageRepo.created == {
         "conversation_id": conversation_id,
         "role": "user",
         "content": "question",
     }
     await conversation_service.add_assistant_message(
-        session,
+        cast(AsyncSession, session),
         claims,
         conversation_id,
         "answer",
@@ -244,7 +257,9 @@ async def test_end_anonymous_session_deletes_its_messages_and_conversations(
     monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
     session = _FakeSession()
 
-    deleted_count = await conversation_service.delete_anonymous_conversations(session, claims)
+    deleted_count = await conversation_service.delete_anonymous_conversations(
+        cast(AsyncSession, session), claims
+    )
 
     assert deleted_count == 2
     assert _ConversationRepo.get_kwargs == {
@@ -260,15 +275,18 @@ async def test_end_anonymous_session_deletes_its_messages_and_conversations(
 async def test_end_authenticated_session_preserves_saved_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def fail_conversation_repository(*_args: object, **_kwargs: object) -> Any:
+        pytest.fail("authenticated conversations are retained")
+
     monkeypatch.setattr(
         conversation_service,
         "ConversationRepository",
-        lambda *_args: pytest.fail("authenticated conversations are retained"),
+        fail_conversation_repository,
     )
 
     assert (
         await conversation_service.delete_anonymous_conversations(
-            _FakeSession(), _claims("authenticated")
+            cast(AsyncSession, _FakeSession()), _claims("authenticated")
         )
         == 0
     )

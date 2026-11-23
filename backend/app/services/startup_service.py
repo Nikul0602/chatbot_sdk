@@ -30,7 +30,7 @@ async def startup_service(settings: Settings | None = None) -> None:
     """Ensure one active operator owns every bot and the configured default bot."""
 
     configured_settings = settings or get_settings()
-    operator_email = _normalize_email(str(configured_settings.operator_email))
+    operator_email = _normalize_email(configured_settings.operator_email)
     async with get_session_factory()() as session:
         operator = await session.scalar(select(User).where(User.email == operator_email))
         if operator is None:

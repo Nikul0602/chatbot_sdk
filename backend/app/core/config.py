@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import EmailStr, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -25,6 +25,10 @@ class Settings(BaseSettings):
 
     database_url: str = Field(min_length=1)
     redis_url: str = Field(min_length=1)
+    operator_email: EmailStr
+    operator_bootstrap_password: SecretStr | None = Field(default=None, min_length=8)
+    installation_api_key: SecretStr | None = Field(default=None, min_length=32)
+    installation_api_key_previous: SecretStr | None = Field(default=None, min_length=32)
     openai_api_key: SecretStr | None = Field(default=None, min_length=1)
     gemini_api_key: SecretStr | None = Field(default=None, min_length=1)
     anthropic_api_key: SecretStr | None = Field(default=None, min_length=1)
@@ -36,7 +40,8 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     session_token_secret: SecretStr = Field(min_length=32)
     allowed_origins: list[str]
-    demo_session_token: SecretStr = Field(min_length=1)
+    default_bot_name: str = Field(default="Default Chatbot", min_length=1, max_length=255)
+    default_bot_model: str = Field(default="default", min_length=1, max_length=255)
     default_bot_system_prompt: str = Field(default="You are a helpful assistant.", min_length=1)
 
 

@@ -143,6 +143,24 @@ def test_session_token_contains_expected_claims_and_15_minute_lifetime() -> None
     assert claims["exp"] - claims["iat"] == 900  # type: ignore[operator]
 
 
+def test_authenticated_session_token_carries_host_verified_identity() -> None:
+    bot_id = uuid4()
+    external_user_id = "host-user-123"
+
+    claims = security.decode_session_token(
+        security.create_session_token(
+            bot_id,
+            "authenticated-session",
+            "authenticated",
+            external_user_id=external_user_id,
+        )
+    )
+
+    assert claims["bot_id"] == str(bot_id)
+    assert claims["session_kind"] == "authenticated"
+    assert claims["external_user_id"] == external_user_id
+
+
 @pytest.mark.parametrize(
     "claim", ["iss", "aud", "iat", "exp", "bot_id", "session_id", "session_kind"]
 )
@@ -178,6 +196,15 @@ def test_session_creator_rejects_invalid_session_claims() -> None:
         security.create_session_token(uuid4(), "bad session id", "anonymous")
     with pytest.raises(JWTError):
         security.create_session_token(uuid4(), "valid-session", "unknown")  # type: ignore[arg-type]
+    with pytest.raises(JWTError):
+        security.create_session_token(uuid4(), "valid-session", "authenticated")
+    with pytest.raises(JWTError):
+        security.create_session_token(
+            uuid4(),
+            "valid-session",
+            "anonymous",
+            external_user_id="host-user-123",
+        )
 
 
 def test_session_decoder_rejects_expired_malformed_wrong_secret_and_wrong_algorithm() -> None:
@@ -196,7 +223,12 @@ def test_session_decoder_rejects_expired_malformed_wrong_secret_and_wrong_algori
 
 def test_platform_and_session_tokens_cannot_be_used_interchangeably() -> None:
     platform_token = security.create_platform_jwt(uuid4())
-    session_token = security.create_session_token(uuid4(), "session-987", "authenticated")
+    session_token = security.create_session_token(
+        uuid4(),
+        "session-987",
+        "authenticated",
+        external_user_id="host-user-123",
+    )
 
     with pytest.raises(JWTError):
         security.decode_session_token(platform_token)

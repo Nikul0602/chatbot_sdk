@@ -6,14 +6,12 @@ from uuid import UUID, uuid4
 
 from redis.asyncio import Redis
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import (
     SESSION_TOKEN_LIFETIME,
     create_platform_jwt,
-    hash_password,
     verify_password,
 )
 from app.core.security import (
@@ -25,10 +23,6 @@ from app.schemas.auth import SessionClaims
 
 _ANONYMOUS_SESSION_KEY_PREFIX = "chatbot:anonymous-session"
 _ACTIVE_SESSION_VALUE = "active"
-
-
-class AccountAlreadyExistsError(Exception):
-    """Raised when a registration email is already in use."""
 
 
 class InvalidCredentialsError(Exception):
@@ -48,34 +42,49 @@ def anonymous_session_key(bot_id: UUID, session_id: UUID) -> str:
     return f"{_ANONYMOUS_SESSION_KEY_PREFIX}:{bot_id}:{session_id}"
 
 
-async def register_user(session: AsyncSession, email: str, password: str) -> User:
-    """Create a platform user and return the persisted record."""
-    user = User(email=_normalize_email(email), hashed_password=hash_password(password))
-    session.add(user)
-    try:
-        await session.commit()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise AccountAlreadyExistsError from exc
-    await session.refresh(user)
-    return user
-
-
 async def login_user(session: AsyncSession, email: str, password: str) -> str:
     """Verify an active account and return its platform JWT."""
-    user = await session.scalar(select(User).where(User.email == _normalize_email(email)))
-    if user is None or not user.is_active or not verify_password(password, user.hashed_password):
+    settings = get_settings()
+    normalized_email = _normalize_email(email)
+    user = await session.scalar(select(User).where(User.email == normalized_email))
+    if (
+        user is None
+        or not user.is_active
+        or normalized_email != _normalize_email(str(settings.operator_email))
+        or not verify_password(password, user.hashed_password)
+    ):
         raise InvalidCredentialsError
     return create_platform_jwt(user.id)
 
 
-async def create_session_token(session: AsyncSession, bot_id: UUID, user: User) -> str:
-    """Create a bot-owned anonymous session and persist its active Redis key."""
-    bot = await session.scalar(select(Bot).where(Bot.id == bot_id, Bot.owner_id == user.id))
+async def create_session_token(
+    session: AsyncSession,
+    bot_id: UUID,
+    external_user_id: str | None = None,
+) -> str:
+    """Issue an operator-bot SDK token for an anonymous or host-authenticated visitor."""
+    settings = get_settings()
+    operator_email = _normalize_email(str(settings.operator_email))
+    bot = await session.scalar(
+        select(Bot)
+        .join(User, Bot.owner_id == User.id)
+        .where(
+            Bot.id == bot_id,
+            User.email == operator_email,
+            User.is_active.is_(True),
+        )
+    )
     if bot is None:
         raise BotAccessError
 
-    settings = get_settings()
+    if external_user_id is not None:
+        return encode_session_token(
+            bot_id,
+            str(uuid4()),
+            "authenticated",
+            external_user_id=external_user_id,
+        )
+
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     try:
         for _ in range(3):

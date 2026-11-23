@@ -16,10 +16,10 @@ def main_module(monkeypatch: pytest.MonkeyPatch):
     environment = {
         "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
         "REDIS_URL": "redis://localhost:6379/0",
+        "OPERATOR_EMAIL": "operator@example.com",
         "JWT_SECRET": "j" * 32,
         "SESSION_TOKEN_SECRET": "s" * 32,
         "ALLOWED_ORIGINS": '["http://localhost:5173"]',
-        "DEMO_SESSION_TOKEN": "fake-demo-token",
     }
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
@@ -40,10 +40,10 @@ def _settings() -> Settings:
         _env_file=None,
         database_url="postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
         redis_url="redis://localhost:6379/0",
+        operator_email="operator@example.com",
         jwt_secret="j" * 32,
         session_token_secret="s" * 32,
         allowed_origins=["http://localhost:5173"],
-        demo_session_token="fake-demo-token",
     )
 
 

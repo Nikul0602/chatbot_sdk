@@ -9,15 +9,17 @@ This repository contains the planned chatbot platform monorepo:
 
 ## Current implementation status
 
-The repository is in Phase 2. Phases 2.1–2.10 are implemented; conversation
-routes, AI calls, and the working SDK client/widget are still planned. See
+The repository is in Phase 2. Phase 2.11 operator setup, installation-key
+authentication, and conversation routes are implemented and verified. AI calls
+and the working SDK client/widget are still planned. See
 [`docs/agent-context/STATUS.md`](docs/agent-context/STATUS.md) for verification
 details and pending infrastructure checks.
 
 The MVP deployment model is one operator per self-hosted installation. The
 operator owns/configures the bot; visitors to the operator's host applications
-are chat users, not bot owners. This decision is recorded, but its bootstrap
-and server-credential flow is not implemented yet.
+are chat users, not bot owners. See the
+[`Phase 2.11 operator setup guide`](docs/guides/phase-2.11-operator-setup.md)
+for bootstrap and installation-key rotation.
 
 The MVP also includes an operator-managed knowledge base for each bot. The
 backend will retrieve relevant bot-specific content for chat responses. The

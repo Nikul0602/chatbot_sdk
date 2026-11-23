@@ -1,21 +1,22 @@
 # Current Repository Status
 
-Last updated: 2026-11-20
+Last updated: 2026-11-22
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phase 2.1 app configuration, Phase 2.2 structured logging, the code and offline
-migration work for Phase 2.3 database setup, Phase 2.4 security utilities,
-Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, Phase 2.7 startup
-service, Phase 2.8 health check, Phase 2.9 auth code, and Phase 2.10 repository
-layer are implemented. Live PostgreSQL migration and PostgreSQL/Redis
-integration checks remain pending.
-Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
-until implementation is complete, per the user's direction.
-The MVP deployment model is now decided as single-operator per installation;
-the bootstrap and installation-credential behavior is planned but not yet
-implemented. The MVP knowledge-base scope is also decided: each bot will use
+Phases 2.1–2.11 are implemented. Phase 2.11 adds single-operator bootstrap,
+installation-key authentication, and identity-scoped conversation routes. The
+Phase 2.3 and Phase 2.9 migrations are applied to live PostgreSQL;
+PostgreSQL/Redis connectivity and the Phase 2.11 login, token issuance,
+conversation access, and session-end flows were verified against local
+services.
+SDK install/build checks from Phase 1 remain deferred until implementation is
+complete, per the user's direction. The live PostgreSQL/Redis readiness gate
+for Phase 2.11 passed on 2026-11-22.
+The MVP deployment model is a single operator per installation, with bootstrap
+and installation-key rotation implemented. The MVP knowledge-base scope is
+also decided: each bot will use
 operator-provided knowledge, with retrieval isolated by bot. Its management
 workflow and technical design are not settled or implemented yet.
 
@@ -24,10 +25,9 @@ workflow and technical design are not settled or implemented yet.
 - **1.1 Monorepo scaffold:** implemented. The repository already had Git; no new
   Git initialization was needed.
 - **1.2 Docker Compose:** PostgreSQL 16 and Redis 7 services are defined with
-  localhost-bound ports, a named PostgreSQL volume, and health checks. Docker was
-  unavailable in the working environment, so the Compose startup command has not
-  been verified. Per the user's direction, this runtime check is deferred until
-  implementation is complete.
+  loopback-bound ports, a named PostgreSQL volume, and health checks. Docker
+  Desktop was started on 2026-11-22; both services became healthy and passed
+  live connection checks. See `INFRA-READY-001`.
 - **1.3 Backend project configuration:** `backend/pyproject.toml` and root
   `requirements.txt` define runtime, development, validation, provider, and
   testing-helper dependency ranges. The repository root `venv` has all declared
@@ -52,22 +52,26 @@ workflow and technical design are not settled or implemented yet.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 94 passed after Phase 2.10 repository tests were
-  added; the virtual environment uses the project-declared bcrypt 4.x range.
+- Latest full backend suite: 106 passed after Phase 2.11 tests were added; the
+  virtual environment uses the project-declared bcrypt 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
 - `git diff --check`
 
-Unavailable in the working environment and deferred until implementation is
-complete at the user's direction:
+Unavailable in the working environment:
 
-- Docker / Docker Compose
 - Node.js / npm
+
+Timing:
+
+- SDK install/build checks remain deferred until implementation is complete.
+- Live PostgreSQL/Redis readiness and Phase 2.11 API flows were verified; see
+  `INFRA-READY-001` and `P2.11` below.
 
 Backend dependency installation:
 
-- Repository root virtual environment (Python 3.12.9): all 26 declared runtime and development dependencies
+- Repository root virtual environment (Python 3.13.12): all 26 declared runtime and development dependencies
   are installed and satisfy the ranges in `backend/pyproject.toml`.
 - Virtual environment `pip check`: passed (`No broken requirements found`).
 - All 26 declared runtime and development modules imported successfully.
@@ -76,9 +80,8 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.10 repository code and verification are complete. Live PostgreSQL/Redis
-verification and the Phase 2.3 migration application remain pending. Do not
-start Phase 2.11 or another implementation sub-phase until the user approves it.
+Phase 2.11 is complete. Do not start Phase 2.12 until the user approves that
+phase.
 
 ## Tracked work items
 
@@ -413,11 +416,11 @@ Next action: Wait for approval before starting Phase 2.3.
 
 ### P2.3 — Database setup
 
-Status: Implementation complete; PostgreSQL migration execution pending
+Status: Complete
 
 Phase: 2.3 Database setup
 
-Last updated: 2026-11-04
+Last updated: 2026-11-22
 
 Completed work:
 
@@ -430,6 +433,10 @@ Completed work:
   JSONB fields, timestamps, and all required indexes.
 - Added the async Alembic environment, configuration, migration template, and
   initial schema migration.
+- Made the online migration runner use a selector event loop, which is
+  compatible with Psycopg's async driver on Windows.
+- Applied the initial schema and external-session migrations to the live local
+  PostgreSQL service; Alembic reports revision `20261116_02` as head.
 - Added focused tests for model metadata, fake session lifecycle, async engine
   configuration without connecting, and offline migration SQL generation.
 
@@ -461,20 +468,19 @@ Verification:
 - Mypy passed for `app` with no issues in 23 source files.
 - Python source compilation passed for the backend app package.
 - `git diff --check` passed.
+- Live `alembic upgrade head` completed, and `alembic current` reported
+  `20261116_02 (head)`.
 - `mypy app tests` reports existing errors in `tests/test_config.py` and
   `tests/test_logging.py`; these are outside the Phase 2.3 changes. The current
   app type check passes.
 
 Remaining work for this task:
 
-- Apply the generated migration against PostgreSQL after Docker/runtime checks
-  are no longer deferred.
+- None. The migrations are applied to the local PostgreSQL service.
 
-Blockers: Live PostgreSQL migration execution is deferred until the postponed
-Docker verification.
+Blockers: None.
 
-Next action: Revisit live PostgreSQL migration execution after the postponed
-Docker verification; Phase 2.4 requires separate approval.
+Next action: None for Phase 2.3.
 
 ### P2.4 — Security utilities
 
@@ -693,11 +699,11 @@ Next action: Wait for approval before starting Phase 2.8.
 
 ### P2.8 — Health check
 
-Status: Implementation complete; live PostgreSQL/Redis verification pending
+Status: Complete
 
 Phase: 2.8 Health check
 
-Last updated: 2026-11-16
+Last updated: 2026-11-22
 
 Completed work:
 
@@ -728,17 +734,16 @@ Verification:
 - `mypy app`: passed with no issues in 30 source files.
 - Full backend suite: 67 passed.
 - `git diff --check`: passed.
-- Live PostgreSQL and Redis endpoint checks were not run because Docker checks
-  remain deferred.
+- Live `GET /api/v1/health` returned HTTP 200 with `{"status":"ok"}` against
+  the local PostgreSQL and Redis containers.
 
 Remaining work for this task:
 
-- Verify the endpoint against live PostgreSQL and Redis after Docker/runtime
-  checks are no longer deferred.
+- None for Phase 2.8.
 
-Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+Blockers: None.
 
-Next action: Phase 2.9 is approved and implemented; see its entry below.
+Next action: None for Phase 2.8.
 
 ### P2.9 — Auth service and routes
 
@@ -854,17 +859,121 @@ Remaining work for this task:
 
 Blockers: None for Phase 2.10.
 
-`Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. The operator owns/configures the bot or bots; host-site visitors are chat users, not bot owners. Phase 2.11 must replace the temporary system-owned default-bot fixture and platform-user-only token path with operator bootstrap and a trusted installation-scoped backend credential. The exact bootstrap and credential-rotation mechanics remain to be implemented. This decision does not approve starting Phase 2.11.`
+`Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. Phase 2.11 implements startup bootstrap, operator-only login, default-bot ownership, and a backend-only installation credential with overlapping current/previous keys for rotation. Host-site visitors remain chat users, not platform bot owners.`
 
-Next action: Wait for approval before starting Phase 2.11.
+Next action: Wait for user approval before Phase 2.11.
+
+### P2.11 — Single-operator bootstrap, bot allocation, and conversation routes
+
+Status: Complete
+
+Phase: 2.11 Single-operator bootstrap, bot allocation, and conversation routes
+
+Last updated: 2026-11-22
+
+Completed work:
+
+- User approved moving forward with Phase 2.11.
+- Completed the required live PostgreSQL and Redis readiness gate.
+- Provisioned the configured operator on first startup, migrated the legacy
+  internal owner record, disabled other users, and assigned/configured the
+  default bot for that operator.
+- Removed public registration. Operator login is restricted to the configured
+  operator email.
+- Added current/previous installation keys with constant-time validation and
+  a documented overlap-based rotation procedure. The key stays backend-only.
+- Changed SDK token issuance to require the installation key and verify the
+  bot belongs to the active installation operator. Tokens carry a host-verified
+  external identity only when one is supplied by the trusted host backend.
+- Removed `DEMO_SESSION_TOKEN` from settings and the environment examples.
+- Implemented conversation creation, message persistence helpers, and history
+  reads scoped to the token's bot plus anonymous session or external identity.
+- Added the conversation create/history API routes; request bodies cannot
+  select a bot or visitor identity.
+- Updated anonymous session end to revoke the Redis session, delete its
+  messages and conversations, and allow a repeated end request. Authenticated
+  conversations remain available after visit end.
+- Replaced Passlib's incompatible bcrypt-version detection with the declared
+  `bcrypt` library directly, removing startup's version-warning traceback.
+- Added operator bootstrap, credential authorization, claim validation,
+  conversation isolation, and API tests; documented operator setup and key
+  rotation.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `README.md`
+- `.env.example`
+- `backend/.env.example`
+- `backend/pyproject.toml`
+- `requirements.txt`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/router.py`
+- `backend/app/api/v1/auth.py`
+- `backend/app/api/v1/conversations.py`
+- `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/database/repositories/message_repository.py`
+- `backend/app/core/config.py`
+- `backend/app/core/security.py`
+- `backend/app/migrations/env.py`
+- `backend/app/schemas/auth.py`
+- `backend/app/schemas/conversation.py`
+- `backend/app/schemas/message.py`
+- `backend/app/services/auth_service.py`
+- `backend/app/services/conversation_service.py`
+- `backend/app/services/startup_service.py`
+- `backend/tests/integration/test_auth_api.py`
+- `backend/tests/integration/test_conversations_api.py`
+- `backend/tests/integration/test_main.py`
+- `backend/tests/unit/test_auth_dependencies.py`
+- `backend/tests/unit/test_auth_service.py`
+- `backend/tests/unit/test_config.py`
+- `backend/tests/unit/test_conversation_service.py`
+- `backend/tests/unit/test_database.py`
+- `backend/tests/unit/test_security.py`
+- `backend/tests/unit/test_startup_service.py`
+- `backend/tests/unit/test_repositories.py`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/STATUS.md`
+- `docs/guides/phase-2.11-operator-setup.md`
+
+Verification:
+
+- Full backend test suite: 110 passed.
+- Ruff: passed for `app` and `tests`.
+- Mypy: passed for 37 application source files.
+- `pip check`: no broken requirements.
+- `git diff --check`: passed.
+- Local PostgreSQL and Redis report healthy; Alembic is at
+  `20261116_02 (head)`.
+- Live API smoke check: health and operator login returned 200; anonymous and
+  authenticated SDK token issuance and conversation create/history succeeded.
+  Ending an anonymous session deleted its data and made its token return 401;
+  repeating the end request returned 204. Ending an authenticated visit
+  preserved access to its conversation.
+- Read-only PostgreSQL check after the smoke flow confirmed zero anonymous
+  smoke conversations and one retained authenticated conversation.
+- On Windows, Uvicorn without `--reload` selects a Proactor event loop that
+  Psycopg's async driver cannot use; the documented local `--reload` command
+  starts successfully and selects a compatible loop.
+- No schema migration was required for this phase.
+
+Remaining work for this task:
+
+- None within Phase 2.11. AI message generation, the message-send API, and
+  rate limiting remain in later phases.
+
+Blockers: None for Phase 2.11.
+
+Next action: Wait for user approval before starting Phase 2.12.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 
-Status: Planned
+Status: In progress
 
 Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.4, 4, 5, and 7
 
-Last updated: 2026-11-06
+Last updated: 2026-11-22
 
 Completed work:
 
@@ -873,37 +982,47 @@ Completed work:
 - Defined server-generated, Redis-backed anonymous session IDs; explicit
   idempotent revocation; automatic expiry; and conversation authorization
   scoped to the active bot and session.
+- Implemented signed anonymous session issuance and Redis revocation, including
+  deleting an explicitly ended session's messages and conversations in Phase
+  2.11.
 - Kept registered platform users and authenticated host-application users out
   of this anonymous-session rule.
-- Planned a forward migration for `Conversation.external_session_id`, leaving
-  `external_user_id` for trusted host identities.
+- Added `Conversation.external_session_id` in the Phase 2.3 schema;
+  `external_user_id` remains for trusted host identities.
 
 Files changed:
 
 - `MASTER_IMPLEMENTATION_PLAN.md`
 - `docs/agent-context/DECISIONS.md`
 - `docs/agent-context/STATUS.md`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/v1/auth.py`
+- `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/database/repositories/message_repository.py`
+- `backend/app/services/conversation_service.py`
+- `backend/tests/unit/test_repositories.py`
+- `backend/tests/unit/test_conversation_service.py`
+- `backend/tests/integration/test_auth_api.py`
 
 Verification:
 
-- Reviewed the affected plan phases, current conversation model, and schema
-  contracts for consistency.
+- Full backend suite: 110 passed; explicit anonymous deletion and authenticated
+  conversation preservation are covered.
+- Live API smoke check confirmed anonymous end deletion, repeated end returning
+  204, and revoked-token rejection.
 - `git diff --check` passed.
-- Documentation-only change; no runtime behavior or tests were executed.
 
 Remaining work for this task:
 
-- Implement the defined behavior only when its individual implementation
-  phases are approved.
-- Add focused fake-Redis, API, SDK, and browser tests specified in Phase 7.
-- Apply the planned schema migration using the repository's established
-  migration process.
+- Implement automatic cleanup for sessions that expire without an explicit
+  end request in Phase 2.13.
+- Add SDK and browser coverage for anonymous end-chat behavior in Phase 7.
 
-Blockers: None for planning. Implementation awaits approval of the relevant
-phase or sub-phase.
+Blockers: Automatic expiry cleanup and SDK/browser integration remain for
+their later phases.
 
-Next action: Retain this policy when Phase 2.4 and later approved phases are
-implemented; do not begin implementation from this planning update alone.
+Next action: Continue the remaining lifecycle work only in its approved later
+phase; do not start another phase without user approval.
 
 ### CTX-TEST-001 — Universal per-sub-phase mock testing rule
 
@@ -1025,6 +1144,145 @@ Verification:
 - Confirmed the three target files existed before removal.
 - Searched the Markdown files; remaining mentions only document this removal in
   the status history, and no active links point to the removed files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None.
+
+Blockers: None.
+
+Next action: Wait for the next approved repository task.
+
+### TEST-STRUCTURE-001 — Organize backend tests by test scope
+
+Status: Complete
+
+Phase: Repository test organization
+
+Last updated: 2026-11-21
+
+Completed work:
+
+- Moved isolated service, configuration, database-metadata, logging,
+  repository, security, and startup tests into `backend/tests/unit/`.
+- Moved FastAPI endpoint, error-response, health-route, and app-wiring tests
+  into `backend/tests/integration/`.
+- Updated the repository-root and backend-root path calculations affected by
+  the move.
+- Updated the master-plan repository tree and project layout description.
+
+Files changed:
+
+- Moved eight test modules to `backend/tests/unit/`.
+- Moved four test modules to `backend/tests/integration/`.
+- `backend/tests/unit/test_config.py`
+- `backend/tests/unit/test_database.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed pytest's `testpaths = ["tests"]`, CI's recursive test discovery,
+  and Ruff's `app tests` target include nested test directories.
+- Confirmed the moved config test resolves the repository root and the database
+  test resolves the backend root from their new locations.
+- Automated tests were not run; this task only reorganized test files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None for file organization.
+
+Blockers: None.
+
+Next action: Use the unit and integration folders for future backend tests.
+
+### INFRA-READY-001 — Establish live PostgreSQL and Redis before Phase 2.11
+
+Status: Complete
+
+Phase: Infrastructure readiness gate before Phase 2.11
+
+Last updated: 2026-11-22
+
+Completed work:
+
+- Added `docs/guides/postgresql-redis-docker-setup.md` with local Docker,
+  environment, migration, and connection-check instructions.
+- Started Docker Desktop and the repository's PostgreSQL 16 and Redis 7
+  Compose services. Both containers are bound to loopback and report healthy.
+- Created the ignored root `.env` from `.env.example` because no root or backend
+  `.env` existed. Set local database and Redis URLs and generated distinct local
+  signing secrets without displaying their values.
+- Applied the initial and anonymous-session migrations to live PostgreSQL.
+- Verified the database is at revision `20261116_02 (head)` and contains the
+  `users`, `bots`, `conversations`, `messages`, and `alembic_version` tables.
+- Verified PostgreSQL with `pg_isready`, Redis with `PING`, and the FastAPI
+  health endpoint with a live HTTP request.
+
+Files changed:
+
+- `backend/app/migrations/env.py`
+- `.env` (git-ignored local configuration; no values recorded here)
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `docker compose ps`: PostgreSQL and Redis report `healthy`.
+- `docker compose exec -T postgres pg_isready -U postgres -d chatbot`:
+  accepting connections.
+- `docker compose exec -T redis redis-cli ping`: `PONG`.
+- Alembic `upgrade head` succeeded; `alembic current` reports
+  `20261116_02 (head)`.
+- `docker compose exec -T postgres psql -U postgres -d chatbot -c '\dt'`:
+  expected application tables and `alembic_version` are present.
+- `GET /api/v1/health`: HTTP 200 with `{"status":"ok"}` using the live
+  PostgreSQL and Redis services.
+- `pytest -p no:cacheprovider tests/unit/test_database.py -q`: 4 passed.
+- `ruff check app/migrations/env.py tests/unit/test_database.py`: passed.
+- The first migration attempt exposed Psycopg's incompatibility with the
+  Windows Proactor event loop. The Alembic runner now uses a selector loop;
+  rerunning the live migration succeeded.
+
+Remaining work for this task:
+
+- None for the Phase 2.11 readiness gate. Phase 2.11 live authentication and
+  conversation-flow evidence is recorded in the P2.11 entry above.
+
+Blockers: None for infrastructure readiness.
+
+Next action: Reuse these local services only for a later approved task that
+needs live PostgreSQL or Redis verification.
+
+### DOC-LOCATION-001 — Place the Phase 2.3 guide in its documentation location
+
+Status: Complete
+
+Phase: Documentation organization
+
+Last updated: 2026-11-21
+
+Completed work:
+
+- Moved the Phase 2.3 database explanation out of the repository root into
+  `docs/guides/phase-2.3-database-setup.md`.
+- Replaced machine-specific absolute links with repository-relative links.
+- Added `docs/guides/` to the documented repository layout.
+- Confirmed both root and backend `.env.example` files are specified by the
+  master plan and configuration tests, so they remain in place.
+
+Files changed:
+
+- Renamed `explaination.md` to `docs/guides/phase-2.3-database-setup.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed the destination exists and the root-level source no longer exists.
+- Checked the guide's referenced source files resolve from its new location.
 - `git diff --check` passed.
 
 Remaining work for this task:

@@ -1,4 +1,4 @@
-## What Phase 2.3 adds
+# Phase 2.3: Database Setup
 
 Phase 2.3 gives the backend a way to describe its database, open database sessions, and create its tables through migrations.
 
@@ -15,13 +15,13 @@ Alembic handles creating or changing the database schema separately from handlin
 
 ### 1. Shared database foundation
 
-[base.py](/D:/YT/SDK/backend/app/database/base.py) defines the common SQLAlchemy base class. The models inherit from it, so SQLAlchemy can collect their table definitions in one metadata object.
+[base.py](../../backend/app/database/base.py) defines the common SQLAlchemy base class. The models inherit from it, so SQLAlchemy can collect their table definitions in one metadata object.
 
-[session.py](/D:/YT/SDK/backend/app/database/session.py) creates a shared asynchronous database engine and session factory. The `get_session()` dependency opens a session for a request and closes it afterward. The engine is configured from `DATABASE_URL`.
+[session.py](../../backend/app/database/session.py) creates a shared asynchronous database engine and session factory. The `get_session()` dependency opens a session for a request and closes it afterward. The engine is configured from `DATABASE_URL`.
 
 ### 2. The four database models
 
-The files in [backend/app/models](/D:/YT/SDK/backend/app/models/__init__.py) describe the database tables:
+The files in [backend/app/models](../../backend/app/models/__init__.py) describe the database tables:
 
 - **User** stores account details, including a unique email and hashed password.
 - **Bot** stores a user-owned chatbot’s name, system prompt, model, and JSON configuration.
@@ -34,9 +34,9 @@ The conversation’s JSON field is called `conversation_metadata` in Python beca
 
 ### 3. Database migrations
 
-[alembic.ini](/D:/YT/SDK/backend/alembic.ini) and [env.py](/D:/YT/SDK/backend/app/migrations/env.py) configure Alembic to use the async PostgreSQL setup and the models’ metadata.
+[alembic.ini](../../backend/alembic.ini) and [env.py](../../backend/app/migrations/env.py) configure Alembic to use the async PostgreSQL setup and the models’ metadata.
 
-The initial migration, [20261104_01_initial_schema.py](/D:/YT/SDK/backend/app/migrations/versions/20261104_01_initial_schema.py), contains the instructions to create the four tables, their relationships and constraints, and the required indexes. It also includes downgrade instructions to remove them.
+The initial migration, [20261104_01_initial_schema.py](../../backend/app/migrations/versions/20261104_01_initial_schema.py), contains the instructions to create the four tables, their relationships and constraints, and the required indexes. It also includes downgrade instructions to remove them.
 
 ### 4. What was verified
 

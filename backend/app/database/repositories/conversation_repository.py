@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Conversation
@@ -68,3 +68,23 @@ class ConversationRepository:
             *identity_filters,
         )
         return await self._session.scalar(statement)
+
+    async def list_ids_for_anonymous_session(
+        self,
+        bot_id: UUID,
+        external_session_id: UUID,
+    ) -> list[UUID]:
+        """Return conversation IDs for exactly one bot-scoped anonymous session."""
+        statement = select(Conversation.id).where(
+            Conversation.bot_id == bot_id,
+            Conversation.external_session_id == external_session_id,
+        )
+        result = await self._session.scalars(statement)
+        return list(result.all())
+
+    async def delete_by_ids(self, conversation_ids: list[UUID]) -> None:
+        """Delete selected conversations without committing the transaction."""
+        if conversation_ids:
+            await self._session.execute(
+                delete(Conversation).where(Conversation.id.in_(conversation_ids))
+            )

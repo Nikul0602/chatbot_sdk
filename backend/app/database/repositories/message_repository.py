@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.message import Message
@@ -47,3 +47,10 @@ class MessageRepository:
         )
         result = await self._session.scalars(statement)
         return list(result.all())
+
+    async def delete_for_conversations(self, conversation_ids: list[UUID]) -> None:
+        """Delete messages for selected conversations without committing."""
+        if conversation_ids:
+            await self._session.execute(
+                delete(Message).where(Message.conversation_id.in_(conversation_ids))
+            )

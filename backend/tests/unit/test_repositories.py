@@ -54,6 +54,9 @@ class _FakeSession:
         self.statements.append(statement)
         return _ScalarRows(self.scalar_rows)
 
+    async def execute(self, statement: object) -> None:
+        self.statements.append(statement)
+
 
 @pytest.mark.asyncio
 async def test_create_conversation_flushes_with_metadata_and_session_binding() -> None:
@@ -161,3 +164,31 @@ async def test_list_messages_filters_by_conversation_in_stable_time_order() -> N
     assert "messages.conversation_id =" in sql
     assert "ORDER BY messages.created_at ASC, messages.id ASC" in sql
     assert conversation_id in compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_anonymous_session_cleanup_queries_and_deletes_only_scoped_rows() -> None:
+    conversation_id = uuid4()
+    bot_id = uuid4()
+    session_id = uuid4()
+    session = _FakeSession(scalar_rows=[conversation_id])  # type: ignore[list-item]
+
+    ids = await ConversationRepository(session).list_ids_for_anonymous_session(
+        bot_id,
+        session_id,
+    )
+    await MessageRepository(session).delete_for_conversations(ids)
+    await ConversationRepository(session).delete_by_ids(ids)
+
+    select_sql = str(session.statements[0].compile(dialect=postgresql.dialect()))
+    message_delete = session.statements[1].compile(dialect=postgresql.dialect())
+    conversation_delete = session.statements[2].compile(dialect=postgresql.dialect())
+    assert "conversations.bot_id =" in select_sql
+    assert "conversations.external_session_id =" in select_sql
+    assert bot_id in session.statements[0].compile(dialect=postgresql.dialect()).params.values()
+    assert session_id in session.statements[0].compile(dialect=postgresql.dialect()).params.values()
+    assert "messages.conversation_id IN" in str(message_delete)
+    assert "conversations.id IN" in str(conversation_delete)
+    assert conversation_id in next(iter(message_delete.params.values()))
+    assert conversation_id in next(iter(conversation_delete.params.values()))
+    assert session.commit_count == 0

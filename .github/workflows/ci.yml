@@ -12,7 +12,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install backend dependencies
@@ -36,9 +36,9 @@ jobs:
         working-directory: sdk
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 26
+          node-version: 24
       - name: Install SDK dependencies
         run: npm install
       - name: Tests

@@ -23,6 +23,7 @@ SETTING_ENV_NAMES = (
     "SESSION_TOKEN_SECRET",
     "ALLOWED_ORIGINS",
     "DEMO_SESSION_TOKEN",
+    "DEFAULT_BOT_SYSTEM_PROMPT",
 )
 
 
@@ -48,9 +49,7 @@ def _set_minimum_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     "env_file",
     [REPOSITORY_ROOT / ".env.example", REPOSITORY_ROOT / "backend" / ".env.example"],
 )
-def test_settings_load_from_both_examples(
-    env_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _clear_settings_environment(monkeypatch)
 
     settings = Settings(_env_file=env_file)
@@ -61,10 +60,21 @@ def test_settings_load_from_both_examples(
     assert settings.gemini_model == "replace-me"
     assert settings.anthropic_model == "replace-me"
     assert settings.openrouter_model == "replace-me"
+    assert settings.default_bot_system_prompt == "You are a helpful assistant."
     assert settings.openai_api_key is None
     assert settings.gemini_api_key is None
     assert settings.anthropic_api_key is None
     assert settings.openrouter_api_key is None
+
+
+def test_default_bot_system_prompt_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+    monkeypatch.setenv("DEFAULT_BOT_SYSTEM_PROMPT", "A configured system prompt.")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.default_bot_system_prompt == "A configured system prompt."
 
 
 def test_provider_specific_environment_names_and_secret_masking(

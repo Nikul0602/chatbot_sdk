@@ -1,13 +1,23 @@
 # Current Repository Status
 
-Last updated: 2026-11-04
+Last updated: 2026-11-20
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phase 2.1 app configuration and Phase 2.2 structured logging are implemented.
+Phase 2.1 app configuration, Phase 2.2 structured logging, the code and offline
+migration work for Phase 2.3 database setup, Phase 2.4 security utilities,
+Phase 2.5 global error handling, Phase 2.6 FastAPI app wiring, Phase 2.7 startup
+service, Phase 2.8 health check, Phase 2.9 auth code, and Phase 2.10 repository
+layer are implemented. Live PostgreSQL migration and PostgreSQL/Redis
+integration checks remain pending.
 Docker Compose startup and SDK install/build checks from Phase 1 remain deferred
 until implementation is complete, per the user's direction.
+The MVP deployment model is now decided as single-operator per installation;
+the bootstrap and installation-credential behavior is planned but not yet
+implemented. The MVP knowledge-base scope is also decided: each bot will use
+operator-provided knowledge, with retrieval isolated by bot. Its management
+workflow and technical design are not settled or implemented yet.
 
 ### Observed Phase 1 progress
 
@@ -42,8 +52,8 @@ until implementation is complete, per the user's direction.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Focused tests for Phase 2.1 and 2.2 pass; the full backend suite reports 14
-  passed.
+- Latest full backend suite: 94 passed after Phase 2.10 repository tests were
+  added; the virtual environment uses the project-declared bcrypt 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -66,8 +76,9 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.1 and Phase 2.2 are complete. Do not start Phase 2.3 or another
-implementation sub-phase until the user approves it.
+Phase 2.10 repository code and verification are complete. Live PostgreSQL/Redis
+verification and the Phase 2.3 migration application remain pending. Do not
+start Phase 2.11 or another implementation sub-phase until the user approves it.
 
 ## Tracked work items
 
@@ -465,6 +476,435 @@ Docker verification.
 Next action: Revisit live PostgreSQL migration execution after the postponed
 Docker verification; Phase 2.4 requires separate approval.
 
+### P2.4 — Security utilities
+
+Status: Complete
+
+Phase: 2.4 Security utilities
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.4 implementation.
+- Loaded the Phase 2.4 plan, relevant durable context, current settings,
+  schemas, dependency declarations, and test conventions.
+- Implemented bcrypt password hashing and verification with an explicit guard
+  against bcrypt's 72-byte input limit.
+- Implemented platform JWT and SDK session-token creation and validation with
+  distinct audiences, fixed HS256 signing, expiry checks, and required claims.
+- Validated bot IDs, opaque session IDs, and the `anonymous` / `authenticated`
+  session-kind values in SDK tokens.
+- Constrained bcrypt to compatible 4.x releases because the installed Passlib
+  1.7.4 backend fails with bcrypt 5.x; installed bcrypt 4.3.0 in the repository
+  virtual environment.
+- Corrected environment drift after bcrypt 5.0.0 was found installed despite
+  both dependency manifests requiring `bcrypt>=4,<5`; restored bcrypt 4.3.0 in
+  the repository virtual environment.
+- Added focused security tests for hashing, malformed passwords and hashes,
+  token claims and lifetimes, expiry, malformed tokens, wrong secrets, and
+  platform/session token separation.
+- Updated the Phase 2.4 acceptance criteria to document bcrypt's 72-byte UTF-8
+  limit and the supported session-kind values.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `backend/app/core/security.py`
+- `backend/tests/test_security.py`
+- `backend/pyproject.toml`
+- `requirements.txt`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+
+Verification:
+
+- Pre-implementation context and worktree review completed.
+- Confirmed Passlib 1.7.4 fails to hash with bcrypt 5.0.0; upgraded the repo
+  virtual environment to bcrypt 4.3.0 after the sandbox blocked package access
+  and escalation approval was granted.
+- `pytest -p no:cacheprovider tests/test_security.py -q`: 32 passed.
+- Latest `pytest -p no:cacheprovider -q`: 67 passed, including the password
+  hashing/verification test that had failed under bcrypt 5.0.0.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 24 source files.
+- `pip check`: passed (`No broken requirements found`).
+- Confirmed the active virtual environment now has bcrypt 4.3.0, matching the
+  declared `bcrypt>=4,<5` range.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.4. Anonymous session issuance and Redis revocation remain in
+  the later Phase 2.9 scope; live PostgreSQL migration execution remains
+  pending from Phase 2.3.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 2.5.
+
+### P2.5 — Global error handler
+
+Status: Complete
+
+Phase: 2.5 Global error handler
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- Added registration for normalized Starlette/FastAPI HTTP errors, request
+  validation failures, and unexpected application exceptions.
+- All responses use the shared `ErrorResponse` schema and existing SDK error
+  codes, with stable public messages that omit submitted values and internal
+  exception details.
+- Unexpected exceptions are logged without their message or traceback; only
+  their exception class is included in the log message.
+- Added focused tests for HTTP errors, validation failures, hidden unexpected
+  exceptions, default 404 responses, and rate-limit status mapping.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/tests/test_errors.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_errors.py`: 4 passed.
+- Full backend suite: 54 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 25 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.5. Register these handlers on the FastAPI app in Phase 2.6.
+
+Blockers: None.
+
+Next action: None. Phase 2.6 registered the handlers; its entry follows.
+
+### P2.6 — FastAPI app entry point
+
+Status: Complete
+
+Phase: 2.6 FastAPI app entry point
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- User approved implementation of Phase 2.6.
+- Loaded the required project context and inspected the Phase 2.6 scope,
+  current settings, logging, errors, database setup, and tests.
+- Added the FastAPI app factory and Uvicorn `app` entry point, CORS configuration
+  from `Settings.allowed_origins`, request-ID middleware, API router mounting,
+  startup hook registration, and global error-handler registration.
+- Added the versioned API router and a startup hook placeholder. Default bot
+  initialization remains Phase 2.7 work.
+- Corrected error mapping so unknown routes return `INVALID_REQUEST`, while a
+  404 from a matched conversation route returns `CONVERSATION_NOT_FOUND`.
+- Added focused tests for router/startup wiring, CORS, request IDs, generic and
+  conversation 404s, and sanitized server errors.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/app/core/middleware.py`
+- `backend/app/main.py`
+- `backend/app/api/router.py`
+- `backend/app/services/startup_service.py`
+- `backend/tests/test_main.py`
+- `backend/tests/test_errors.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_main.py tests/test_errors.py`: 9 passed.
+- Full backend suite: 59 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 29 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.6. Phase 2.7 has implemented the startup behavior called by
+  the registered hook.
+
+Blockers: None.
+
+Next action: Phase 2.7 was approved and implemented; see its entry below.
+
+### P2.7 — Startup service
+
+Status: Complete
+
+Phase: 2.7 Startup service
+
+Last updated: 2026-11-14
+
+Completed work:
+
+- User approved implementation of Phase 2.7.
+- Loaded required project context and reviewed the startup hook, Bot/User
+  models, database session, settings, migration, and existing test patterns.
+- Added typed `DEFAULT_BOT_SYSTEM_PROMPT` configuration, already represented in
+  both environment examples.
+- Implemented startup creation of a default bot only when the bots table is
+  empty. Existing bots are left unchanged.
+- Created a disabled internal owner account to satisfy the required bot owner
+  foreign key, and used the provider-neutral `default` model alias.
+- Used stable owner/bot IDs and PostgreSQL conflict-safe inserts for repeated
+  and concurrent startup attempts.
+- Added mocked-session tests for default creation, existing-bot no-op behavior,
+  idempotence, and insert conflict handling.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/app/main.py`
+- `backend/app/services/startup_service.py`
+- `backend/tests/test_config.py`
+- `backend/tests/test_startup_service.py`
+- `backend/tests/test_main.py`
+- `docs/agent-context/DECISIONS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused `tests/test_startup_service.py tests/test_config.py tests/test_main.py`:
+  13 passed.
+- Full backend suite: 62 passed.
+- `ruff check app tests`: passed.
+- `python -m mypy app`: passed with no issues in 29 source files.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for Phase 2.7. A live PostgreSQL startup check remains deferred with the
+  previously deferred Docker/PostgreSQL runtime verification.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 2.8.
+
+### P2.8 — Health check
+
+Status: Implementation complete; live PostgreSQL/Redis verification pending
+
+Phase: 2.8 Health check
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.8 implementation.
+- Reviewed the health-check acceptance criteria, API/error-handler wiring,
+  database engine, Redis dependency, workflow, and current worktree.
+- Added `GET /api/v1/health`, mounted under the versioned API router.
+- The endpoint checks PostgreSQL with `SELECT 1` and Redis with `PING` in
+  parallel, closes the Redis client after use, and returns `{"status":"ok"}`
+  only when both checks succeed.
+- Service failures produce a generic normalized 503 response; connection
+  details are not returned or logged.
+- Added focused tests for success, either dependency failing, and resource
+  cleanup.
+
+Files changed:
+
+- `backend/app/api/v1/health.py`
+- `backend/app/api/router.py`
+- `backend/tests/test_health.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `pytest -p no:cacheprovider tests/test_health.py -q`: 5 passed.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 30 source files.
+- Full backend suite: 67 passed.
+- `git diff --check`: passed.
+- Live PostgreSQL and Redis endpoint checks were not run because Docker checks
+  remain deferred.
+
+Remaining work for this task:
+
+- Verify the endpoint against live PostgreSQL and Redis after Docker/runtime
+  checks are no longer deferred.
+
+Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+
+Next action: Phase 2.9 is approved and implemented; see its entry below.
+
+### P2.9 — Auth service and routes
+
+Status: Implementation complete; live PostgreSQL/Redis verification pending
+
+Phase: 2.9 Auth service and routes
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.9 implementation.
+- Reviewed authentication schemas, security utilities, models, database,
+  routers, anonymous-session decisions, and Phase 2.9 acceptance criteria.
+- Implemented registration with normalized email, bcrypt password hashing,
+  duplicate-email handling, and a response that omits the password hash.
+- Implemented login with a generic invalid-credentials response and one-hour
+  platform JWTs; inactive users cannot log in.
+- Implemented bot-owner validation before issuing an SDK token. Anonymous
+  session IDs are server-generated UUIDs stored as bot-scoped Redis keys with
+  a 15-minute TTL and collision-safe creation.
+- Implemented idempotent Redis revocation and validation of active anonymous
+  sessions on SDK bearer-token dependencies.
+- Added the platform-user and SDK-session bearer dependencies, all four auth
+  routes, and a nullable `Conversation.external_session_id` model field.
+- Added a forward Alembic migration for that column and its required index.
+- Added focused service, route, dependency, password-contract, and offline
+  migration tests with fake database/Redis behavior.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `backend/app/schemas/auth.py`
+- `backend/app/models/conversation.py`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/router.py`
+- `backend/app/api/v1/auth.py`
+- `backend/app/services/auth_service.py`
+- `backend/app/migrations/versions/20261116_02_add_external_session_id.py`
+- `backend/tests/test_auth_service.py`
+- `backend/tests/test_auth_dependencies.py`
+- `backend/tests/test_auth_api.py`
+- `backend/tests/test_database.py`
+
+Verification:
+
+- Focused Phase 2.9 tests, including offline Alembic generation:
+  `pytest -p no:cacheprovider tests/test_auth_service.py tests/test_auth_dependencies.py tests/test_auth_api.py tests/test_database.py -q` — 24 passed.
+- Full backend suite: 87 passed.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 33 source files.
+- Python compilation and `pip check` passed.
+- `git diff --check` passed.
+- Live PostgreSQL/Redis integration checks were not run; Docker remains
+  deferred. The migration is generated but has not been applied to a database.
+
+Remaining work for this task:
+
+- Apply the Phase 2.3 and 2.9 migrations and verify authentication flows against
+  live PostgreSQL/Redis after Docker checks are no longer deferred.
+
+Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+
+Next action: Phase 2.10 was approved and completed; see its entry below.
+
+### P2.10 — Repository layer
+
+Status: Complete
+
+Phase: 2.10 Repository layer
+
+Last updated: 2026-11-16
+
+Completed work:
+
+- User approved Phase 2.10 implementation.
+- Added async conversation persistence operations for creation and identity-
+  scoped lookup. Lookups require a bot ID and at least one participant identity;
+  supplied identity fields are combined as restrictive filters.
+- Added async message persistence operations for creation and stable
+  chronological listing within one conversation.
+- Repositories flush changes but leave transaction commit/rollback to the
+  calling service.
+- Added focused mock-based tests for creation, persistence behavior, scoped
+  lookups, missing-identity rejection, and message ordering.
+
+Files changed:
+
+- `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/database/repositories/message_repository.py`
+- `backend/tests/test_repositories.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Focused repository tests: 7 passed.
+- Latest full backend suite: 94 passed.
+- An earlier full-suite run encountered one Psycopg binary import failure in
+  the existing engine setup test because Windows Application Control blocked
+  the DLL; the subsequent full-suite run passed all 94 tests.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 35 source files.
+- `git diff --check`: passed.
+- Live PostgreSQL verification was not run; Docker/runtime checks remain
+  deferred.
+
+Remaining work for this task:
+
+- None for Phase 2.10. Live database integration checks remain pending at the
+  repository level.
+
+Blockers: None for Phase 2.10.
+
+`Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. The operator owns/configures the bot or bots; host-site visitors are chat users, not bot owners. Phase 2.11 must replace the temporary system-owned default-bot fixture and platform-user-only token path with operator bootstrap and a trusted installation-scoped backend credential. The exact bootstrap and credential-rotation mechanics remain to be implemented. This decision does not approve starting Phase 2.11.`
+
+Next action: Wait for approval before starting Phase 2.11.
+
+### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
+
+Status: Planned
+
+Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.4, 4, 5, and 7
+
+Last updated: 2026-11-06
+
+Completed work:
+
+- Recorded the user-approved anonymous external-session policy in the master
+  plan and durable decisions.
+- Defined server-generated, Redis-backed anonymous session IDs; explicit
+  idempotent revocation; automatic expiry; and conversation authorization
+  scoped to the active bot and session.
+- Kept registered platform users and authenticated host-application users out
+  of this anonymous-session rule.
+- Planned a forward migration for `Conversation.external_session_id`, leaving
+  `external_user_id` for trusted host identities.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Reviewed the affected plan phases, current conversation model, and schema
+  contracts for consistency.
+- `git diff --check` passed.
+- Documentation-only change; no runtime behavior or tests were executed.
+
+Remaining work for this task:
+
+- Implement the defined behavior only when its individual implementation
+  phases are approved.
+- Add focused fake-Redis, API, SDK, and browser tests specified in Phase 7.
+- Apply the planned schema migration using the repository's established
+  migration process.
+
+Blockers: None for planning. Implementation awaits approval of the relevant
+phase or sub-phase.
+
+Next action: Retain this policy when Phase 2.4 and later approved phases are
+implemented; do not begin implementation from this planning update alone.
+
 ### CTX-TEST-001 — Universal per-sub-phase mock testing rule
 
 Status: Complete
@@ -511,3 +951,86 @@ Remaining work for this task:
 Blockers: None.
 
 Next action: Use this rule for the next approved implementation sub-phase.
+
+### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
+
+Status: Scope decided; technical design and implementation pending
+
+Phase: MVP scope / planned Phase 3.3
+
+Last updated: 2026-11-20
+
+Completed work:
+
+- Recorded the decision that the MVP includes an operator-managed knowledge
+  base for each bot and uses relevant bot-scoped content in chat responses.
+- Added a Phase 3.3 planning gate for the operator workflow, formats, embedding
+  model/provider, storage/index, retrieval, and document lifecycle decisions.
+- Added planned knowledge-base testing and isolation criteria to the master
+  plan.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `README.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+- `Chatbot SDK Revised Project Review and Next Steps.md` (subsequently removed in `DOC-CLEANUP-001`)
+
+Verification:
+
+- Reviewed Phase 3 numbering, MVP acceptance criteria, status references, and
+  the removal of RAG from the v0.4 roadmap; `git diff --check` passed.
+- No code or automated tests were run; this is a planning/documentation change.
+
+Remaining work for this task:
+
+- Decide and record the technical design before implementing Phase 3.3.
+- Implement the knowledge-base workflow and retrieval only after the relevant
+  implementation scope is approved.
+
+Blockers: The ingestion interface and knowledge indexing/retrieval choices are
+not decided. Implementation has not been approved.
+
+Next action: Plan the Phase 3.3 technical design, then request approval before
+implementing it.
+
+### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
+
+Status: Complete
+
+Phase: Documentation maintenance
+
+Last updated: 2026-11-20
+
+Completed work:
+
+- Removed the standalone revised project review, default-bot decision, and
+  deployment-model decision documents at the user's request.
+- Kept the active product and implementation decisions in `MASTER_IMPLEMENTATION_PLAN.md`
+  and `docs/agent-context/DECISIONS.md`.
+- Marked the earlier review-document reference in the knowledge-base status
+  entry as subsequently removed.
+
+Files changed:
+
+- Deleted `Chatbot SDK Revised Project Review and Next Steps.md`
+- Deleted `Default Bot Final Decision.md`
+- Deleted `deployment-model-decision.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Confirmed the three target files existed before removal.
+- Searched the Markdown files; remaining mentions only document this removal in
+  the status history, and no active links point to the removed files.
+- `git diff --check` passed.
+
+Remaining work for this task:
+
+- None.
+
+Blockers: None.
+
+Next action: Wait for the next approved repository task.

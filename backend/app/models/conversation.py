@@ -25,6 +25,7 @@ class Conversation(Base):
     __table_args__ = (
         Index("ix_conversations_bot_id", "bot_id"),
         Index("ix_conversations_user_id", "user_id"),
+        Index("ix_conversations_external_session_id", "external_session_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -33,6 +34,7 @@ class Conversation(Base):
         Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     external_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_session_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     conversation_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

@@ -33,6 +33,7 @@ def test_models_register_required_tables_indexes_and_relationships() -> None:
     assert indexes["conversations"] == {
         "ix_conversations_bot_id",
         "ix_conversations_user_id",
+        "ix_conversations_external_session_id",
     }
     assert indexes["messages"] == {"ix_messages_conversation_id", "ix_messages_created_at"}
 
@@ -110,9 +111,11 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
     for index in (
         "ix_conversations_bot_id",
         "ix_conversations_user_id",
+        "ix_conversations_external_session_id",
         "ix_messages_conversation_id",
         "ix_messages_created_at",
     ):
         assert index in sql
     assert "JSONB" in sql
+    assert "external_session_id" in sql
     assert "ck_messages_role" in sql

@@ -14,9 +14,29 @@ flowchart TD
     C --> D[(PostgreSQL\nDurable data)]
     C --> E[(Redis\nRate limits & temp state)]
     C --> F["AI Provider\n(LLM)"]
+    C --> G["Bot-scoped Knowledge Base\n(content and retrieval index)"]
 ```
 
-**Core principle:** The browser SDK never holds a private AI key. All credentials live on the backend.
+**Core principles:** The browser SDK never holds a private AI key; credentials live on the backend. The MVP grounds each bot's answers in its operator-provided knowledge base. The knowledge-base storage and indexing design must be selected before implementation.
+
+## MVP Deployment Model
+
+- Each self-hosted installation has one operator who configures and owns its
+  bot or bots. Visitors to that operator's host applications are chat users,
+  not platform bot owners.
+- The MVP does not host multiple independent bot owners on one backend.
+  Separate self-hosted installations remain isolated; multi-owner hosting is
+  future scope.
+- The operator's configured default bot is a real product bot, not a
+  system-owned demo fixture. The trusted host backend uses one
+  installation-scoped credential, held only in backend configuration, to
+  request short-lived SDK tokens for the operator's bots.
+- Public self-registration for additional owners is out of scope. The
+  operator bootstrap/provisioning mechanism and credential rotation rules must
+  be implemented before the host integration is usable.
+- This model does not remove authorization checks: every requested bot must
+  belong to the installation's operator, and SDK tokens remain bot- and
+  session-scoped.
 
 ---
 
@@ -36,6 +56,7 @@ flowchart TD
 | Auth | JWT (python-jose), bcrypt (passlib) |
 | HTTP client | HTTPX |
 | AI integration | Official provider SDK |
+| Knowledge base | Bot-scoped operator content and retrieval; storage/index design in Phase 3.3 |
 | Backend tests | pytest, pytest-asyncio |
 | Linting | ruff, mypy |
 | Local dev | Docker Compose |
@@ -122,7 +143,7 @@ chatbot-platform/
 │       ├── types.ts                       # Public TypeScript types & interfaces
 │       ├── event_emitter.ts
 │       ├── transport.ts                   # ApiClient (fetch, auth headers, errors)
-│       ├── conversation_store.ts          # sessionStorage, message state
+│       ├── conversation_store.ts          # conversation ID, message state
 │       ├── client.ts                      # Chatbot public class
 │       ├── ui/
 │       │   ├── chat_widget.ts             # Web Component root
@@ -176,7 +197,8 @@ erDiagram
         uuid id PK
         uuid bot_id FK
         uuid user_id FK "nullable"
-        string external_user_id "nullable"
+        string external_user_id "nullable; trusted host identity"
+        uuid external_session_id "nullable; anonymous external session"
         jsonb metadata
         timestamp created_at
         timestamp updated_at
@@ -196,7 +218,9 @@ erDiagram
     CONVERSATIONS ||--o{ MESSAGES : contains
 ```
 
-**Required indexes:** `conversations.bot_id`, `conversations.user_id`, `messages.conversation_id`, `messages.created_at`
+**Required indexes:** `conversations.bot_id`, `conversations.user_id`,
+`conversations.external_session_id`, `messages.conversation_id`,
+`messages.created_at`
 
 ---
 
@@ -206,9 +230,11 @@ erDiagram
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/auth/register` | — | Create platform user |
-| POST | `/api/v1/auth/login` | — | Returns platform JWT |
-| POST | `/api/v1/auth/session_token` | Platform JWT | Returns short-lived SDK token |
+| POST | `/api/v1/auth/register` | — | One-time operator bootstrap only; no open registration for additional owners |
+| POST | `/api/v1/auth/login` | Operator credentials | Returns an operator platform JWT for operator-only management |
+| POST | `/api/v1/auth/session_token` | Installation credential | Trusted host backend obtains a short-lived SDK token for a bot owned by this installation's operator |
+| POST | `/api/v1/auth/session_token/refresh` | Current SDK token | Renew an active SDK session before token expiry |
+| DELETE | `/api/v1/auth/session` | SDK token | End the current SDK session; delete anonymous chat data, preserve authenticated conversations |
 | GET | `/api/v1/health` | — | Health check |
 
 ### Conversation & chat endpoints
@@ -218,6 +244,51 @@ erDiagram
 | POST | `/api/v1/conversations` | SDK token | Create conversation |
 | POST | `/api/v1/conversations/{id}/messages` | SDK token | Send message → AI response |
 | GET | `/api/v1/conversations/{id}/messages` | SDK token | Get message history |
+
+### Anonymous external-session lifecycle
+
+This policy applies only to external visitors who do not have an account. It
+does not change history handling for registered platform users or authenticated
+host-application users.
+
+1. The trusted host backend requests an SDK token using the installation-scoped
+   credential. For authenticated visitors, it also supplies only a
+   server-verified identity. The browser SDK never receives the installation
+   credential or other host-backend secret.
+2. For an anonymous visitor, the chatbot backend generates a cryptographically
+   secure opaque session ID, stores its active state in Redis with a TTL no
+   longer than the SDK token lifetime, and includes the session ID and bot ID
+   in the signed SDK token.
+3. A conversation created with that token is bound to the bot ID and anonymous
+   session ID. The browser cannot choose either identity value.
+4. While an anonymous chat is active, the SDK renews its short-lived token
+   before expiry. Renewal preserves the same bot-scoped session and does not
+   extend access after the session is ended or expires.
+5. An explicit **End chat** action calls `DELETE /api/v1/auth/session`. The
+   backend revokes the session, immediately deletes its conversation and
+   messages, and the SDK clears its local conversation state. Revocation and
+   deletion are idempotent.
+6. Automatic inactivity expiry is the fallback when a tab closes, a browser
+   crashes, or a leave request cannot be sent. Expiry revokes the session and
+   deletes its conversation and messages. A revoked or expired session cannot
+   retrieve or send messages for its former conversations.
+
+### Authenticated conversation resumption
+
+1. A registered platform user or a user authenticated by the host application
+   may resume a saved conversation, subject to the configured conversation
+   retention policy.
+2. On return, the trusted backend authenticates the user and asks the platform
+   for a fresh short-lived SDK token for that existing conversation. The
+   platform verifies conversation ownership and binds the token to the
+   authenticated actor, bot, and conversation/session.
+3. During an active chat, the SDK renews its short-lived token before expiry
+   using the current valid SDK token. If that token has expired, the trusted
+   backend must re-authenticate the user and obtain a replacement; platform
+   JWTs and long-lived renewal credentials are never exposed to the browser SDK.
+4. Ending an authenticated user's visit revokes the current access session but
+   does not delete the saved conversation. Authenticated conversation retention
+   duration is a deployment/product setting that remains to be defined.
 
 ### Error format (all endpoints)
 
@@ -323,7 +394,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 2.1 App configuration
 - [x] Implement `app/core/config.py` with `pydantic-settings` `Settings` class
-- [x] Fields: `database_url`, `redis_url`, `openai_api_key`, `gemini_api_key`, `anthropic_api_key`, `openrouter_api_key`, `openai_model`, `gemini_model`, `anthropic_model`, `openrouter_model`, `jwt_secret`, `session_token_secret`, `allowed_origins`, `demo_session_token`.
+- [x] Current fields include `database_url`, `redis_url`, provider keys/models,
+  `jwt_secret`, `session_token_secret`, `allowed_origins`, and the transitional
+  `demo_session_token` setting.
   Provider-specific key and model settings are optional; each deployment configures the pair matching its imported integration.
 - [x] `get_settings()` with `@lru_cache`
 
@@ -339,19 +412,23 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Generate and run first migration: users, bots, conversations, messages + indexes (migration generated and offline SQL verified; running against PostgreSQL is deferred until Docker verification)
 
 #### 2.4 Security utilities
-- [ ] Implement `app/core/security.py`:
-  - `hash_password(plain)` → `bcrypt` hash
-  - `verify_password(plain, hash)` → bool
-  - `create_platform_jwt(user_id)` → signed JWT (iss, sub, exp, aud claims)
-  - `decode_platform_jwt(token)` → payload or raise
-  - `create_session_token(bot_id)` → short-lived JWT (15 min)
-  - `decode_session_token(token)` → payload or raise
+- [x] Implement `app/core/security.py`:
+  - [x] `hash_password(plain)` → `bcrypt` hash; reject passwords over bcrypt's
+    72-byte UTF-8 input limit rather than silently truncating them
+  - [x] `verify_password(plain, hash)` → bool
+  - [x] `create_platform_jwt(user_id)` → signed JWT (iss, sub, exp, aud claims)
+  - [x] `decode_platform_jwt(token)` → payload or raise
+  - [x] `create_session_token(bot_id, session_id, session_kind)` → short-lived JWT
+    (15 min) with issuer, audience, bot ID, session ID, and session-kind claims
+    where session kind is `anonymous` or `authenticated`
+  - [x] `decode_session_token(token)` → validated payload or raise; rejects missing
+    or malformed session claims
 
 #### 2.5 Global error handler
-- [ ] Implement `app/core/errors.py` — FastAPI exception handler that always returns `ErrorResponse` shape; never exposes stack traces
+- [x] Implement `app/core/errors.py` — FastAPI exception handler that always returns `ErrorResponse` shape; never exposes stack traces
 
 #### 2.6 FastAPI app entry point
-- [ ] Implement `app/main.py`:
+- [x] Implement `app/main.py`:
   - Create `FastAPI` app
   - Add CORS middleware (origins from `Settings.allowed_origins`)
   - Add request-ID middleware
@@ -360,47 +437,107 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - Register global error handlers
 
 #### 2.7 Startup service
-- [ ] Implement `app/services/startup_service.py`:
+- [x] Implement `app/services/startup_service.py`:
   - Check if any `Bot` row exists in DB
   - If none: create the default bot using `system_prompt` from env or config
   - Must be idempotent (safe to call on every restart)
+  - Current implementation assigns the bot to a disabled internal fixture
+    account; Phase 2.11 replaces this with the single operator's ownership.
 
 #### 2.8 Health check
-- [ ] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity
+- [x] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity (mock-tested; live checks deferred with Docker)
 
 #### 2.9 Auth service & routes
-- [ ] Implement `app/services/auth_service.py`:
-  - `register_user(email, password)` — creates user, returns user record
-  - `login_user(email, password)` — verifies password, returns platform JWT
-  - `create_session_token(bot_id, user)` — validates bot ownership, returns short-lived token
-- [ ] Implement `app/api/v1/auth.py`:
-  - `POST /api/v1/auth/register`
-  - `POST /api/v1/auth/login`
-  - `POST /api/v1/auth/session_token` (requires platform JWT)
-- [ ] Implement `app/api/dependencies.py`:
-  - `get_current_platform_user` — decodes platform JWT, loads user
-  - `get_session_claims` — decodes SDK session token
+- [x] Implement `app/services/auth_service.py`:
+  - [x] `register_user(email, password)` — creates user, returns user record
+  - [x] `login_user(email, password)` — verifies password, returns platform JWT
+  - [x] `create_session_token(bot_id, user)` — validates bot ownership; for an
+    anonymous external visitor, generates a server-side opaque session ID,
+    stores its active bot-scoped record in Redis, and returns a short-lived SDK
+    token
+  - [x] `end_anonymous_session(session_claims)` — idempotently revokes only the
+    caller's active anonymous session in Redis
+  - [x] Add a forward Alembic migration and model update for nullable
+    `conversations.external_session_id`; keep `external_user_id` available for
+    trusted host identities rather than using browser-provided values as an
+    authorization source (live PostgreSQL application remains deferred)
+- [x] Implement `app/api/v1/auth.py`:
+  - [x] `POST /api/v1/auth/register`
+  - [x] `POST /api/v1/auth/login`
+  - [x] `POST /api/v1/auth/session_token` (requires platform JWT; called from the
+    trusted host backend, never from SDK code with a platform JWT; replace this
+    transitional auth with the installation credential in Phase 2.11)
+  - [x] `DELETE /api/v1/auth/session` (requires SDK token; ends the current
+    anonymous external session with a `204 No Content` response)
+- [x] Implement `app/api/dependencies.py`:
+  - [x] `get_current_platform_user` — decodes platform JWT, loads user
+  - [x] `get_session_claims` — decodes SDK session token and, for anonymous
+    sessions, verifies its active Redis record
 
 #### 2.10 Repository layer
-- [ ] Implement `app/database/repositories/conversation_repository.py`
-- [ ] Implement `app/database/repositories/message_repository.py`
+- [x] Implement `app/database/repositories/conversation_repository.py`
+- [x] Implement `app/database/repositories/message_repository.py`
 
-#### 2.11 Conversation & message routes (no AI yet)
-- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`
+#### 2.11 Single-operator bootstrap, bot allocation & conversation routes (no AI yet)
+- [ ] Provision exactly one operator account per installation; disable public
+  self-registration for additional owners. Define the one-time bootstrap path.
+- [ ] Assign the configured default bot to that operator. Provide minimal
+  operator bot configuration through deployment settings or a protected
+  operator-only API; full multi-owner bot CRUD is out of MVP scope.
+- [ ] Add one installation-scoped backend credential for the host application;
+  store it in backend configuration, support rotation, and never expose it to
+  the SDK or browser.
+- [ ] Remove the unused `DEMO_SESSION_TOKEN` setting and examples from the
+  normal product flow; public demo access is not part of this MVP decision.
+- [ ] Change `POST /api/v1/auth/session_token` to require that credential and
+  verify the requested bot belongs to the installation's operator.
+- [ ] Implement `app/services/conversation_service.py` — `create_conversation`, `get_messages`, `add_user_message`, `add_assistant_message`; derive bot and authenticated actor or anonymous-session identity from validated session claims
 - [ ] Implement `app/api/v1/conversations.py`:
-  - `POST /api/v1/conversations` (requires session token)
-  - `GET /api/v1/conversations/{id}/messages` (requires session token + ownership check)
+  - `POST /api/v1/conversations` (requires session token; does not accept a
+    browser-selected bot, user, or anonymous-session identity)
+  - `GET /api/v1/conversations/{id}/messages` (requires session token +
+    ownership check scoped to the conversation ID and bot ID, using the
+    authenticated actor or active anonymous session as appropriate)
+- [ ] Add focused tests for operator bootstrap, credential-to-operator/bot
+  authorization, and conversation isolation before marking this sub-phase
+  complete.
 
 #### 2.12 Rate limiting
 - [ ] Implement `app/integrations/redis_client.py`
-- [ ] Implement `app/services/rate_limit_service.py` — per-token sliding window counter in Redis
+- [ ] Implement per-session sliding window limits in Redis
+- [ ] Add an installation-wide usage/spending cap so anonymous sessions cannot
+  bypass limits by creating new sessions
 
-**✅ Deliverable:** Backend starts via `uvicorn`, migrations run, `POST /auth/register` + `POST /auth/login` + `POST /auth/session_token` + `POST /conversations` work end-to-end.
+#### 2.13 Session renewal, authenticated resumption & anonymous cleanup
+- [ ] Extend `auth_service.py` and session claims to carry a server-verified
+  authenticated actor as well as anonymous-session identity.
+- [ ] Extend SDK token issuance to support an authenticated platform user or
+  trusted host-application identity, after verifying access to the requested
+  existing conversation.
+- [ ] Add `POST /api/v1/auth/session_token/refresh` to renew an active session
+  with the same bot, actor, and session scope; reject expired or revoked
+  sessions.
+- [ ] Extend `DELETE /api/v1/auth/session` to revoke the current authenticated
+  access session while preserving its conversation; anonymous sessions also
+  delete their conversation and messages.
+- [ ] Keep platform JWTs and any long-lived renewal credentials on the trusted
+  backend; do not expose them to the browser SDK.
+- [ ] Make explicit anonymous End chat revoke the session and immediately
+  delete its conversation and messages.
+- [ ] Delete abandoned anonymous conversations and messages when their session
+  inactivity timeout expires.
+- [ ] Add focused backend tests for renewal, authenticated ownership checks,
+  anonymous deletion, and expiry cleanup.
+
+**✅ Deliverable:** Backend starts via `uvicorn`, migrations run, the single
+operator is bootstrapped, the trusted host backend can obtain scoped anonymous
+and authenticated SDK tokens, conversation routes work, and session/installation
+limits are enforced end-to-end.
 
 ---
 
-### Phase 3 — AI Integration & Core Chat Flow
-**Goal:** Full round-trip: send message → LLM → response stored in DB → returned to caller.
+### Phase 3 — AI Integration, Knowledge Base & Core Chat Flow
+**Goal:** Full round-trip: send message → retrieve relevant bot-specific knowledge → LLM → response stored in DB → returned to caller.
 
 #### 3.1 AI provider adapter
 - [ ] Define `LLMProvider` protocol in `app/integrations/ai_provider.py`:
@@ -414,29 +551,41 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Load API key from `Settings`; never log or return it
 
 #### 3.2 LLM service
-- [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`
+- [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history, system prompt, and retrieved knowledge context for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`
 
-#### 3.3 Chat service (orchestrator)
+#### 3.3 Knowledge-base ingestion and retrieval
+- [ ] Before coding, decide and record: the secure operator-only ingestion/management path (for example, a protected API or local CLI); supported source formats and size limits; embedding provider/model and settings; durable content/index storage; chunking and retrieval behavior; source metadata and no-match behavior; and update, delete, and reindex semantics
+- [ ] Define bot-scoped knowledge-document and indexed-chunk contracts; add required database migration and repository operations
+- [ ] Implement validated ingestion and indexing for the selected source formats, with safe handling of partial failures and reindexing
+- [ ] Implement retrieval that searches only the requested bot's knowledge base and returns bounded relevant passages with source metadata
+- [ ] Keep operator management access server-side; do not expose installation credentials or provider keys through the SDK
+- [ ] Add focused tests for validation, indexing failures, update/delete/reindex, retrieval, no-match behavior, and strict cross-bot isolation; mock embedding and index dependencies
+
+**Deliverable:** The operator can manage a bot's knowledge through the selected secure workflow, and backend retrieval returns only relevant content indexed for that bot.
+
+#### 3.4 Chat service (orchestrator)
 - [ ] Implement `app/services/chat_service.py`:
-  1. Validate session token ownership of conversation
+  1. Validate session token ownership of conversation for the authenticated
+     actor or anonymous session, including active anonymous-session status
   2. Apply rate limit
   3. Persist user message
   4. Load full conversation history
-  5. Call `llm_service.generate_response(history, bot.system_prompt)`
-  6. Persist assistant message
-  7. Return both messages
+  5. Retrieve relevant passages from the current bot's knowledge base
+  6. Call the LLM service with history, `bot.system_prompt`, and retrieved passages
+  7. Persist assistant message
+  8. Return both messages
 
-#### 3.4 Chat route
+#### 3.5 Chat route
 - [ ] Implement `app/api/v1/chat.py`:
   - `POST /api/v1/conversations/{id}/messages` — thin handler calling `ChatService`
   - Validate message length (max 4000 chars)
   - Return `SendMessageResponse` with `user_message` + `assistant_message`
 
-#### 3.5 Message length & body size limits
+#### 3.6 Message length & body size limits
 - [ ] Add `max_length` validation to `SendMessageRequest` via Pydantic `Field`
 - [ ] Add FastAPI body size middleware or uvicorn `limit_concurrency`
 
-**✅ Deliverable:** `curl` a message → LLM responds → both messages saved to DB → correct JSON returned.
+**✅ Deliverable:** `curl` a message → backend retrieves relevant content for that bot → LLM responds → both messages are saved to DB → correct JSON returned.
 
 ---
 
@@ -445,11 +594,14 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 4.1 API client (`transport.ts`)
 - [ ] `ApiClient` class:
-  - Stores `endpoint`, `bot_id`, `token`
+  - Stores `endpoint`, `bot_id`, and the current short-lived token
   - Sets `Authorization: Bearer <token>` header on all requests
+  - Renews an active session before expiry with its current valid SDK token;
+    after expiry, obtains a replacement through a host-provided asynchronous
+    token provider without exposing platform or renewal credentials
   - Implements request timeout (configurable, default 30s)
   - Normalizes HTTP errors → typed `ChatbotError` using both status code and `error.code` from body
-  - Methods: `createConversation()`, `sendMessage(convId, content)`, `getMessages(convId)`
+  - Methods: `createConversation()`, `sendMessage(convId, content)`, `getMessages(convId)`, `endSession()`
 
 #### 4.2 Event emitter (`event_emitter.ts`)
 - [ ] `EventEmitter` class with `on(event, handler)` → returns unsubscribe function
@@ -457,10 +609,15 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 4.3 Conversation store (`conversation_store.ts`)
 - [ ] `ConversationStore` class:
-  - Persist / restore `conversation_id` from `sessionStorage`
+  - Persist / restore the active `conversation_id` for authenticated users so
+    they can resume after returning; do not treat the ID as authorization
+  - Keep anonymous conversation state temporary and clear it after session end,
+    expiry, or rejection
   - In-memory `messages: Message[]` array
   - `loadHistory(messages)` — populate from API response
   - `addMessage(message)` — append and notify
+  - `clearSession()` — remove anonymous conversation state after its session
+    ends, expires, or is rejected
 
 #### 4.4 Chatbot client (`client.ts`) — headless
 - [ ] `Chatbot` class (no UI yet):
@@ -468,6 +625,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - `initialize()` — restore or create conversation, load history
   - `send_message(content)` — validates, calls `ApiClient`, updates store, emits events
   - `clear_conversation()` — resets store, creates new conversation
+  - `end_session()` — explicitly ends an anonymous external session, then
+    clears local conversation state; it does not mint a replacement token
+  - Authenticated initialization restores the prior conversation and obtains
+    a fresh SDK token through the configured token provider
   - `destroy()` — removes listeners, clears state
 
 **✅ Deliverable:** SDK test script can create a conversation and exchange messages with the backend purely via TypeScript API (no DOM).
@@ -498,6 +659,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Loading indicator (animated dots or spinner)
 - [ ] Error message banner with retry button
 - [ ] Emit `error` event on failure; preserve failed user message in input
+- [ ] Provide an explicit End chat control for anonymous sessions that calls
+  `end_session()` and deletes the anonymous conversation; closing or
+  collapsing the widget alone must not be treated as reliable session
+  revocation. Ending an authenticated visit must preserve its saved conversation.
 
 #### 5.5 Theming (`styles.ts`)
 - [ ] CSS custom properties inside `:host`:
@@ -556,17 +721,32 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] `test_chat_service.py` — conversation flow, rate limit enforcement, AI error handling
 - [ ] `test_auth_service.py` — duplicate email, wrong password
 - [ ] `test_rate_limit_service.py` — counter increments, limit enforcement
+- [ ] Test anonymous session issuance, server-generated session IDs, expiry,
+  idempotent revocation, and conversation deletion with fake Redis and database
+  dependencies
+- [ ] Test authenticated conversation resumption after issuing a fresh SDK
+  token, active-session token renewal, and rejection of expired/revoked tokens
+- [ ] Test knowledge ingestion validation and failure handling, update/delete/reindex behavior, retrieval and no-match behavior, and cross-bot isolation with mocked embedding/index dependencies
 
 #### 7.2 Backend integration tests
 - [ ] `test_auth_api.py` — register, login, session_token happy + error paths
 - [ ] `test_conversations_api.py` — create, ownership check, unauthorized access
 - [ ] `test_chat_api.py` — send message, history, rate limiting, invalid payload, AI provider failure
+- [ ] Verify that a second anonymous session cannot read or send messages for a
+  known conversation ID from another anonymous session, and that revocation or
+  expiry blocks subsequent requests
+- [ ] Verify operator-only knowledge management and that chat retrieval is restricted to the conversation's bot
 
 #### 7.3 SDK unit tests (Vitest)
-- [ ] `ApiClient` — request construction, auth headers, error normalization
-- [ ] `ConversationStore` — sessionStorage persistence and restore
+- [ ] `ApiClient` — request construction, auth headers, token-provider renewal,
+  and error normalization
+- [ ] `ConversationStore` — anonymous temporary state and authenticated
+  conversation persistence/restore
 - [ ] `EventEmitter` — subscribe, emit, unsubscribe
 - [ ] `Chatbot` client — initialization, send_message flow, error propagation
+- [ ] Verify anonymous `end_session()` deletes server conversation data and
+  clears local state; verify authenticated sessions can restore a saved
+  conversation with a fresh token
 
 #### 7.4 Browser / E2E tests (Playwright)
 - [ ] Widget mounts on `bot.mount()`
@@ -574,14 +754,25 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [ ] Sending a message shows user bubble + assistant response
 - [ ] Loading state appears during request
 - [ ] Error banner shows on network failure with retry
-- [ ] Conversation persists after page refresh (sessionStorage)
+- [ ] Authenticated conversation can be resumed after page refresh or return
+  using a freshly issued SDK token
+- [ ] End chat revokes and deletes an anonymous conversation; a later visit
+  starts a separate conversation
 - [ ] Keyboard navigation: Tab focus, Enter to send
 - [ ] Mobile viewport layout
 
 #### 7.5 Security checklist
 - [ ] AI provider key never appears in SDK bundle or browser network traffic
-- [ ] Session token expires (15 min), platform JWT expires (1 hr)
+- [ ] Session token expires (15 min); active sessions can renew before expiry;
+  platform JWT expires (1 hr)
 - [ ] All requests validate conversation ownership
+- [ ] Anonymous sessions are backend-generated, Redis-revocable, and scoped to
+  a bot and session ID; a browser cannot choose the identity used for access
+- [ ] Authenticated conversation access is checked against a server-verified
+  actor; SDK token renewal never exposes platform or long-lived credentials
+- [ ] Knowledge documents and retrieval results are isolated by bot; only the authorized operator can manage them
+- [ ] Ending an anonymous chat deletes its conversation and messages; ending
+  an authenticated visit preserves the conversation subject to retention
 - [ ] Error responses never include stack traces or internal paths
 - [ ] Rate limiting returns `429` with `RATE_LIMITED` code
 - [ ] Passwords hashed with bcrypt, never logged
@@ -626,8 +817,17 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 ## Definition of Done (MVP)
 
 - [ ] Developer installs SDK with `npm install`
-- [ ] Platform user can register and log in
-- [ ] Authenticated app obtains a short-lived SDK session token
+- [ ] One operator is securely bootstrapped per installation; public
+  registration for additional owners is disabled
+- [ ] The operator's trusted host backend obtains short-lived SDK session tokens
+  using an installation-scoped server credential
+- [ ] End users can chat without creating platform accounts
+- [ ] The operator can add, update, delete, and reindex knowledge for each bot through the selected secure operator workflow
+- [ ] Chat responses use relevant passages from that bot's knowledge base; retrieval cannot return another bot's content
+- [ ] Authenticated user can resume an authorized saved conversation with a
+  fresh SDK token
+- [ ] Anonymous sessions renew while active and are revoked/deleted on end or
+  inactivity expiry
 - [ ] Widget mounts with ≤ 5 lines of code
 - [ ] User can send and receive text messages
 - [ ] Conversations have unique IDs
@@ -649,9 +849,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 flowchart LR
     V01["v0.1 MVP\nCore chat flow"] --> V02["v0.2\nStreaming SSE\nCustom launcher\nMore theme options"]
     V02 --> V03["v0.3\nWebhooks\nUsage limits\nAnalytics events\nMulti-bot config"]
-    V03 --> V04["v0.4\nFile uploads\nFunction calling\nRAG / doc search\nHuman handoff"]
+    V03 --> V04["v0.4\nEnd-user file uploads\nFunction calling\nHuman handoff"]
     V04 --> V10["v1.0\nStable public API\nFramework adapters\nProduction docs\nSLA support"]
 ```
 
 > [!TIP]
-> Only move to v0.2 streaming after the core request path (`SDK → FastAPI → LLM → DB → SDK`) is fully reliable and tested. Do not add LangChain, vector databases, agent frameworks, or microservices until streaming is stable.
+> Only move to v0.2 streaming after the core request path (`SDK → FastAPI → bot-scoped knowledge retrieval → LLM → DB → SDK`) is fully reliable and tested. Keep knowledge storage self-hostable, and avoid adding LangChain, agent frameworks, or microservices unless the selected design requires them.

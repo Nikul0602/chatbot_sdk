@@ -65,7 +65,7 @@ def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.Mo
     assert settings.gemini_model == "replace-me"
     assert settings.anthropic_model == "replace-me"
     assert settings.openrouter_model == "replace-me"
-    assert settings.operator_email == "operator@example.com"
+    assert str(settings.operator_email) == "operator@example.com"
     assert settings.installation_api_key is None
     assert settings.default_bot_name == "Default Chatbot"
     assert settings.default_bot_model == "default"

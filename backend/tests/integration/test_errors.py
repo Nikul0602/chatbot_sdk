@@ -3,7 +3,6 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from pytest import LogCaptureFixture
 
 from app.core.errors import register_exception_handlers
 
@@ -53,9 +52,7 @@ def test_validation_errors_use_error_response_without_input_values() -> None:
     assert "private-input-value" not in response.text
 
 
-def test_unhandled_errors_hide_traceback_and_exception_message(
-    caplog: LogCaptureFixture,
-) -> None:
+def test_unhandled_errors_hide_traceback_and_exception_message(caplog) -> None:
     client = TestClient(_create_app(), raise_server_exceptions=False)
 
     response = client.get("/unhandled-error")

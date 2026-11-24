@@ -66,11 +66,7 @@ def _configure_service(
             default_bot_system_prompt="Configured system prompt.",
         ),
     )
-
-    def fake_hash_password(_password: str) -> str:
-        return "fake-hash"
-
-    monkeypatch.setattr(startup_module, "hash_password", fake_hash_password)
+    monkeypatch.setattr(startup_module, "hash_password", lambda _password: "fake-hash")
 
 
 @pytest.mark.asyncio

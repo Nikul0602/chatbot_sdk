@@ -36,7 +36,7 @@ async def login(
 ) -> LoginResponse:
     """Verify credentials and return a short-lived platform JWT."""
     try:
-        access_token = await login_user(session, payload.email, payload.password)
+        access_token = await login_user(session, str(payload.email), payload.password)
     except InvalidCredentialsError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

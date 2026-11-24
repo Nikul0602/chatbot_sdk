@@ -1,7 +1,6 @@
 """Mocked tests for bearer-token authorization dependencies."""
 
 from types import SimpleNamespace
-from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -9,7 +8,6 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import dependencies
 
@@ -25,18 +23,10 @@ async def test_platform_dependency_loads_active_user_from_valid_token(
         async def scalar(self, _statement: object) -> SimpleNamespace:
             return user
 
-    def fake_decode_platform_jwt(_token: str) -> dict[str, str]:
-        return {"sub": str(user_id)}
-
-    monkeypatch.setattr(dependencies, "decode_platform_jwt", fake_decode_platform_jwt)
+    monkeypatch.setattr(dependencies, "decode_platform_jwt", lambda _token: {"sub": str(user_id)})
 
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="valid-token")
-    assert (
-        await dependencies.get_current_platform_user(
-            credentials, cast(AsyncSession, FakeSession())
-        )
-        is user
-    )
+    assert await dependencies.get_current_platform_user(credentials, FakeSession()) is user
 
 
 @pytest.mark.asyncio
@@ -48,23 +38,18 @@ async def test_platform_dependency_rejects_missing_or_invalid_user(
             return None
 
     with pytest.raises(HTTPException) as no_token:
-        await dependencies.get_current_platform_user(
-            None, cast(AsyncSession, MissingUserSession())
-        )
+        await dependencies.get_current_platform_user(None, MissingUserSession())
     assert no_token.value.status_code == 401
-
-    def fake_decode_platform_jwt(_token: str) -> dict[str, Any]:
-        raise JWTError("invalid")
 
     monkeypatch.setattr(
         dependencies,
         "decode_platform_jwt",
-        fake_decode_platform_jwt,
+        lambda _token: (_ for _ in ()).throw(JWTError("invalid")),
     )
     with pytest.raises(HTTPException) as bad_token:
         await dependencies.get_current_platform_user(
             HTTPAuthorizationCredentials(scheme="Bearer", credentials="invalid"),
-            cast(AsyncSession, MissingUserSession()),
+            MissingUserSession(),
         )
     assert bad_token.value.status_code == 401
 
@@ -123,11 +108,7 @@ async def test_sdk_dependency_requires_active_anonymous_session(
         "session_id": str(uuid4()),
         "session_kind": "anonymous",
     }
-
-    def fake_decode_session_token(_token: str) -> dict[str, str]:
-        return claims
-
-    monkeypatch.setattr(dependencies, "decode_session_token", fake_decode_session_token)
+    monkeypatch.setattr(dependencies, "decode_session_token", lambda _token: claims)
 
     async def inactive(*_args: object) -> bool:
         return False
@@ -153,27 +134,20 @@ async def test_sdk_dependency_does_not_require_redis_for_authenticated_claims(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bot_id = str(uuid4())
-
-    def fake_decode_session_token(_token: str) -> dict[str, str]:
-        return {
+    monkeypatch.setattr(
+        dependencies,
+        "decode_session_token",
+        lambda _token: {
             "bot_id": bot_id,
             "session_id": str(uuid4()),
             "session_kind": "authenticated",
             "external_user_id": "host-user-1",
-        }
-
-    async def fail_if_checked(*_args: object, **_kwargs: object) -> bool:
-        pytest.fail("authenticated claims must not check Redis")
-
-    monkeypatch.setattr(
-        dependencies,
-        "decode_session_token",
-        fake_decode_session_token,
+        },
     )
     monkeypatch.setattr(
         dependencies,
         "is_anonymous_session_active",
-        fail_if_checked,
+        lambda *_args: pytest.fail("authenticated claims must not check Redis"),
     )
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="fake-token")
 
@@ -190,18 +164,11 @@ async def test_end_dependency_accepts_valid_revoked_anonymous_claims(
         "session_id": str(uuid4()),
         "session_kind": "anonymous",
     }
-
-    def fake_decode_session_token(_token: str) -> dict[str, str]:
-        return claims
-
-    async def fail_if_checked(*_args: object, **_kwargs: object) -> bool:
-        pytest.fail("session end must support an already-revoked token")
-
-    monkeypatch.setattr(dependencies, "decode_session_token", fake_decode_session_token)
+    monkeypatch.setattr(dependencies, "decode_session_token", lambda _token: claims)
     monkeypatch.setattr(
         dependencies,
         "is_anonymous_session_active",
-        fail_if_checked,
+        lambda *_args: pytest.fail("session end must support an already-revoked token"),
     )
 
     decoded = await dependencies.get_session_claims_for_end(

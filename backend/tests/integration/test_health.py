@@ -86,12 +86,8 @@ async def test_redis_check_closes_client_after_ping(monkeypatch: pytest.MonkeyPa
             self.closed = True
 
     fake_client = FakeRedis()
-
-    def fake_from_url(_url: str) -> FakeRedis:
-        return fake_client
-
     monkeypatch.setattr(health_module, "get_settings", lambda: SimpleNamespace(redis_url="fake"))
-    monkeypatch.setattr(health_module.Redis, "from_url", fake_from_url)
+    monkeypatch.setattr(health_module.Redis, "from_url", lambda _url: fake_client)
 
     await health_module._check_redis()
 

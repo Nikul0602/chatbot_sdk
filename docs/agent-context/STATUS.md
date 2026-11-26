@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-11-22
+Last updated: 2026-11-26
 
 ## Implementation state
 
@@ -649,7 +649,7 @@ Status: Complete
 
 Phase: 2.7 Startup service
 
-Last updated: 2026-11-14
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -687,15 +687,18 @@ Verification:
 - `ruff check app tests`: passed.
 - `python -m mypy app`: passed with no issues in 29 source files.
 - `git diff --check`: passed.
+- The Phase 2.11 live smoke flow started the application against local
+  PostgreSQL and Redis and confirmed operator login, scoped SDK-token issuance,
+  and conversation routes. The operator-owned default-bot behavior is recorded
+  in P2.11.
 
 Remaining work for this task:
 
-- None for Phase 2.7. A live PostgreSQL startup check remains deferred with the
-  previously deferred Docker/PostgreSQL runtime verification.
+- None for Phase 2.7.
 
 Blockers: None.
 
-Next action: Wait for approval before starting Phase 2.8.
+Next action: None. Phase 2.11 superseded the temporary startup ownership model.
 
 ### P2.8 — Health check
 
@@ -747,11 +750,11 @@ Next action: None for Phase 2.8.
 
 ### P2.9 — Auth service and routes
 
-Status: Implementation complete; live PostgreSQL/Redis verification pending
+Status: Complete
 
 Phase: 2.9 Auth service and routes
 
-Last updated: 2026-11-16
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -798,17 +801,19 @@ Verification:
 - `mypy app`: passed with no issues in 33 source files.
 - Python compilation and `pip check` passed.
 - `git diff --check` passed.
-- Live PostgreSQL/Redis integration checks were not run; Docker remains
-  deferred. The migration is generated but has not been applied to a database.
+- The Phase 2.3 and 2.9 migrations were applied to local PostgreSQL; Alembic
+  reports `20261116_02 (head)`.
+- The Phase 2.11 live smoke flow verified local PostgreSQL/Redis-backed token
+  issuance, active anonymous-session revocation, and authenticated access.
 
 Remaining work for this task:
 
-- Apply the Phase 2.3 and 2.9 migrations and verify authentication flows against
-  live PostgreSQL/Redis after Docker checks are no longer deferred.
+- None for Phase 2.9.
 
-Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+Blockers: None.
 
-Next action: Phase 2.10 was approved and completed; see its entry below.
+Next action: None. The current authentication and token flow is documented in
+P2.11.
 
 ### P2.10 — Repository layer
 
@@ -816,7 +821,7 @@ Status: Complete
 
 Phase: 2.10 Repository layer
 
-Last updated: 2026-11-16
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -849,19 +854,20 @@ Verification:
 - `ruff check app tests`: passed.
 - `mypy app`: passed with no issues in 35 source files.
 - `git diff --check`: passed.
-- Live PostgreSQL verification was not run; Docker/runtime checks remain
-  deferred.
+- The Phase 2.11 live API smoke flow exercised the repositories through
+  PostgreSQL-backed conversation creation and chronological message-history
+  reads.
 
 Remaining work for this task:
 
-- None for Phase 2.10. Live database integration checks remain pending at the
-  repository level.
+- None for Phase 2.10.
 
 Blockers: None for Phase 2.10.
 
 `Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. Phase 2.11 implements startup bootstrap, operator-only login, default-bot ownership, and a backend-only installation credential with overlapping current/previous keys for rotation. Host-site visitors remain chat users, not platform bot owners.`
 
-Next action: Wait for user approval before Phase 2.11.
+Next action: None. Phase 2.11 is complete; wait for user approval before
+starting Phase 2.12.
 
 ### P2.11 — Single-operator bootstrap, bot allocation, and conversation routes
 

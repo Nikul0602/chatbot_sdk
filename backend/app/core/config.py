@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     session_token_secret: SecretStr = Field(min_length=32)
     allowed_origins: list[str]
+    rate_limit_session_requests: int = Field(default=20, gt=0)
+    rate_limit_session_window_seconds: int = Field(default=60, gt=0)
+    installation_daily_request_limit: int = Field(default=10_000, gt=0)
     default_bot_name: str = Field(default="Default Chatbot", min_length=1, max_length=255)
     default_bot_model: str = Field(default="default", min_length=1, max_length=255)
     default_bot_system_prompt: str = Field(default="You are a helpful assistant.", min_length=1)

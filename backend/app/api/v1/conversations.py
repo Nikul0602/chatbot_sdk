@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_session_claims
+from app.api.dependencies import get_rate_limited_session_claims
 from app.database.session import get_session
 from app.schemas.auth import SessionClaims
 from app.schemas.conversation import ConversationResponse, CreateConversationRequest
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 async def create_conversation_route(
     payload: CreateConversationRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
-    claims: Annotated[SessionClaims, Depends(get_session_claims)],
+    claims: Annotated[SessionClaims, Depends(get_rate_limited_session_claims)],
 ) -> ConversationResponse:
     """Create a conversation using only the verified SDK token scope."""
     conversation = await create_conversation(session, claims, payload.metadata)
@@ -41,7 +41,7 @@ async def create_conversation_route(
 async def get_conversation_messages(
     conversation_id: UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
-    claims: Annotated[SessionClaims, Depends(get_session_claims)],
+    claims: Annotated[SessionClaims, Depends(get_rate_limited_session_claims)],
 ) -> list[MessageResponse]:
     """Return history only for this token's bot and verified actor/session."""
     try:

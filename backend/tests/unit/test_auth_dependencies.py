@@ -10,6 +10,8 @@ from jose import JWTError
 from pydantic import SecretStr
 
 from app.api import dependencies
+from app.schemas.auth import SessionClaims
+from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUnavailable
 
 
 @pytest.mark.asyncio
@@ -177,3 +179,47 @@ async def test_end_dependency_accepts_valid_revoked_anonymous_claims(
 
     assert decoded.session_kind == "anonymous"
     assert str(decoded.bot_id) == claims["bot_id"]
+
+
+@pytest.mark.asyncio
+async def test_rate_limited_session_dependency_returns_claims_when_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claims = SessionClaims(bot_id=uuid4(), session_id=uuid4(), session_kind="anonymous")
+    calls: list[tuple[object, object]] = []
+
+    async def allowed(bot_id: object, session_id: object) -> None:
+        calls.append((bot_id, session_id))
+
+    monkeypatch.setattr(dependencies, "enforce_session_request_limits", allowed)
+
+    assert await dependencies.get_rate_limited_session_claims(claims) is claims
+    assert calls == [(claims.bot_id, claims.session_id)]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_retry_after"),
+    [
+        (RateLimitExceeded("session", 9), 429, "9"),
+        (RateLimitStoreUnavailable(), 503, None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_rate_limited_session_dependency_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected_status: int,
+    expected_retry_after: str | None,
+) -> None:
+    claims = SessionClaims(bot_id=uuid4(), session_id=uuid4(), session_kind="anonymous")
+
+    async def denied(*_args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(dependencies, "enforce_session_request_limits", denied)
+
+    with pytest.raises(HTTPException) as raised:
+        await dependencies.get_rate_limited_session_claims(claims)
+
+    assert raised.value.status_code == expected_status
+    assert (raised.value.headers or {}).get("Retry-After") == expected_retry_after

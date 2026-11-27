@@ -528,10 +528,18 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   complete.
 
 #### 2.12 Rate limiting
-- [ ] Implement `app/integrations/redis_client.py`
-- [ ] Implement per-session sliding window limits in Redis
-- [ ] Add an installation-wide usage/spending cap so anonymous sessions cannot
-  bypass limits by creating new sessions
+- [x] Implement `app/integrations/redis_client.py` with a shared Redis pool and
+  application-shutdown cleanup
+- [x] Implement atomic per-session sliding-window limits in Redis; defaults are
+  20 accepted requests per 60 seconds and are configurable by environment
+- [x] Add an installation-wide daily request cap shared across all sessions so
+  anonymous users cannot bypass it by creating new sessions; default is 10,000
+  accepted session requests per UTC day and is configurable by environment
+- [x] Apply the limits to conversation creation and history routes, return 429
+  with `Retry-After` when a cap is reached, and fail closed with 503 when Redis
+  cannot enforce the limits
+- [x] Keep provider-dollar accounting outside this phase: until provider usage
+  data exists, the installation cap measures accepted request units, not money
 
 #### 2.13 Session renewal, authenticated resumption & anonymous cleanup
 - [ ] Extend `auth_service.py` and session claims to carry a server-verified
@@ -591,7 +599,8 @@ limits are enforced end-to-end.
 - [ ] Implement `app/services/chat_service.py`:
   1. Validate session token ownership of conversation for the authenticated
      actor or anonymous session, including active anonymous-session status
-  2. Apply rate limit
+  2. Apply the shared session and installation request limits before any
+     provider call
   3. Persist user message
   4. Load full conversation history
   5. Retrieve relevant passages from the current bot's knowledge base

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
@@ -17,7 +18,7 @@ from app.core.security import decode_platform_jwt, decode_session_token
 from app.database.session import get_session
 from app.models.user import User
 from app.schemas.auth import SessionClaims
-from app.services.auth_service import is_anonymous_session_active
+from app.services.auth_service import SessionStoreUnavailable, is_session_active
 from app.services.rate_limit_service import (
     RateLimitExceeded,
     RateLimitStoreUnavailable,
@@ -29,12 +30,50 @@ _sdk_bearer = HTTPBearer(auto_error=False)
 _installation_bearer = HTTPBearer(auto_error=False)
 
 
+@dataclass(frozen=True)
+class SessionTokenCaller:
+    """Verified caller identity authorized to request an SDK session token."""
+
+    platform_user: User | None = None
+
+
 def _unauthorized() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication is required.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def _matches_configured_installation_key(token: str) -> bool:
+    settings = get_settings()
+    current_key = settings.installation_api_key
+    previous_key = settings.installation_api_key_previous
+    candidate = token.encode("utf-8")
+    current_matches = (
+        secrets.compare_digest(candidate, current_key.get_secret_value().encode("utf-8"))
+        if current_key is not None
+        else False
+    )
+    previous_matches = (
+        secrets.compare_digest(candidate, previous_key.get_secret_value().encode("utf-8"))
+        if previous_key is not None
+        else False
+    )
+    return current_matches | previous_matches
+
+
+async def _load_active_platform_user(token: str, session: AsyncSession) -> User | None:
+    try:
+        claims = decode_platform_jwt(token)
+        user_id = UUID(str(claims["sub"]))
+    except (JWTError, KeyError, TypeError, ValueError):
+        return None
+
+    user = await session.scalar(select(User).where(User.id == user_id))
+    if user is None or not user.is_active:
+        return None
+    return user
 
 
 async def get_installation_credential(
@@ -44,28 +83,12 @@ async def get_installation_credential(
     ],
 ) -> None:
     """Authenticate a trusted host backend using a rotatable installation key."""
-    settings = get_settings()
-    current_key = settings.installation_api_key
-    if current_key is None:
+    if get_settings().installation_api_key is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The installation credential is not configured.",
         )
-    if credentials is None:
-        raise _unauthorized()
-
-    candidate = credentials.credentials.encode("utf-8")
-    current_matches = secrets.compare_digest(
-        candidate,
-        current_key.get_secret_value().encode("utf-8"),
-    )
-    previous_key = settings.installation_api_key_previous
-    previous_matches = (
-        secrets.compare_digest(candidate, previous_key.get_secret_value().encode("utf-8"))
-        if previous_key is not None
-        else False
-    )
-    if not (current_matches | previous_matches):
+    if credentials is None or not _matches_configured_installation_key(credentials.credentials):
         raise _unauthorized()
 
 
@@ -76,27 +99,41 @@ async def get_current_platform_user(
     """Decode a platform JWT and load its active user account."""
     if credentials is None:
         raise _unauthorized()
-    try:
-        claims = decode_platform_jwt(credentials.credentials)
-        user_id = UUID(str(claims["sub"]))
-    except (JWTError, KeyError, TypeError, ValueError):
-        raise _unauthorized() from None
-
-    user = await session.scalar(select(User).where(User.id == user_id))
-    if user is None or not user.is_active:
+    user = await _load_active_platform_user(credentials.credentials, session)
+    if user is None:
         raise _unauthorized()
     return user
+
+
+async def get_session_token_caller(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_installation_bearer)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SessionTokenCaller:
+    """Authenticate either a rotatable installation key or a platform user JWT."""
+    if credentials is None:
+        raise _unauthorized()
+    if _matches_configured_installation_key(credentials.credentials):
+        return SessionTokenCaller(platform_user=None)
+    user = await _load_active_platform_user(credentials.credentials, session)
+    if user is not None:
+        return SessionTokenCaller(platform_user=user)
+    raise _unauthorized()
 
 
 async def get_session_claims(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_sdk_bearer)],
 ) -> SessionClaims:
-    """Decode an SDK token and require its anonymous session to remain active."""
+    """Decode an SDK token and require its server-side session to remain active."""
     claims = _decode_sdk_claims(credentials)
-
-    if claims.session_kind == "anonymous":
-        if not await is_anonymous_session_active(claims.bot_id, claims.session_id):
-            raise _unauthorized()
+    try:
+        active = await is_session_active(claims)
+    except SessionStoreUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Session validation is temporarily unavailable.",
+        ) from None
+    if not active:
+        raise _unauthorized()
     return claims
 
 

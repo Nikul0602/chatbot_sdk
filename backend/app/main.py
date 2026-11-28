@@ -11,6 +11,7 @@ from app.api.router import router as api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import RequestIDMiddleware
+from app.integrations.redis_client import close_redis_client
 from app.services.startup_service import startup_service
 
 
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(RequestIDMiddleware)
     application.include_router(api_router)
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))
+    application.router.add_event_handler("shutdown", close_redis_client)
     register_exception_handlers(application)
     return application
 

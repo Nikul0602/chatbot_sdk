@@ -273,3 +273,69 @@ async def test_end_authenticated_session_preserves_saved_conversation(
         == 0
     )
 
+
+@pytest.mark.asyncio
+async def test_platform_user_claims_scope_create_and_history_by_user_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    bot_id = uuid4()
+    claims = SessionClaims(
+        bot_id=bot_id,
+        session_id=uuid4(),
+        session_kind="authenticated",
+        user_id=user_id,
+    )
+    conversation_id = uuid4()
+    _ConversationRepo.created = {}
+    _ConversationRepo.get_kwargs = {}
+    _ConversationRepo.result = object()
+    _MessageRepo.listed = [SimpleNamespace(content="resumed")]
+    monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
+    monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
+
+    await conversation_service.create_conversation(_FakeSession(), claims)
+    assert _ConversationRepo.created == {
+        "bot_id": bot_id,
+        "user_id": user_id,
+        "metadata": None,
+    }
+
+    messages = await conversation_service.get_messages(_FakeSession(), claims, conversation_id)
+    assert messages == _MessageRepo.listed
+    assert _ConversationRepo.get_kwargs == {
+        "conversation_id": conversation_id,
+        "bot_id": bot_id,
+        "user_id": user_id,
+        "external_user_id": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_conversation_scoped_claims_restrict_access_and_block_new_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scoped_conversation_id = uuid4()
+    claims = SessionClaims(
+        bot_id=uuid4(),
+        session_id=uuid4(),
+        session_kind="authenticated",
+        external_user_id="host-user-42",
+        conversation_id=scoped_conversation_id,
+    )
+    _ConversationRepo.result = object()
+    _MessageRepo.listed = [SimpleNamespace(content="scoped-message")]
+    monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
+    monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
+
+    messages = await conversation_service.get_messages(
+        _FakeSession(), claims, scoped_conversation_id
+    )
+    assert messages == _MessageRepo.listed
+
+    with pytest.raises(conversation_service.ConversationNotFoundError):
+        await conversation_service.get_messages(_FakeSession(), claims, uuid4())
+
+    with pytest.raises(conversation_service.ConversationScopeError):
+        await conversation_service.create_conversation(_FakeSession(), claims)
+

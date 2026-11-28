@@ -18,7 +18,7 @@ requests during a configurable rolling time window.
 
 Defaults:
 
-- 20 accepted requests.
+- 25 accepted requests.
 - 60-second window.
 
 The session key includes the bot ID and session ID:
@@ -42,7 +42,7 @@ daily counter.
 
 Defaults:
 
-- 10,000 accepted session requests.
+- 15,000 accepted session requests.
 - One UTC calendar day.
 
 The Redis key identifies the UTC day:
@@ -65,9 +65,9 @@ The repository examples contain the following values:
 
 | Environment variable | Default | Meaning |
 |---|---:|---|
-| `RATE_LIMIT_SESSION_REQUESTS` | `20` | Maximum accepted requests in one session window |
+| `RATE_LIMIT_SESSION_REQUESTS` | `25` | Maximum accepted requests in one session window |
 | `RATE_LIMIT_SESSION_WINDOW_SECONDS` | `60` | Session sliding-window duration |
-| `INSTALLATION_DAILY_REQUEST_LIMIT` | `10000` | Maximum accepted session requests for the installation in one UTC day |
+| `INSTALLATION_DAILY_REQUEST_LIMIT` | `15000` | Maximum accepted session requests for the installation in one UTC day |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis connection used for counters and temporary session state |
 
 The values must be positive integers. Pydantic settings use `gt=0` validation
@@ -77,9 +77,9 @@ Example:
 
 ```dotenv
 REDIS_URL=redis://localhost:6379/0
-RATE_LIMIT_SESSION_REQUESTS=20
+RATE_LIMIT_SESSION_REQUESTS=25
 RATE_LIMIT_SESSION_WINDOW_SECONDS=60
-INSTALLATION_DAILY_REQUEST_LIMIT=10000
+INSTALLATION_DAILY_REQUEST_LIMIT=15000
 ```
 
 Changing the environment values changes the next runtime decision. Existing
@@ -224,7 +224,7 @@ charged by this guardrail. It is not:
 - A provider-specific dollar or cost total.
 - A billable API usage measurement.
 
-The default 10,000 value is therefore a platform safety limit, not a copy of
+The default 15,000 value is therefore a platform safety limit, not a copy of
 an AI provider's subscription or account limit. Provider usage and cost
 accounting require provider usage data and remain future work.
 

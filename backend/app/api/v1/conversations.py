@@ -15,6 +15,7 @@ from app.schemas.conversation import ConversationResponse, CreateConversationReq
 from app.schemas.message import MessageResponse
 from app.services.conversation_service import (
     ConversationNotFoundError,
+    ConversationScopeError,
     create_conversation,
     get_messages,
 )
@@ -29,7 +30,13 @@ async def create_conversation_route(
     claims: Annotated[SessionClaims, Depends(get_rate_limited_session_claims)],
 ) -> ConversationResponse:
     """Create a conversation using only the verified SDK token scope."""
-    conversation = await create_conversation(session, claims, payload.metadata)
+    try:
+        conversation = await create_conversation(session, claims, payload.metadata)
+    except ConversationScopeError:
+        raise HTTPException(
+            status_code=403,
+            detail="Session token is scoped to an existing conversation.",
+        ) from None
     return ConversationResponse(
         conversation_id=conversation.id,
         bot_id=conversation.bot_id,

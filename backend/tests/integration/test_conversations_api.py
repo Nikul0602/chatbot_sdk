@@ -165,3 +165,19 @@ def test_conversation_creation_enforces_rate_limits(
     assert response.json()["error"]["code"] == expected_code
     assert response.headers.get("retry-after") == expected_retry_after
 
+
+def test_create_conversation_rejects_conversation_scoped_resumption_token(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = conversation_client
+
+    async def forbidden(*_args: object) -> object:
+        raise conversation_service.ConversationScopeError
+
+    monkeypatch.setattr(conversations_module, "create_conversation", forbidden)
+    response = client.post("/api/v1/conversations", json={})
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+

@@ -142,3 +142,10 @@ def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_mo
     assert response.headers["x-request-id"] == "request-500"
     assert "secret-internal-message" not in response.text
     assert "Traceback" not in response.text
+
+
+def test_app_registers_anonymous_cleanup_handlers(main_module) -> None:
+    application = main_module.create_app(_settings())
+
+    assert len(application.router.on_startup) >= 2
+    assert len(application.router.on_shutdown) >= 2

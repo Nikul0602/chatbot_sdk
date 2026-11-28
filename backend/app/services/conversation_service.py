@@ -18,11 +18,18 @@ class ConversationNotFoundError(Exception):
     """Raised when a conversation is missing or outside the caller's scope."""
 
 
-def _external_user_id(claims: SessionClaims) -> str:
-    external_user_id = claims.external_user_id
-    if claims.session_kind != "authenticated" or external_user_id is None:
-        raise ValueError("Authenticated session claims require an external user identity.")
-    return external_user_id
+class ConversationScopeError(Exception):
+    """Raised when a conversation-scoped token attempts to create a new conversation."""
+
+
+def _require_authenticated_actor(claims: SessionClaims) -> tuple[UUID | None, str | None]:
+    if claims.session_kind != "authenticated":
+        raise ValueError("Authenticated session claims require a verified actor.")
+    if claims.user_id is not None and claims.external_user_id is None:
+        return claims.user_id, None
+    if claims.external_user_id is not None and claims.user_id is None:
+        return None, claims.external_user_id
+    raise ValueError("Authenticated session claims require exactly one verified actor.")
 
 
 async def _get_owned_conversation(
@@ -30,6 +37,9 @@ async def _get_owned_conversation(
     claims: SessionClaims,
     conversation_id: UUID,
 ) -> Conversation:
+    if claims.conversation_id is not None and claims.conversation_id != conversation_id:
+        raise ConversationNotFoundError
+
     repository = ConversationRepository(session)
     if claims.session_kind == "anonymous":
         conversation = await repository.get_for_identity(
@@ -38,10 +48,12 @@ async def _get_owned_conversation(
             external_session_id=claims.session_id,
         )
     else:
+        user_id, external_user_id = _require_authenticated_actor(claims)
         conversation = await repository.get_for_identity(
             conversation_id,
             claims.bot_id,
-            external_user_id=_external_user_id(claims),
+            user_id=user_id,
+            external_user_id=external_user_id,
         )
     if conversation is None:
         raise ConversationNotFoundError
@@ -54,6 +66,9 @@ async def create_conversation(
     metadata: dict[str, Any] | None = None,
 ) -> Conversation:
     """Create a conversation using only the bot and actor from verified claims."""
+    if claims.conversation_id is not None:
+        raise ConversationScopeError
+
     repository = ConversationRepository(session)
     if claims.session_kind == "anonymous":
         conversation = await repository.create(
@@ -62,11 +77,19 @@ async def create_conversation(
             metadata=metadata,
         )
     else:
-        conversation = await repository.create(
-            bot_id=claims.bot_id,
-            external_user_id=_external_user_id(claims),
-            metadata=metadata,
-        )
+        user_id, external_user_id = _require_authenticated_actor(claims)
+        if user_id is not None:
+            conversation = await repository.create(
+                bot_id=claims.bot_id,
+                user_id=user_id,
+                metadata=metadata,
+            )
+        else:
+            conversation = await repository.create(
+                bot_id=claims.bot_id,
+                external_user_id=external_user_id,
+                metadata=metadata,
+            )
     await session.commit()
     await session.refresh(conversation)
     return conversation
@@ -82,18 +105,16 @@ async def get_messages(
     return await MessageRepository(session).list_for_conversation(conversation_id)
 
 
-async def delete_anonymous_conversations(
+async def delete_anonymous_session_conversations(
     session: AsyncSession,
-    claims: SessionClaims,
+    bot_id: UUID,
+    session_id: UUID,
 ) -> int:
-    """Delete conversations and messages belonging to an ended anonymous session."""
-    if claims.session_kind != "anonymous":
-        return 0
-
+    """Delete conversations and messages belonging to one anonymous session."""
     conversations = ConversationRepository(session)
     conversation_ids = await conversations.list_ids_for_anonymous_session(
-        claims.bot_id,
-        claims.session_id,
+        bot_id,
+        session_id,
     )
     if not conversation_ids:
         return 0
@@ -102,6 +123,21 @@ async def delete_anonymous_conversations(
     await conversations.delete_by_ids(conversation_ids)
     await session.commit()
     return len(conversation_ids)
+
+
+async def delete_anonymous_conversations(
+    session: AsyncSession,
+    claims: SessionClaims,
+) -> int:
+    """Delete conversations and messages belonging to an ended anonymous session."""
+    if claims.session_kind != "anonymous":
+        return 0
+
+    return await delete_anonymous_session_conversations(
+        session,
+        claims.bot_id,
+        claims.session_id,
+    )
 
 
 async def _add_message(

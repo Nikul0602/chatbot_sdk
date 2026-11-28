@@ -531,9 +531,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [x] Implement `app/integrations/redis_client.py` with a shared Redis pool and
   application-shutdown cleanup
 - [x] Implement atomic per-session sliding-window limits in Redis; defaults are
-  20 accepted requests per 60 seconds and are configurable by environment
+  25 accepted requests per 60 seconds and are configurable by environment
 - [x] Add an installation-wide daily request cap shared across all sessions so
-  anonymous users cannot bypass it by creating new sessions; default is 10,000
+  anonymous users cannot bypass it by creating new sessions; default is 15,000
   accepted session requests per UTC day and is configurable by environment
 - [x] Apply the limits to conversation creation and history routes, return 429
   with `Retry-After` when a cap is reached, and fail closed with 503 when Redis
@@ -542,23 +542,23 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   data exists, the installation cap measures accepted request units, not money
 
 #### 2.13 Session renewal, authenticated resumption & anonymous cleanup
-- [ ] Extend `auth_service.py` and session claims to carry a server-verified
+- [x] Extend `auth_service.py` and session claims to carry a server-verified
   authenticated actor as well as anonymous-session identity.
-- [ ] Extend SDK token issuance to support an authenticated platform user or
+- [x] Extend SDK token issuance to support an authenticated platform user or
   trusted host-application identity, after verifying access to the requested
   existing conversation.
-- [ ] Add `POST /api/v1/auth/session_token/refresh` to renew an active session
+- [x] Add `POST /api/v1/auth/session_token/refresh` to renew an active session
   with the same bot, actor, and session scope; reject expired or revoked
   sessions.
-- [ ] Extend `DELETE /api/v1/auth/session` to revoke the current authenticated
+- [x] Extend `DELETE /api/v1/auth/session` to revoke the current authenticated
   access session while preserving its conversation.
-- [ ] Keep platform JWTs and any long-lived renewal credentials on the trusted
+- [x] Keep platform JWTs and any long-lived renewal credentials on the trusted
   backend; do not expose them to the browser SDK.
 - [x] Make explicit anonymous End chat revoke the session and immediately
   delete its conversation and messages (implemented in Phase 2.11).
-- [ ] Delete abandoned anonymous conversations and messages when their session
+- [x] Delete abandoned anonymous conversations and messages when their session
   inactivity timeout expires.
-- [ ] Add focused backend tests for renewal, authenticated ownership checks,
+- [x] Add focused backend tests for renewal, authenticated ownership checks,
   anonymous deletion, and expiry cleanup.
 
 **✅ Deliverable:** Backend starts via `uvicorn`, migrations run, the single

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Conversation
+from app.models.message import Message
 
 
 class ConversationRepository:
@@ -88,3 +90,41 @@ class ConversationRepository:
             await self._session.execute(
                 delete(Conversation).where(Conversation.id.in_(conversation_ids))
             )
+
+    async def list_stale_anonymous_sessions(
+        self,
+        inactive_before: datetime,
+        *,
+        limit: int = 100,
+    ) -> list[tuple[UUID, UUID]]:
+        """Return distinct (bot_id, external_session_id) pairs for inactive anonymous chats."""
+        if limit <= 0:
+            return []
+
+        latest_message_at = (
+            select(func.max(Message.created_at))
+            .where(Message.conversation_id == Conversation.id)
+            .correlate(Conversation)
+            .scalar_subquery()
+        )
+        statement = (
+            select(Conversation.bot_id, Conversation.external_session_id)
+            .where(
+                Conversation.external_session_id.is_not(None),
+                Conversation.user_id.is_(None),
+                Conversation.external_user_id.is_(None),
+                Conversation.updated_at <= inactive_before,
+                or_(
+                    latest_message_at.is_(None),
+                    latest_message_at <= inactive_before,
+                ),
+            )
+            .distinct()
+            .limit(limit)
+        )
+        result = await self._session.execute(statement)
+        return [
+            (bot_id, external_session_id)
+            for bot_id, external_session_id in result.all()
+            if external_session_id is not None
+        ]

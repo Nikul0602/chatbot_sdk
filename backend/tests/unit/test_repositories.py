@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -54,8 +55,9 @@ class _FakeSession:
         self.statements.append(statement)
         return _ScalarRows(self.scalar_rows)
 
-    async def execute(self, statement: object) -> None:
+    async def execute(self, statement: object) -> _ScalarRows:
         self.statements.append(statement)
+        return _ScalarRows(self.scalar_rows)
 
 
 @pytest.mark.asyncio
@@ -192,3 +194,37 @@ async def test_anonymous_session_cleanup_queries_and_deletes_only_scoped_rows() 
     assert conversation_id in next(iter(message_delete.params.values()))
     assert conversation_id in next(iter(conversation_delete.params.values()))
     assert session.commit_count == 0
+
+
+@pytest.mark.asyncio
+async def test_list_stale_anonymous_sessions_filters_only_inactive_anonymous_chats() -> None:
+    bot_id = uuid4()
+    session_id = uuid4()
+    cutoff = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
+    session = _FakeSession(scalar_rows=[(bot_id, session_id), (bot_id, None)])  # type: ignore[list-item]
+
+    result = await ConversationRepository(session).list_stale_anonymous_sessions(cutoff, limit=25)
+
+    compiled = session.statements[0].compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert result == [(bot_id, session_id)]
+    assert "conversations.external_session_id IS NOT NULL" in sql
+    assert "conversations.user_id IS NULL" in sql
+    assert "conversations.external_user_id IS NULL" in sql
+    assert "conversations.updated_at <=" in sql
+    assert "max(messages.created_at)" in sql
+    assert "SELECT DISTINCT" in sql
+    assert cutoff in compiled.params.values()
+    assert 25 in compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_list_stale_anonymous_sessions_skips_query_for_non_positive_limit() -> None:
+    session = _FakeSession()
+
+    result = await ConversationRepository(session).list_stale_anonymous_sessions(
+        datetime.now(UTC), limit=0
+    )
+
+    assert result == []
+    assert session.statements == []

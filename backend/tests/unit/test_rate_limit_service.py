@@ -34,9 +34,9 @@ async def test_request_limits_use_atomic_script_and_session_installation_keys(
     await rate_limit_service.enforce_request_limits(
         bot_id,
         session_id,
-        per_session_limit=20,
+        per_session_limit=25,
         per_session_window_seconds=60,
-        installation_daily_limit=10_000,
+        installation_daily_limit=15_000,
     )
 
     assert redis.eval_args is not None
@@ -45,9 +45,9 @@ async def test_request_limits_use_atomic_script_and_session_installation_keys(
     assert key_count == 2
     assert session_key == f"chatbot:rate-limit:session:{bot_id}:{session_id}"
     assert str(installation_key).startswith("chatbot:rate-limit:installation:")
-    assert arguments[0:2] == ["60000", "20"]
+    assert arguments[0:2] == ["60000", "25"]
     assert len(str(arguments[2])) == 32
-    assert arguments[3] == "10000"
+    assert arguments[3] == "15000"
     assert int(arguments[4]) > 0
 
 
@@ -68,9 +68,9 @@ async def test_request_limits_raise_for_each_limit_scope(
         await rate_limit_service.enforce_request_limits(
             uuid4(),
             uuid4(),
-            per_session_limit=20,
+            per_session_limit=25,
             per_session_window_seconds=60,
-            installation_daily_limit=10_000,
+            installation_daily_limit=15_000,
         )
 
     assert raised.value.scope == scope
@@ -91,9 +91,9 @@ async def test_redis_errors_fail_closed_as_store_unavailable(
         await rate_limit_service.enforce_request_limits(
             uuid4(),
             uuid4(),
-            per_session_limit=20,
+            per_session_limit=25,
             per_session_window_seconds=60,
-            installation_daily_limit=10_000,
+            installation_daily_limit=15_000,
         )
 
 

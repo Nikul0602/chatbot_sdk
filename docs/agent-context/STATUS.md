@@ -1,17 +1,19 @@
 # Current Repository Status
 
-Last updated: 2026-11-27
+Last updated: 2026-11-28 (IST)
 
 ## Implementation state
 
-The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phases 2.1–2.12 are implemented. Phase 2.11 adds single-operator bootstrap,
-installation-key authentication, and identity-scoped conversation routes;
-Phase 2.12 adds Redis-backed session and installation request limits. The
-Phase 2.3 and Phase 2.9 migrations are applied to live PostgreSQL;
-PostgreSQL/Redis connectivity and the Phase 2.11 login, token issuance,
-conversation access, and session-end flows were verified against local
-services.
+The repository has implemented Phase 2 (`2.1`–`2.13`) of `MASTER_IMPLEMENTATION_PLAN.md`;
+Phase 2.13 live API verification is still in progress.
+Phase 2.11 adds single-operator bootstrap, installation-key authentication, and
+identity-scoped conversation routes; Phase 2.12 adds Redis-backed session and
+installation request limits; Phase 2.13 adds SDK session renewal, authenticated
+platform-user and host-identity conversation resumption, authenticated session
+revocation, and automatic cleanup for expired anonymous sessions. The Phase 2.3
+and Phase 2.9 migrations are applied to live PostgreSQL; PostgreSQL/Redis
+connectivity and the Phase 2.11 login, token issuance, conversation access, and
+session-end flows were verified against local services.
 SDK install/build checks from Phase 1 remain deferred until implementation is
 complete, per the user's direction. The live PostgreSQL/Redis readiness gate
 for Phase 2.11 passed on 2026-11-22.
@@ -53,7 +55,7 @@ workflow and technical design are not settled or implemented yet.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 122 passed on 2026-11-27; the
+- Latest full backend suite: 144 passed on 2026-11-28 (IST); the
   virtual environment uses the project-declared bcrypt 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
@@ -81,8 +83,9 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.12 is complete. Do not start Phase 2.13 before the user approves that
-phase.
+Phase 2.13 implementation is present, but live session-token issuance currently
+returns HTTP 503. Resolve and verify this before treating Phase 2 as complete;
+do not start Phase 3 before that and the user's approval.
 
 ## Tracked work items
 
@@ -981,17 +984,17 @@ Status: Complete
 
 Phase: 2.12 Rate limiting
 
-Last updated: 2026-11-27
+Last updated: 2026-11-28 (IST)
 
 Completed work:
 
 - Added a shared Redis connection pool with bounded socket timeouts and
   application-shutdown cleanup.
-- Added an atomic Lua-backed per-session sliding window, defaulting to 20
+- Added an atomic Lua-backed per-session sliding window, defaulting to 25
   accepted requests per 60 seconds. This is a configurable platform guardrail,
   not a provider-issued quota.
 - Added an installation-wide daily counter shared across sessions, defaulting
-  to 10,000 accepted session requests per UTC day. Both limits are configurable
+  to 15,000 accepted session requests per UTC day. Both limits are configurable
   through environment settings and examples. The daily count is a platform
   request guardrail, not provider token, quota, or cost accounting; defaults
   are not derived from a provider or account.
@@ -1023,8 +1026,8 @@ Files changed:
 
 Verification:
 
-- Focused Phase 2.12 suite: 22 passed.
-- Full backend suite after final code changes: 122 passed in 2.27 seconds.
+- Focused Phase 2.12 suite after updating the defaults: 22 passed in 1.52 seconds.
+- Full backend suite after updating the defaults: 122 passed in 2.51 seconds.
 - `ruff check app tests`: passed.
 - `mypy app`: passed with no issues in 39 application source files.
 - `git diff --check`: passed.
@@ -1043,15 +1046,107 @@ Remaining work for this task:
 
 Blockers: Docker Engine was unavailable for the live Redis Lua smoke check.
 
-Next action: Wait for user approval before starting Phase 2.13.
+Next action: Phase 2.13 is in progress below.
+
+### P2.13 — Session renewal, authenticated resumption, and anonymous cleanup
+
+Status: In progress — implementation and mocked tests pass; live API verification is blocked
+
+Phase: 2.13 Session renewal, authenticated resumption & anonymous cleanup
+
+Last updated: 2026-11-28 (IST)
+
+Completed work:
+
+- User approved Phase 2.13 implementation.
+- Extended `security.py` and `SessionClaims` to carry server-verified platform
+  `user_id`, trusted host `external_user_id`, optional resumption `conversation_id`,
+  and per-token `jti` while rejecting mixed actors or anonymous resumption.
+- Extended `POST /api/v1/auth/session_token` via `get_session_token_caller` to
+  accept either the rotatable installation credential or a verified platform
+  JWT, verify bot ownership and requested existing `conversation_id` ownership,
+  and store active state for both anonymous and authenticated sessions in Redis.
+- Added `POST /api/v1/auth/session_token/refresh` backed by an atomic Redis Lua
+  check-and-extend script (`_REFRESH_SESSION_SCRIPT`) plus DB ownership checks,
+  preserving bot, actor, session, and conversation scope while never reviving
+  expired or revoked sessions.
+- Updated `get_session_claims` and `DELETE /api/v1/auth/session` (`end_session`)
+  to validate and revoke authenticated access sessions in Redis while
+  preserving authenticated conversations and immediately deleting anonymous
+  conversations.
+- Enforced `conversation_id` scoping in `conversation_service.py` (restricting
+  reads/writes to the resumed conversation and rejecting `POST /conversations`
+  with 403 `FORBIDDEN` when a token is scoped to an existing conversation) and
+  added `user_id` actor support.
+- Added Redis expiry tracking (`chatbot:anonymous-session-expiries`) and a
+  DB fallback (`ConversationRepository.list_stale_anonymous_sessions`),
+  `cleanup_expired_anonymous_sessions`, and `AnonymousSessionCleanupRunner`
+  registered on FastAPI startup/shutdown to delete abandoned anonymous
+  conversations and messages when their inactivity timeout expires.
+- Added and updated focused unit and integration tests for token claims,
+  repository stale-session queries, service issuance/resumption/renewal/cleanup,
+  dependencies, API routes, conversation scoping, and startup/shutdown wiring.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+- `backend/app/core/security.py`
+- `backend/app/schemas/auth.py`
+- `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/services/auth_service.py`
+- `backend/app/services/conversation_service.py`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/v1/auth.py`
+- `backend/app/api/v1/conversations.py`
+- `backend/app/main.py`
+- `backend/tests/unit/test_security.py`
+- `backend/tests/unit/test_repositories.py`
+- `backend/tests/unit/test_conversation_service.py`
+- `backend/tests/unit/test_auth_dependencies.py`
+- `backend/tests/unit/test_auth_service.py`
+- `backend/tests/integration/test_auth_api.py`
+- `backend/tests/integration/test_conversations_api.py`
+- `backend/tests/integration/test_main.py`
+
+Verification:
+
+- Focused Phase 2.13 suite (`test_security.py`, `test_repositories.py`,
+  `test_conversation_service.py`, `test_auth_dependencies.py`,
+  `test_auth_service.py`, `test_auth_api.py`, `test_conversations_api.py`,
+  `test_main.py`): 104 passed in 2.07s (mocked DB and Redis).
+- Full backend suite: 144 passed in 2.24s.
+- `ruff check app tests`: passed (`All checks passed!`).
+- `mypy app`: passed (`Success: no issues found in 39 source files`).
+- `git diff --check`: passed.
+- Live Docker Redis/PostgreSQL execution of the new Phase 2.13 Lua refresh and
+  periodic anonymous cleanup flows was not run in this turn; automated tests
+  mock Redis and database sessions.
+- Local Compose PostgreSQL and Redis report healthy; the database is at
+  migration `20261116_02`, and `GET /api/v1/health` returns HTTP 200.
+- Live `POST /api/v1/auth/session_token` returned HTTP 503 with normalized
+  `SERVER_ERROR`, so the end-to-end session flow did not complete. No smoke
+  conversations were created.
+
+Remaining work for this task:
+
+- Inspect the Uvicorn traceback for the session-token 503, resolve the cause,
+  and rerun live issuance, resumption, refresh, authenticated revocation, and
+  anonymous expiry cleanup against PostgreSQL and Redis.
+
+Blockers: Live session-token issuance returns HTTP 503; the API traceback is
+needed to identify the runtime failure.
+
+Next action: Diagnose the session-token 503 and finish live Phase 2.13
+verification before considering Phase 3.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 
 Status: In progress
 
-Phase: Cross-phase security design for 2.4, 2.9, 2.11, 3.4, 4, 5, and 7
+Phase: Cross-phase security design for 2.4, 2.9, 2.11, 2.13, 3.4, 4, 5, and 7
 
-Last updated: 2026-11-22
+Last updated: 2026-11-28 (IST)
 
 Completed work:
 
@@ -1063,6 +1158,9 @@ Completed work:
 - Implemented signed anonymous session issuance and Redis revocation, including
   deleting an explicitly ended session's messages and conversations in Phase
   2.11.
+- Implemented active-session token refresh (`POST /api/v1/auth/session_token/refresh`)
+  and automatic cleanup of abandoned expired anonymous conversations and
+  messages in Phase 2.13.
 - Kept registered platform users and authenticated host-application users out
   of this anonymous-session rule.
 - Added `Conversation.external_session_id` in the Phase 2.3 schema;
@@ -1077,27 +1175,28 @@ Files changed:
 - `backend/app/api/v1/auth.py`
 - `backend/app/database/repositories/conversation_repository.py`
 - `backend/app/database/repositories/message_repository.py`
+- `backend/app/main.py`
+- `backend/app/services/auth_service.py`
 - `backend/app/services/conversation_service.py`
 - `backend/tests/unit/test_repositories.py`
 - `backend/tests/unit/test_conversation_service.py`
+- `backend/tests/unit/test_auth_service.py`
 - `backend/tests/integration/test_auth_api.py`
 
 Verification:
 
-- Full backend suite: 110 passed; explicit anonymous deletion and authenticated
-  conversation preservation are covered.
-- Live API smoke check confirmed anonymous end deletion, repeated end returning
-  204, and revoked-token rejection.
+- Full backend suite: 144 passed; explicit anonymous deletion, session refresh,
+  expiry cleanup, and authenticated conversation preservation are covered with
+  mocked DB/Redis.
+- Earlier Phase 2.11 live API smoke check confirmed anonymous end deletion,
+  repeated end returning 204, and revoked-token rejection.
 - `git diff --check` passed.
 
 Remaining work for this task:
 
-- Implement automatic cleanup for sessions that expire without an explicit
-  end request in Phase 2.13.
 - Add SDK and browser coverage for anonymous end-chat behavior in Phase 7.
 
-Blockers: Automatic expiry cleanup and SDK/browser integration remain for
-their later phases.
+Blockers: SDK/browser integration remains for Phase 7.
 
 Next action: Continue the remaining lifecycle work only in its approved later
 phase; do not start another phase without user approval.

@@ -372,11 +372,12 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 #### 1.2 Docker Compose (infrastructure first)
 - [x] Define `postgres:16` service (port 5432, named volume)
 - [x] Define `redis:7` service (port 6379)
-- [ ] Verify `docker compose up -d postgres redis` succeeds (pending; deferred until implementation is complete)
+- [x] Verify `docker compose up -d postgres redis` succeeds (verified against
+  healthy local services on 2026-11-22)
 
 #### 1.3 Backend project config
 - [x] Create `backend/pyproject.toml` with all core and dev dependencies
-- [x] Install: `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `psycopg[binary]`, `alembic`, `httpx`, `redis`, `python-jose`, `passlib[bcrypt]`, `python-multipart`
+- [x] Install: `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `psycopg[binary]`, `alembic`, `httpx`, `redis`, `python-jose`, `bcrypt`, `python-multipart`
 - [x] Install dev: `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`
 - [x] Install AI provider SDKs (official packages)
 - [x] Configure `ruff` and `mypy` in `pyproject.toml`
@@ -390,7 +391,8 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 1.5 Define all contracts (types first, no logic)
 - [x] Write `sdk/src/types.ts` — `ChatbotOptions`, `ChatbotTheme`, `Message`, `ChatbotErrorCode`
-- [x] Write `backend/app/schemas/auth.py` — `RegisterRequest`, `LoginRequest`, `LoginResponse`, `SessionTokenRequest`, `SessionTokenResponse`
+- [x] Write `backend/app/schemas/auth.py` — `LoginRequest`, `LoginResponse`,
+  `SessionTokenRequest`, `SessionTokenResponse`, `SessionClaims`
 - [x] Write `backend/app/schemas/conversation.py` — `CreateConversationRequest`, `ConversationResponse`
 - [x] Write `backend/app/schemas/message.py` — `MessageResponse`
 - [x] Write `backend/app/schemas/chat.py` — `SendMessageRequest`, `SendMessageResponse`
@@ -408,9 +410,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 2.1 App configuration
 - [x] Implement `app/core/config.py` with `pydantic-settings` `Settings` class
-- [x] Current fields include `database_url`, `redis_url`, provider keys/models,
-  `jwt_secret`, `session_token_secret`, `allowed_origins`, and the transitional
-  `demo_session_token` setting.
+- [x] Current fields include `database_url`, `redis_url`, operator bootstrap and
+  installation-key settings, provider keys/models, `jwt_secret`,
+  `session_token_secret`, `allowed_origins`, and default-bot settings.
   Provider-specific key and model settings are optional; each deployment configures the pair matching its imported integration.
 - [x] `get_settings()` with `@lru_cache`
 
@@ -423,7 +425,9 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [x] Implement `app/database/session.py` — `AsyncEngine`, `AsyncSession`, `get_session` dependency
 - [x] Implement `app/models/user.py`, `bot.py`, `conversation.py`, `message.py`
 - [x] Configure `alembic.ini` and `migrations/env.py` for async
-- [ ] Generate and run first migration: users, bots, conversations, messages + indexes (migration generated and offline SQL verified; running against PostgreSQL is deferred until Docker verification)
+- [x] Generate and run initial migration: users, bots, conversations, messages,
+  and indexes (the initial and external-session migrations are applied to local
+  PostgreSQL; Alembic reports `20261116_02 (head)`)
 
 #### 2.4 Security utilities
 - [x] Implement `app/core/security.py`:
@@ -432,9 +436,10 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   - [x] `verify_password(plain, hash)` → bool
   - [x] `create_platform_jwt(user_id)` → signed JWT (iss, sub, exp, aud claims)
   - [x] `decode_platform_jwt(token)` → payload or raise
-  - [x] `create_session_token(bot_id, session_id, session_kind)` → short-lived JWT
-    (15 min) with issuer, audience, bot ID, session ID, and session-kind claims
-    where session kind is `anonymous` or `authenticated`
+  - [x] `create_session_token(bot_id, session_id, session_kind, external_user_id?)`
+    → short-lived JWT (15 min) with issuer, audience, bot ID, session ID,
+    session-kind, and authenticated external-identity claims where applicable;
+    session kind is `anonymous` or `authenticated`
   - [x] `decode_session_token(token)` → validated payload or raise; rejects missing
     or malformed session claims
 
@@ -452,41 +457,44 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 #### 2.7 Startup service
 - [x] Implement `app/services/startup_service.py`:
-  - Check if any `Bot` row exists in DB
-  - If none: create the default bot using `system_prompt` from env or config
+  - Provision the configured installation operator on first startup
+  - Create or update the configured default bot under that operator
+  - Assign existing bots to the operator
   - Must be idempotent (safe to call on every restart)
-  - Current implementation assigns the bot to a disabled internal fixture
-    account; Phase 2.11 replaces this with the single operator's ownership.
 
 #### 2.8 Health check
-- [x] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns `{"status": "ok"}`, checks DB + Redis connectivity (mock-tested; live checks deferred with Docker)
+- [x] Implement `app/api/v1/health.py` — `GET /api/v1/health` returns
+  `{"status": "ok"}`, checks DB + Redis connectivity (mock- and live-verified)
 
 #### 2.9 Auth service & routes
 - [x] Implement `app/services/auth_service.py`:
-  - [x] `register_user(email, password)` — creates user, returns user record
-  - [x] `login_user(email, password)` — verifies password, returns platform JWT
-  - [x] `create_session_token(bot_id, user)` — validates bot ownership; for an
-    anonymous external visitor, generates a server-side opaque session ID,
-    stores its active bot-scoped record in Redis, and returns a short-lived SDK
-    token
+  - [x] `login_user(email, password)` — verifies the configured active operator
+    and returns a platform JWT
+  - [x] `create_session_token(bot_id, external_user_id)` — validates that the
+    bot belongs to the installation operator; for an anonymous external visitor,
+    generates a server-side opaque session ID, stores its active bot-scoped
+    record in Redis, and returns a short-lived SDK token
   - [x] `end_anonymous_session(session_claims)` — idempotently revokes only the
-    caller's active anonymous session in Redis
+    caller's active anonymous session in Redis; Phase 2.11 also deletes its
+    conversations and messages
   - [x] Add a forward Alembic migration and model update for nullable
     `conversations.external_session_id`; keep `external_user_id` available for
     trusted host identities rather than using browser-provided values as an
-    authorization source (live PostgreSQL application remains deferred)
+    authorization source (applied to local PostgreSQL)
 - [x] Implement `app/api/v1/auth.py`:
-  - [x] `POST /api/v1/auth/register`
   - [x] `POST /api/v1/auth/login`
-  - [x] `POST /api/v1/auth/session_token` (requires platform JWT; called from the
-    trusted host backend, never from SDK code with a platform JWT; replace this
-    transitional auth with the installation credential in Phase 2.11)
+  - [x] `POST /api/v1/auth/session_token` (requires the installation credential;
+    called from the trusted host backend, never from SDK code)
   - [x] `DELETE /api/v1/auth/session` (requires SDK token; ends the current
-    anonymous external session with a `204 No Content` response)
+    anonymous external session, deletes its data, and returns `204 No Content`)
 - [x] Implement `app/api/dependencies.py`:
-  - [x] `get_current_platform_user` — decodes platform JWT, loads user
+  - [x] `get_installation_credential` — validates current or previous
+    installation key in constant time
+  - [x] `get_current_platform_user` — decodes platform JWT, loads active user
   - [x] `get_session_claims` — decodes SDK session token and, for anonymous
     sessions, verifies its active Redis record
+  - [x] `get_session_claims_for_end` — permits idempotent anonymous session end
+    after Redis revocation
 
 #### 2.10 Repository layer
 - [x] Implement `app/database/repositories/conversation_repository.py`
@@ -520,10 +528,18 @@ bot.on("conversation_created", ({ conversation_id }) => {});
   complete.
 
 #### 2.12 Rate limiting
-- [ ] Implement `app/integrations/redis_client.py`
-- [ ] Implement per-session sliding window limits in Redis
-- [ ] Add an installation-wide usage/spending cap so anonymous sessions cannot
-  bypass limits by creating new sessions
+- [x] Implement `app/integrations/redis_client.py` with a shared Redis pool and
+  application-shutdown cleanup
+- [x] Implement atomic per-session sliding-window limits in Redis; defaults are
+  20 accepted requests per 60 seconds and are configurable by environment
+- [x] Add an installation-wide daily request cap shared across all sessions so
+  anonymous users cannot bypass it by creating new sessions; default is 10,000
+  accepted session requests per UTC day and is configurable by environment
+- [x] Apply the limits to conversation creation and history routes, return 429
+  with `Retry-After` when a cap is reached, and fail closed with 503 when Redis
+  cannot enforce the limits
+- [x] Keep provider-dollar accounting outside this phase: until provider usage
+  data exists, the installation cap measures accepted request units, not money
 
 #### 2.13 Session renewal, authenticated resumption & anonymous cleanup
 - [ ] Extend `auth_service.py` and session claims to carry a server-verified
@@ -583,7 +599,8 @@ limits are enforced end-to-end.
 - [ ] Implement `app/services/chat_service.py`:
   1. Validate session token ownership of conversation for the authenticated
      actor or anonymous session, including active anonymous-session status
-  2. Apply rate limit
+  2. Apply the shared session and installation request limits before any
+     provider call
   3. Persist user message
   4. Load full conversation history
   5. Retrieve relevant passages from the current bot's knowledge base
@@ -723,7 +740,8 @@ limits are enforced end-to-end.
 #### 6.3 Demo application
 - [ ] `demo/index.html` — minimal page with `<div id="chatbot">`
 - [ ] `demo/src/main.ts` — reads `VITE_SESSION_TOKEN` and `VITE_ENDPOINT` from env; mounts bot
-- [ ] Demo `.env` reads `DEMO_SESSION_TOKEN` from backend env (never committed)
+- [ ] Demo token flow obtains short-lived SDK tokens from a trusted local host
+  backend; it never exposes the installation credential in browser code
 
 **✅ Deliverable:** Developers can use the full SDK through a small documented API. Demo runs against local backend.
 
@@ -735,7 +753,8 @@ limits are enforced end-to-end.
 #### 7.1 Backend unit tests
 - [ ] `test_security.py` — password hashing, JWT sign/verify, expired token rejection
 - [ ] `test_chat_service.py` — conversation flow, rate limit enforcement, AI error handling
-- [ ] `test_auth_service.py` — duplicate email, wrong password
+- [ ] `test_auth_service.py` — operator login, installation-key token issuance,
+  wrong password, and anonymous-session lifecycle
 - [ ] `test_rate_limit_service.py` — counter increments, limit enforcement
 - [ ] Test anonymous session issuance, server-generated session IDs, expiry,
   idempotent revocation, and conversation deletion with fake Redis and database
@@ -745,7 +764,8 @@ limits are enforced end-to-end.
 - [ ] Test knowledge ingestion validation and failure handling, update/delete/reindex behavior, retrieval and no-match behavior, and cross-bot isolation with mocked embedding/index dependencies
 
 #### 7.2 Backend integration tests
-- [ ] `test_auth_api.py` — register, login, session_token happy + error paths
+- [ ] `test_auth_api.py` — operator login and installation-key session-token
+  happy and error paths
 - [ ] `test_conversations_api.py` — create, ownership check, unauthorized access
 - [ ] `test_chat_api.py` — send message, history, rate limiting, invalid payload, AI provider failure
 - [ ] Verify that a second anonymous session cannot read or send messages for a

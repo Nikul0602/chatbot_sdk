@@ -18,6 +18,11 @@ from app.database.session import get_session
 from app.models.user import User
 from app.schemas.auth import SessionClaims
 from app.services.auth_service import is_anonymous_session_active
+from app.services.rate_limit_service import (
+    RateLimitExceeded,
+    RateLimitStoreUnavailable,
+    enforce_session_request_limits,
+)
 
 _platform_bearer = HTTPBearer(auto_error=False)
 _sdk_bearer = HTTPBearer(auto_error=False)
@@ -92,6 +97,27 @@ async def get_session_claims(
     if claims.session_kind == "anonymous":
         if not await is_anonymous_session_active(claims.bot_id, claims.session_id):
             raise _unauthorized()
+    return claims
+
+
+async def get_rate_limited_session_claims(
+    claims: Annotated[SessionClaims, Depends(get_session_claims)],
+) -> SessionClaims:
+    """Validate the SDK session and charge its request against both limits."""
+
+    try:
+        await enforce_session_request_limits(claims.bot_id, claims.session_id)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
+    except RateLimitStoreUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Rate limiting is temporarily unavailable.",
+        ) from None
     return claims
 
 

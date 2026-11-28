@@ -1,12 +1,13 @@
 # Current Repository Status
 
-Last updated: 2026-11-22
+Last updated: 2026-11-27
 
 ## Implementation state
 
 The repository is in Phase 2 of `MASTER_IMPLEMENTATION_PLAN.md`.
-Phases 2.1–2.11 are implemented. Phase 2.11 adds single-operator bootstrap,
-installation-key authentication, and identity-scoped conversation routes. The
+Phases 2.1–2.12 are implemented. Phase 2.11 adds single-operator bootstrap,
+installation-key authentication, and identity-scoped conversation routes;
+Phase 2.12 adds Redis-backed session and installation request limits. The
 Phase 2.3 and Phase 2.9 migrations are applied to live PostgreSQL;
 PostgreSQL/Redis connectivity and the Phase 2.11 login, token issuance,
 conversation access, and session-end flows were verified against local
@@ -52,7 +53,7 @@ workflow and technical design are not settled or implemented yet.
 Completed checks:
 
 - Python source compilation for the initial backend package
-- Latest full backend suite: 106 passed after Phase 2.11 tests were added; the
+- Latest full backend suite: 122 passed on 2026-11-27; the
   virtual environment uses the project-declared bcrypt 4.x range.
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
@@ -80,7 +81,7 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.11 is complete. Do not start Phase 2.12 until the user approves that
+Phase 2.12 is complete. Do not start Phase 2.13 before the user approves that
 phase.
 
 ## Tracked work items
@@ -649,7 +650,7 @@ Status: Complete
 
 Phase: 2.7 Startup service
 
-Last updated: 2026-11-14
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -687,15 +688,18 @@ Verification:
 - `ruff check app tests`: passed.
 - `python -m mypy app`: passed with no issues in 29 source files.
 - `git diff --check`: passed.
+- The Phase 2.11 live smoke flow started the application against local
+  PostgreSQL and Redis and confirmed operator login, scoped SDK-token issuance,
+  and conversation routes. The operator-owned default-bot behavior is recorded
+  in P2.11.
 
 Remaining work for this task:
 
-- None for Phase 2.7. A live PostgreSQL startup check remains deferred with the
-  previously deferred Docker/PostgreSQL runtime verification.
+- None for Phase 2.7.
 
 Blockers: None.
 
-Next action: Wait for approval before starting Phase 2.8.
+Next action: None. Phase 2.11 superseded the temporary startup ownership model.
 
 ### P2.8 — Health check
 
@@ -747,11 +751,11 @@ Next action: None for Phase 2.8.
 
 ### P2.9 — Auth service and routes
 
-Status: Implementation complete; live PostgreSQL/Redis verification pending
+Status: Complete
 
 Phase: 2.9 Auth service and routes
 
-Last updated: 2026-11-16
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -798,17 +802,19 @@ Verification:
 - `mypy app`: passed with no issues in 33 source files.
 - Python compilation and `pip check` passed.
 - `git diff --check` passed.
-- Live PostgreSQL/Redis integration checks were not run; Docker remains
-  deferred. The migration is generated but has not been applied to a database.
+- The Phase 2.3 and 2.9 migrations were applied to local PostgreSQL; Alembic
+  reports `20261116_02 (head)`.
+- The Phase 2.11 live smoke flow verified local PostgreSQL/Redis-backed token
+  issuance, active anonymous-session revocation, and authenticated access.
 
 Remaining work for this task:
 
-- Apply the Phase 2.3 and 2.9 migrations and verify authentication flows against
-  live PostgreSQL/Redis after Docker checks are no longer deferred.
+- None for Phase 2.9.
 
-Blockers: Live PostgreSQL and Redis verification remains deferred with Docker.
+Blockers: None.
 
-Next action: Phase 2.10 was approved and completed; see its entry below.
+Next action: None. The current authentication and token flow is documented in
+P2.11.
 
 ### P2.10 — Repository layer
 
@@ -816,7 +822,7 @@ Status: Complete
 
 Phase: 2.10 Repository layer
 
-Last updated: 2026-11-16
+Last updated: 2026-11-26
 
 Completed work:
 
@@ -849,19 +855,20 @@ Verification:
 - `ruff check app tests`: passed.
 - `mypy app`: passed with no issues in 35 source files.
 - `git diff --check`: passed.
-- Live PostgreSQL verification was not run; Docker/runtime checks remain
-  deferred.
+- The Phase 2.11 live API smoke flow exercised the repositories through
+  PostgreSQL-backed conversation creation and chronological message-history
+  reads.
 
 Remaining work for this task:
 
-- None for Phase 2.10. Live database integration checks remain pending at the
-  repository level.
+- None for Phase 2.10.
 
 Blockers: None for Phase 2.10.
 
 `Deployment decision resolved 2026-11-20: use one operator per self-hosted installation. Phase 2.11 implements startup bootstrap, operator-only login, default-bot ownership, and a backend-only installation credential with overlapping current/previous keys for rotation. Host-site visitors remain chat users, not platform bot owners.`
 
-Next action: Wait for user approval before Phase 2.11.
+Next action: None. Phase 2.11 is complete; wait for user approval before
+starting Phase 2.12.
 
 ### P2.11 — Single-operator bootstrap, bot allocation, and conversation routes
 
@@ -869,7 +876,7 @@ Status: Complete
 
 Phase: 2.11 Single-operator bootstrap, bot allocation, and conversation routes
 
-Last updated: 2026-11-22
+Last updated: 2026-11-27
 
 Completed work:
 
@@ -939,7 +946,7 @@ Files changed:
 
 Verification:
 
-- Full backend test suite: 110 passed.
+- Full backend test suite rerun on 2026-11-27: 110 passed in 3.47 seconds.
 - Ruff: passed for `app` and `tests`.
 - Mypy: passed for 37 application source files.
 - `pip check`: no broken requirements.
@@ -965,7 +972,78 @@ Remaining work for this task:
 
 Blockers: None for Phase 2.11.
 
-Next action: Wait for user approval before starting Phase 2.12.
+Next action: Phase 2.12 is complete; wait for user approval before starting
+Phase 2.13.
+
+### P2.12 — Rate limiting
+
+Status: Complete
+
+Phase: 2.12 Rate limiting
+
+Last updated: 2026-11-27
+
+Completed work:
+
+- Added a shared Redis connection pool with bounded socket timeouts and
+  application-shutdown cleanup.
+- Added an atomic Lua-backed per-session sliding window, defaulting to 20
+  accepted requests per 60 seconds. This is a configurable platform guardrail,
+  not a provider-issued quota.
+- Added an installation-wide daily counter shared across sessions, defaulting
+  to 10,000 accepted session requests per UTC day. Both limits are configurable
+  through environment settings and examples. The daily count is a platform
+  request guardrail, not provider token, quota, or cost accounting; defaults
+  are not derived from a provider or account.
+- Applied the limits to conversation creation and history reads. Reaching a
+  limit returns 429 with `Retry-After`; Redis failure fails closed with a
+  normalized 503 response.
+- The daily cap measures accepted request units, not provider dollars. Actual
+  provider-cost accounting depends on AI provider usage data and remains future
+  work.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/guides/phase-2.12-rate-limiting.md`
+- `.env.example`
+- `backend/.env.example`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/v1/conversations.py`
+- `backend/app/core/config.py`
+- `backend/app/integrations/__init__.py`
+- `backend/app/integrations/redis_client.py`
+- `backend/app/main.py`
+- `backend/app/services/rate_limit_service.py`
+- `backend/tests/integration/test_conversations_api.py`
+- `backend/tests/unit/test_auth_dependencies.py`
+- `backend/tests/unit/test_rate_limit_service.py`
+- `backend/tests/unit/test_redis_client.py`
+
+Verification:
+
+- Focused Phase 2.12 suite: 22 passed.
+- Full backend suite after final code changes: 122 passed in 2.27 seconds.
+- `ruff check app tests`: passed.
+- `mypy app`: passed with no issues in 39 application source files.
+- `git diff --check`: passed.
+- The first focused run exposed a list-versus-tuple expectation in a new test;
+  the assertion was corrected and the focused suite passed on rerun.
+- Live Redis execution of the Lua limiter was not verified in this turn because
+  Docker Engine was unavailable; the automated tests use mocked Redis behavior.
+
+Remaining work for this task:
+
+- No implementation work remains for Phase 2.12. Run a live Redis Lua smoke
+  check when Docker/Redis is available, before deployment. Review the platform
+  guardrail values against the selected provider/account limits when provider
+  integration is configured. Provider token/quota/cost accounting remains
+  future work until provider usage information is available.
+
+Blockers: Docker Engine was unavailable for the live Redis Lua smoke check.
+
+Next action: Wait for user approval before starting Phase 2.13.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

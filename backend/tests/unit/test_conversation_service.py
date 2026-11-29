@@ -338,4 +338,3 @@ async def test_conversation_scoped_claims_restrict_access_and_block_new_conversa
 
     with pytest.raises(conversation_service.ConversationScopeError):
         await conversation_service.create_conversation(_FakeSession(), claims)
-

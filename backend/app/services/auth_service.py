@@ -132,11 +132,7 @@ async def _verify_operator_bot_and_actor(
     if user_id is not None:
         criteria.append(Bot.owner_id == user_id)
 
-    bot = await session.scalar(
-        select(Bot)
-        .join(User, Bot.owner_id == User.id)
-        .where(*criteria)
-    )
+    bot = await session.scalar(select(Bot).join(User, Bot.owner_id == User.id).where(*criteria))
     if bot is None:
         raise BotAccessError
 
@@ -325,9 +321,7 @@ async def end_session(claims: SessionClaims) -> None:
     """Revoke one active SDK session in Redis; missing keys remain idempotent."""
     redis = _open_redis()
     try:
-        await redis.delete(
-            session_state_key(claims.session_kind, claims.bot_id, claims.session_id)
-        )
+        await redis.delete(session_state_key(claims.session_kind, claims.bot_id, claims.session_id))
         if claims.session_kind == "anonymous":
             await redis.zrem(
                 ANONYMOUS_SESSION_EXPIRIES_KEY,

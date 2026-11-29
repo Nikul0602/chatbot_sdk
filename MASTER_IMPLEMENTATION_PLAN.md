@@ -586,7 +586,7 @@ limits are enforced end-to-end.
 - [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history, system prompt, and retrieved knowledge context for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`
 
 #### 3.3 Knowledge-base ingestion and retrieval
-- [ ] Before coding, decide and record: the secure operator-only ingestion/management path (for example, a protected API or local CLI); supported source formats and size limits; embedding provider/model and settings; durable content/index storage; chunking and retrieval behavior; source metadata and no-match behavior; and update, delete, and reindex semantics
+- [x] Before coding, decide and record: the secure operator-only ingestion/management path (for example, a protected API or local CLI); supported source formats and size limits; embedding provider/model and settings; durable content/index storage; chunking and retrieval behavior; source metadata and no-match behavior; and update, delete, and reindex semantics
 - [ ] Define bot-scoped knowledge-document and indexed-chunk contracts; add required database migration and repository operations
 - [ ] Implement validated ingestion and indexing for the selected source formats, with safe handling of partial failures and reindexing
 - [ ] Implement retrieval that searches only the requested bot's knowledge base and returns bounded relevant passages with source metadata

@@ -194,7 +194,7 @@ async def test_token_creation_stores_ttl_limited_anonymous_session_and_expiry_in
     redis = _FakeRedis()
     encoded: list[tuple[UUID, str, str, UUID | None, str | None, UUID | None]] = []
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+    monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
 
     def encode_session_token(
         requested_bot: UUID,
@@ -223,7 +223,7 @@ async def test_token_creation_stores_ttl_limited_anonymous_session_and_expiry_in
     assert value == "active"
     assert options == {"ex": 900, "nx": True}
     assert f"{bot_id}:{session_id}" in redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY]
-    assert redis.closed is True
+    assert redis.closed is False
 
 
 @pytest.mark.asyncio
@@ -244,7 +244,7 @@ async def test_session_token_creation_rejects_non_owned_bot(
             statement_sql = str(statement.compile(dialect=dialect()))  # type: ignore[attr-defined]
             return None
 
-    monkeypatch.setattr(auth_service, "Redis", SimpleNamespace(from_url=redis_factory))
+    monkeypatch.setattr(auth_service, "get_redis_client", redis_factory)
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
 
     with pytest.raises(auth_service.BotAccessError):
@@ -268,7 +268,7 @@ async def test_authenticated_host_and_platform_tokens_track_redis_and_verify_con
     redis = _FakeRedis()
     encoded: list[tuple[UUID, str, str, UUID | None, str | None, UUID | None]] = []
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+    monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
 
     def encode_session_token(
         requested_bot: UUID,
@@ -321,9 +321,9 @@ async def test_resumption_rejects_unowned_conversation_and_anonymous_resumption(
     bot = SimpleNamespace(id=bot_id, owner_id=uuid4())
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
     monkeypatch.setattr(
-        auth_service.Redis,
-        "from_url",
-        lambda *_args, **_kwargs: pytest.fail("rejected resumption must not touch Redis"),
+        auth_service,
+        "get_redis_client",
+        lambda: pytest.fail("rejected resumption must not touch Redis"),
     )
 
     with pytest.raises(auth_service.InvalidSessionRequestError):
@@ -357,7 +357,7 @@ async def test_session_validation_and_revocation_cover_anonymous_and_authenticat
     }
     redis.values[auth_service.authenticated_session_key(bot_id, auth_session_id)] = "active"
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+    monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
 
     anon_claims = SessionClaims(bot_id=bot_id, session_id=anon_session_id, session_kind="anonymous")
     auth_claims = SessionClaims(
@@ -377,7 +377,7 @@ async def test_session_validation_and_revocation_cover_anonymous_and_authenticat
     assert not await auth_service.is_session_active(anon_claims)
     assert not await auth_service.is_session_active(auth_claims)
     assert redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY] == {}
-    assert redis.closed is True
+    assert redis.closed is False
 
 
 @pytest.mark.asyncio
@@ -396,7 +396,7 @@ async def test_refresh_session_token_renews_active_session_and_rejects_revoked_o
     redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY] = {f"{bot_id}:{session_id}": 10.0}
 
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+    monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
     encoded: list[tuple[object, ...]] = []
     monkeypatch.setattr(
         auth_service,
@@ -493,7 +493,7 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
         return 1
 
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
-    monkeypatch.setattr(auth_service.Redis, "from_url", lambda *_args, **_kwargs: redis)
+    monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
     monkeypatch.setattr(auth_service, "ConversationRepository", _FakeConversationRepo)
     monkeypatch.setattr(auth_service, "delete_anonymous_session_conversations", fake_delete)
 
@@ -508,7 +508,7 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
     assert f"{bot_id}:{expired_session}" not in expiries
     assert "malformed-entry" not in expiries
     assert f"{bot_id}:{refreshed_session}" in expiries
-    assert redis.closed is True
+    assert redis.closed is False
 
 
 @pytest.mark.asyncio
@@ -522,9 +522,9 @@ async def test_session_operations_fail_closed_when_redis_errors(
 
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
     monkeypatch.setattr(
-        auth_service.Redis,
-        "from_url",
-        lambda *_args, **_kwargs: _FakeRedis(error=RedisError("private redis host")),
+        auth_service,
+        "get_redis_client",
+        lambda: _FakeRedis(error=RedisError("private redis host")),
     )
 
     with pytest.raises(auth_service.SessionStoreUnavailable):

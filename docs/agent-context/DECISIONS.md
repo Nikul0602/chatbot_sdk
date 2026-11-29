@@ -30,13 +30,50 @@
 - The MVP includes an operator-provided knowledge base for each configured bot.
   Chat responses should use relevant content retrieved from that bot's own
   knowledge base; retrieval must never cross bot boundaries.
-- There is no administration frontend in the MVP. The operator's secure
-  knowledge-management path (such as a protected backend API or local CLI) must
-  be decided before implementation.
-- Supported source formats and limits, embedding provider/model, content and
-  index storage, chunking and retrieval behavior, no-match behavior, and
-  update/delete/reindex semantics remain open technical decisions. Record them
-  before implementing the knowledge-base phase.
+- **Operator management path (decided 2026-11-29):** Provide both a protected
+  operator HTTP API (`/api/v1/bots/{bot_id}/knowledge/...`, authenticated via
+  the operator platform JWT `get_current_platform_user` and verified against
+  `OPERATOR_EMAIL` and `Bot.owner_id`) and a thin local CLI (`python -m app.kb`)
+  sharing the same backend service. SDK session tokens and installation keys are
+  rejected on knowledge-management routes.
+- **Storage & indexing (decided 2026-11-29):** Store `knowledge_documents`
+  (including normalized `raw_content` and `content_sha256`) and
+  `knowledge_chunks` (denormalized `bot_id` + `Vector(1024)` embedding) in
+  PostgreSQL 16 using `pgvector` (`pgvector/pgvector:pg16` in
+  `docker-compose.yml` + `pgvector` package) with a cosine HNSW index and
+  filtered-scan safety (`hnsw.iterative_scan` / explicit `bot_id` scoping).
+- **Embeddings & settings (decided 2026-11-29):** Add an `EmbeddingProvider`
+  abstraction supporting both paid hosted APIs—`openai`
+  (`text-embedding-3-small`) and `gemini` (`gemini-embedding-001`) via the
+  installed SDKs—and open-source `Qwen/Qwen3-Embedding-0.6B` via either
+  `qwen3_local` (in-process `sentence-transformers` under an optional
+  `[local-embeddings]` extra) or `openai_compatible` (self-hosted Ollama/vLLM/TEI
+  using `EMBEDDING_BASE_URL` and the `openai` SDK). Standardize all providers on
+  `EMBEDDING_DIMENSIONS=1024` (native to `Qwen3-Embedding-0.6B`; MRL-supported
+  by OpenAI `dimensions` and Gemini `output_dimensionality`) and apply Qwen3
+  query-instruction framing for `task_type="query"`. Paid providers reuse
+  `OPENAI_API_KEY` or `GEMINI_API_KEY`; `EMBEDDING_API_KEY` is optional for
+  self-hosted endpoints. Bots with zero indexed documents skip query
+  embeddings; bots with indexed documents fail closed with `502 AI_PROVIDER_ERROR`
+  if query embedding fails.
+- **Supported formats & limits (decided 2026-11-29):** Support `.txt`, `.md`,
+  `.pdf` (text extraction via pure-Python `pypdf`; reject scanned/image-only
+  PDFs with no extractable text), and `.json` (validated Q&A / document /
+  section schemas). Default guardrails: 5 MiB per document, 500k extracted
+  characters, 200 PDF pages, 200 documents per bot, and 10,000 chunks per bot.
+- **Chunking, retrieval & no-match behavior (decided 2026-11-29):** Use
+  structure-aware chunking (~1,200 chars, max 1,800, 200 overlap) preserving
+  heading breadcrumbs, PDF page numbers, and intact FAQ Q&A pairs. Retrieve up
+  to `top_k=5` chunks with cosine similarity `>= 0.30` capped at `6,000`
+  context characters, framed with source headers as untrusted reference data. On
+  no-match, call the LLM with empty KB context and a strict grounding prompt
+  that keeps conversational replies natural while forbidding fabricated facts.
+- **Update, delete & reindex semantics (decided 2026-11-29):** Compute all
+  embeddings before opening DB write transactions so failed ingestion leaves no
+  partial records and failed updates preserve prior indexed chunks. Identical
+  `content_sha256` + metadata + model updates are idempotent no-ops. Deletion
+  cascades chunks (`204`). Reindex reads stored `raw_content` per document in
+  independent transactions and reports per-document successes/failures.
 
 ## AI providers and credentials
 

@@ -68,7 +68,7 @@ The repository examples contain the following values:
 | `RATE_LIMIT_SESSION_REQUESTS` | `25` | Maximum accepted requests in one session window |
 | `RATE_LIMIT_SESSION_WINDOW_SECONDS` | `60` | Session sliding-window duration |
 | `INSTALLATION_DAILY_REQUEST_LIMIT` | `15000` | Maximum accepted session requests for the installation in one UTC day |
-| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection used for counters and temporary session state |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | Redis connection used for counters and temporary session state |
 
 The values must be positive integers. Pydantic settings use `gt=0` validation
 for all three rate-limit values.
@@ -76,7 +76,7 @@ for all three rate-limit values.
 Example:
 
 ```dotenv
-REDIS_URL=redis://localhost:6379/0
+REDIS_URL=redis://127.0.0.1:6379/0
 RATE_LIMIT_SESSION_REQUESTS=25
 RATE_LIMIT_SESSION_WINDOW_SECONDS=60
 INSTALLATION_DAILY_REQUEST_LIMIT=15000
@@ -203,9 +203,12 @@ The shared Redis client is in
 
 It provides:
 
-- One process-wide cached Redis client.
+- One process-wide cached Redis client (`get_redis_client()`, shared by rate
+  limiting and session management) plus an uncached probe factory
+  (`create_redis_client()`, used by `/api/v1/health`).
 - `decode_responses=True` for text-based Lua results.
-- A 2-second Redis connect timeout.
+- A 5-second Redis connect timeout and 0.25-second Happy Eyeballs dual-stack
+  fallback delay so `localhost` IPv6→IPv4 fallback does not trip false timeouts.
 - A 2-second Redis socket timeout.
 - A Redis health check every 30 seconds.
 - Pool cleanup through the FastAPI shutdown event.

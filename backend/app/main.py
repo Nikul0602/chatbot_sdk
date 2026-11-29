@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
 from functools import partial
 
 from fastapi import FastAPI
@@ -14,6 +16,14 @@ from app.core.middleware import RequestIDMiddleware
 from app.integrations.redis_client import close_redis_client
 from app.services.auth_service import AnonymousSessionCleanupRunner
 from app.services.startup_service import startup_service
+
+
+def create_event_loop() -> asyncio.AbstractEventLoop:
+    """Return an asyncio event loop compatible with Psycopg async mode."""
+
+    if sys.platform == "win32":
+        return asyncio.SelectorEventLoop()
+    return asyncio.new_event_loop()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -40,3 +50,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    from app.__main__ import run_server
+
+    raise SystemExit(run_server())

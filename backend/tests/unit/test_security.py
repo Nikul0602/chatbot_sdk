@@ -146,6 +146,7 @@ def test_session_token_contains_expected_claims_and_15_minute_lifetime() -> None
 def test_authenticated_session_token_carries_host_verified_identity() -> None:
     bot_id = uuid4()
     external_user_id = "host-user-123"
+    conversation_id = uuid4()
 
     claims = security.decode_session_token(
         security.create_session_token(
@@ -153,12 +154,44 @@ def test_authenticated_session_token_carries_host_verified_identity() -> None:
             "authenticated-session",
             "authenticated",
             external_user_id=external_user_id,
+            conversation_id=conversation_id,
         )
     )
 
     assert claims["bot_id"] == str(bot_id)
     assert claims["session_kind"] == "authenticated"
     assert claims["external_user_id"] == external_user_id
+    assert claims["conversation_id"] == str(conversation_id)
+    assert "user_id" not in claims
+
+
+def test_authenticated_session_token_supports_platform_user_and_distinct_jti() -> None:
+    bot_id = uuid4()
+    user_id = uuid4()
+    conversation_id = uuid4()
+
+    first = security.create_session_token(
+        bot_id,
+        "platform-session-1",
+        "authenticated",
+        user_id=user_id,
+        conversation_id=conversation_id,
+    )
+    second = security.create_session_token(
+        bot_id,
+        "platform-session-1",
+        "authenticated",
+        user_id=user_id,
+        conversation_id=conversation_id,
+    )
+    claims = security.decode_session_token(first)
+
+    assert first != second
+    assert claims["bot_id"] == str(bot_id)
+    assert claims["session_kind"] == "authenticated"
+    assert claims["user_id"] == str(user_id)
+    assert claims["conversation_id"] == str(conversation_id)
+    assert "external_user_id" not in claims
 
 
 @pytest.mark.parametrize(
@@ -181,6 +214,8 @@ def test_session_decoder_requires_claims(claim: str) -> None:
         ("session_id", ""),
         ("session_id", "contains space"),
         ("session_kind", "unknown"),
+        ("user_id", "not-a-uuid"),
+        ("conversation_id", "not-a-uuid"),
     ],
 )
 def test_session_decoder_rejects_invalid_claim_values(claim: str, value: str) -> None:
@@ -202,8 +237,30 @@ def test_session_creator_rejects_invalid_session_claims() -> None:
         security.create_session_token(
             uuid4(),
             "valid-session",
+            "authenticated",
+            user_id=uuid4(),
+            external_user_id="host-user-123",
+        )
+    with pytest.raises(JWTError):
+        security.create_session_token(
+            uuid4(),
+            "valid-session",
             "anonymous",
             external_user_id="host-user-123",
+        )
+    with pytest.raises(JWTError):
+        security.create_session_token(
+            uuid4(),
+            "valid-session",
+            "anonymous",
+            user_id=uuid4(),
+        )
+    with pytest.raises(JWTError):
+        security.create_session_token(
+            uuid4(),
+            "valid-session",
+            "anonymous",
+            conversation_id=uuid4(),
         )
 
 

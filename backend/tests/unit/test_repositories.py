@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, cast
+from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.repositories.conversation_repository import ConversationRepository
 from app.database.repositories.message_repository import MessageRepository
@@ -34,7 +34,7 @@ class _FakeSession:
         self.scalar_result = scalar_result
         self.scalar_rows = scalar_rows
         self.added: list[object] = []
-        self.statements: list[Any] = []
+        self.statements: list[object] = []
         self.flush_count = 0
         self.commit_count = 0
 
@@ -55,8 +55,9 @@ class _FakeSession:
         self.statements.append(statement)
         return _ScalarRows(self.scalar_rows)
 
-    async def execute(self, statement: object) -> None:
+    async def execute(self, statement: object) -> _ScalarRows:
         self.statements.append(statement)
+        return _ScalarRows(self.scalar_rows)
 
 
 @pytest.mark.asyncio
@@ -66,7 +67,7 @@ async def test_create_conversation_flushes_with_metadata_and_session_binding() -
     session_id = uuid4()
     metadata: dict[str, Any] = {"source": "widget"}
 
-    conversation = await ConversationRepository(cast(AsyncSession, session)).create(
+    conversation = await ConversationRepository(session).create(
         bot_id=bot_id,
         external_session_id=session_id,
         metadata=metadata,
@@ -99,7 +100,7 @@ async def test_get_conversation_requires_bot_and_participant_identity(
     conversation_id = uuid4()
     bot_id = uuid4()
 
-    result = await ConversationRepository(cast(AsyncSession, session)).get_for_identity(
+    result = await ConversationRepository(session).get_for_identity(
         conversation_id,
         bot_id,
         **identity_kwargs,  # type: ignore[arg-type]
@@ -121,9 +122,7 @@ async def test_get_conversation_requires_identity_and_does_not_query_unscoped() 
     session = _FakeSession()
 
     with pytest.raises(ValueError, match="participant identity"):
-        await ConversationRepository(cast(AsyncSession, session)).get_for_identity(
-            uuid4(), uuid4()
-        )
+        await ConversationRepository(session).get_for_identity(uuid4(), uuid4())
 
     assert session.statements == []
 
@@ -133,7 +132,7 @@ async def test_create_message_flushes_without_committing() -> None:
     session = _FakeSession()
     conversation_id = uuid4()
 
-    message = await MessageRepository(cast(AsyncSession, session)).create(
+    message = await MessageRepository(session).create(
         conversation_id=conversation_id,
         role="assistant",
         content="Hello",
@@ -158,9 +157,7 @@ async def test_list_messages_filters_by_conversation_in_stable_time_order() -> N
     session = _FakeSession(scalar_rows=messages)
     conversation_id = uuid4()
 
-    result = await MessageRepository(cast(AsyncSession, session)).list_for_conversation(
-        conversation_id
-    )
+    result = await MessageRepository(session).list_for_conversation(conversation_id)
 
     statement = session.statements[0]
     compiled = statement.compile(dialect=postgresql.dialect())
@@ -178,12 +175,12 @@ async def test_anonymous_session_cleanup_queries_and_deletes_only_scoped_rows() 
     session_id = uuid4()
     session = _FakeSession(scalar_rows=[conversation_id])  # type: ignore[list-item]
 
-    ids = await ConversationRepository(cast(AsyncSession, session)).list_ids_for_anonymous_session(
+    ids = await ConversationRepository(session).list_ids_for_anonymous_session(
         bot_id,
         session_id,
     )
-    await MessageRepository(cast(AsyncSession, session)).delete_for_conversations(ids)
-    await ConversationRepository(cast(AsyncSession, session)).delete_by_ids(ids)
+    await MessageRepository(session).delete_for_conversations(ids)
+    await ConversationRepository(session).delete_by_ids(ids)
 
     select_sql = str(session.statements[0].compile(dialect=postgresql.dialect()))
     message_delete = session.statements[1].compile(dialect=postgresql.dialect())
@@ -197,3 +194,37 @@ async def test_anonymous_session_cleanup_queries_and_deletes_only_scoped_rows() 
     assert conversation_id in next(iter(message_delete.params.values()))
     assert conversation_id in next(iter(conversation_delete.params.values()))
     assert session.commit_count == 0
+
+
+@pytest.mark.asyncio
+async def test_list_stale_anonymous_sessions_filters_only_inactive_anonymous_chats() -> None:
+    bot_id = uuid4()
+    session_id = uuid4()
+    cutoff = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
+    session = _FakeSession(scalar_rows=[(bot_id, session_id), (bot_id, None)])  # type: ignore[list-item]
+
+    result = await ConversationRepository(session).list_stale_anonymous_sessions(cutoff, limit=25)
+
+    compiled = session.statements[0].compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert result == [(bot_id, session_id)]
+    assert "conversations.external_session_id IS NOT NULL" in sql
+    assert "conversations.user_id IS NULL" in sql
+    assert "conversations.external_user_id IS NULL" in sql
+    assert "conversations.updated_at <=" in sql
+    assert "max(messages.created_at)" in sql
+    assert "SELECT DISTINCT" in sql
+    assert cutoff in compiled.params.values()
+    assert 25 in compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_list_stale_anonymous_sessions_skips_query_for_non_positive_limit() -> None:
+    session = _FakeSession()
+
+    result = await ConversationRepository(session).list_stale_anonymous_sessions(
+        datetime.now(UTC), limit=0
+    )
+
+    assert result == []
+    assert session.statements == []

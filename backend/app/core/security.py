@@ -3,7 +3,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import bcrypt
 from jose import JWTError, jwt  # type: ignore[import-untyped]
@@ -126,13 +126,22 @@ def create_session_token(
     session_id: str,
     session_kind: SessionKind,
     *,
+    user_id: UUID | None = None,
     external_user_id: str | None = None,
+    conversation_id: UUID | None = None,
 ) -> str:
     """Create a 15-minute SDK token scoped to a bot and verified actor/session."""
 
     if external_user_id is not None:
         external_user_id = external_user_id.strip()
-    _validate_session_claims(str(bot_id), session_id, session_kind, external_user_id)
+    _validate_session_claims(
+        str(bot_id),
+        session_id,
+        session_kind,
+        external_user_id=external_user_id,
+        user_id=str(user_id) if user_id is not None else None,
+        conversation_id=str(conversation_id) if conversation_id is not None else None,
+    )
     issued_at, expires_at = _issued_at_and_expiry(SESSION_TOKEN_LIFETIME)
     settings = get_settings()
     payload: dict[str, str | int] = {
@@ -140,13 +149,27 @@ def create_session_token(
         "aud": SESSION_TOKEN_AUDIENCE,
         "iat": issued_at,
         "exp": expires_at,
+        "jti": uuid4().hex,
         "bot_id": str(bot_id),
         "session_id": session_id,
         "session_kind": session_kind,
     }
+    if user_id is not None:
+        payload["user_id"] = str(user_id)
     if external_user_id is not None:
         payload["external_user_id"] = external_user_id
+    if conversation_id is not None:
+        payload["conversation_id"] = str(conversation_id)
     return _encode_token(payload, settings.session_token_secret.get_secret_value())
+
+
+def _require_uuid_claim(value: object) -> None:
+    if not isinstance(value, str):
+        raise JWTError("Invalid authentication token.")
+    try:
+        UUID(value)
+    except ValueError:
+        raise JWTError("Invalid authentication token.") from None
 
 
 def _validate_session_claims(
@@ -154,21 +177,32 @@ def _validate_session_claims(
     session_id: object,
     session_kind: object,
     external_user_id: object = None,
+    user_id: object = None,
+    conversation_id: object = None,
 ) -> None:
-    if not isinstance(bot_id, str):
-        raise JWTError("Invalid authentication token.")
-    try:
-        UUID(bot_id)
-    except ValueError:
-        raise JWTError("Invalid authentication token.") from None
+    _require_uuid_claim(bot_id)
 
     if not isinstance(session_id, str) or _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         raise JWTError("Invalid authentication token.")
     if session_kind not in ("anonymous", "authenticated"):
         raise JWTError("Invalid authentication token.")
-    if session_kind == "anonymous" and external_user_id is not None:
+    if conversation_id is not None:
+        _require_uuid_claim(conversation_id)
+        if session_kind == "anonymous":
+            raise JWTError("Invalid authentication token.")
+
+    if session_kind == "anonymous":
+        if external_user_id is not None or user_id is not None:
+            raise JWTError("Invalid authentication token.")
+        return
+
+    has_user_id = user_id is not None
+    has_external_user_id = external_user_id is not None
+    if has_user_id == has_external_user_id:
         raise JWTError("Invalid authentication token.")
-    if session_kind == "authenticated" and (
+    if user_id is not None:
+        _require_uuid_claim(user_id)
+    if external_user_id is not None and (
         not isinstance(external_user_id, str)
         or not external_user_id.strip()
         or len(external_user_id) > 255
@@ -199,6 +233,8 @@ def decode_session_token(token: str) -> dict[str, object]:
         claims["bot_id"],
         claims["session_id"],
         claims["session_kind"],
-        claims.get("external_user_id"),
+        external_user_id=claims.get("external_user_id"),
+        user_id=claims.get("user_id"),
+        conversation_id=claims.get("conversation_id"),
     )
     return claims

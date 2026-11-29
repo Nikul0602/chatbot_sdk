@@ -323,8 +323,7 @@ class LLMProvider(Protocol):
         self,
         messages: list[dict[str, str]],
         system_prompt: str | None = None,
-    ) -> str:
-        ...
+    ) -> str: ...
 ```
 
 A provider-specific implementation can then satisfy this interface without leaking provider-specific code throughout the application.

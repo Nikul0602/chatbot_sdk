@@ -11,6 +11,8 @@ from app.api.router import router as api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import RequestIDMiddleware
+from app.integrations.redis_client import close_redis_client
+from app.services.auth_service import AnonymousSessionCleanupRunner
 from app.services.startup_service import startup_service
 
 
@@ -18,6 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Create the configured API application."""
 
     configured_settings = settings or get_settings()
+    cleanup_runner = AnonymousSessionCleanupRunner()
     application = FastAPI(title="Chatbot API")
     application.add_middleware(
         CORSMiddleware,
@@ -29,6 +32,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(RequestIDMiddleware)
     application.include_router(api_router)
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))
+    application.router.add_event_handler("startup", cleanup_runner.start)
+    application.router.add_event_handler("shutdown", cleanup_runner.stop)
+    application.router.add_event_handler("shutdown", close_redis_client)
     register_exception_handlers(application)
     return application
 

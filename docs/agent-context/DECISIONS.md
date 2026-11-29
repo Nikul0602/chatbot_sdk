@@ -98,9 +98,9 @@
   a new session and conversation. This policy does not change conversation
   history behavior for registered platform users or authenticated
   host-application users.
-- A future schema migration will add `Conversation.external_session_id` for
-  anonymous session binding. The existing `external_user_id` remains reserved
-  for trusted host identities.
+- `Conversation.external_session_id` stores anonymous session binding, and
+  `external_user_id` stores a trusted host identity. Both fields are present
+  in the current schema.
 
 ## Authenticated conversation resumption
 
@@ -123,9 +123,10 @@
 - In the MVP, the default bot is the operator's configured bot, not a
   system-owned demo fixture. Visitors of the operator's host applications may
   use it through backend-issued SDK session tokens.
-- The current startup code still creates the bot under a disabled internal
-  user. Replace that temporary ownership arrangement with the single-operator
-  bootstrap model before enabling the product token flow.
+- Startup bootstraps the configured operator, adopts the legacy internal owner
+  record when present, and assigns the configured default bot and other bots
+  to that operator. Operator email, first-startup password, bot name, model,
+  and system prompt come from backend deployment settings.
 - The default bot uses the neutral model alias `default`. The imported provider
   integration resolves that alias using its provider-specific model setting;
   startup does not select an AI provider.

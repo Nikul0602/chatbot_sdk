@@ -8,13 +8,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_session_claims
+from app.api import dependencies as dependency_module
+from app.api.dependencies import get_rate_limited_session_claims, get_session_claims
 from app.api.router import router
 from app.api.v1 import conversations as conversations_module
 from app.core.errors import register_exception_handlers
 from app.database.session import get_session
 from app.schemas.auth import SessionClaims
 from app.services import conversation_service
+from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUnavailable
 
 
 @pytest.fixture
@@ -29,6 +31,7 @@ def conversation_client() -> tuple[TestClient, SessionClaims]:
     register_exception_handlers(application)
     application.dependency_overrides[get_session] = lambda: object()
     application.dependency_overrides[get_session_claims] = lambda: claims
+    application.dependency_overrides[get_rate_limited_session_claims] = lambda: claims
     return TestClient(application), claims
 
 
@@ -125,3 +128,55 @@ def test_get_messages_hides_cross_session_conversation(
     assert response.status_code == 404
     assert response.json()["error"]["message"] == "The requested conversation was not found."
 
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "expected_code", "expected_retry_after"),
+    [
+        (RateLimitExceeded("session", 4), 429, "RATE_LIMITED", "4"),
+        (RateLimitStoreUnavailable(), 503, "SERVER_ERROR", None),
+    ],
+)
+def test_conversation_creation_enforces_rate_limits(
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected_status: int,
+    expected_code: str,
+    expected_retry_after: str | None,
+) -> None:
+    claims = SessionClaims(
+        bot_id=uuid4(),
+        session_id=uuid4(),
+        session_kind="anonymous",
+    )
+
+    async def denied(*_args: object) -> None:
+        raise error
+
+    application = FastAPI()
+    application.include_router(router)
+    register_exception_handlers(application)
+    application.dependency_overrides[get_session] = lambda: object()
+    application.dependency_overrides[get_session_claims] = lambda: claims
+    monkeypatch.setattr(dependency_module, "enforce_session_request_limits", denied)
+
+    response = TestClient(application).post("/api/v1/conversations", json={})
+
+    assert response.status_code == expected_status
+    assert response.json()["error"]["code"] == expected_code
+    assert response.headers.get("retry-after") == expected_retry_after
+
+
+def test_create_conversation_rejects_conversation_scoped_resumption_token(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = conversation_client
+
+    async def forbidden(*_args: object) -> object:
+        raise conversation_service.ConversationScopeError
+
+    monkeypatch.setattr(conversations_module, "create_conversation", forbidden)
+    response = client.post("/api/v1/conversations", json={})
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"

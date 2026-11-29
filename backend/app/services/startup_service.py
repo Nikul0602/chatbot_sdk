@@ -62,18 +62,12 @@ async def startup_service(settings: Settings | None = None) -> None:
                 await session.execute(
                     operator_insert.on_conflict_do_nothing(index_elements=[User.id])
                 )
-                operator = await session.scalar(
-                    select(User).where(User.email == operator_email)
-                )
+                operator = await session.scalar(select(User).where(User.email == operator_email))
                 if operator is None:
                     raise OperatorBootstrapError("Could not provision the installation operator.")
 
         operator.is_active = True
-        await session.execute(
-            update(User)
-            .where(User.id != operator.id)
-            .values(is_active=False)
-        )
+        await session.execute(update(User).where(User.id != operator.id).values(is_active=False))
 
         default_bot = insert(Bot).values(
             id=_DEFAULT_BOT_ID,

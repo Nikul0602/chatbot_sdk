@@ -327,9 +327,7 @@ async def test_resumption_rejects_unowned_conversation_and_anonymous_resumption(
     )
 
     with pytest.raises(auth_service.InvalidSessionRequestError):
-        await auth_service.create_session_token(
-            _FakeSession(bot), bot_id, conversation_id=uuid4()
-        )
+        await auth_service.create_session_token(_FakeSession(bot), bot_id, conversation_id=uuid4())
 
     with pytest.raises(auth_service.InvalidSessionRequestError):
         await auth_service.create_session_token(

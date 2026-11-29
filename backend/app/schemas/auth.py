@@ -88,15 +88,11 @@ class SessionClaims(BaseModel):
             if self.user_id is not None or self.external_user_id is not None:
                 raise ValueError("Anonymous sessions cannot include an authenticated actor.")
             if self.conversation_id is not None:
-                raise ValueError(
-                    "Anonymous sessions cannot be scoped to an existing conversation."
-                )
+                raise ValueError("Anonymous sessions cannot be scoped to an existing conversation.")
             return self
 
         has_user = self.user_id is not None
         has_external = self.external_user_id is not None
         if has_user == has_external:
-            raise ValueError(
-                "Authenticated sessions require exactly one verified actor identity."
-            )
+            raise ValueError("Authenticated sessions require exactly one verified actor identity.")
         return self

@@ -180,4 +180,3 @@ def test_create_conversation_rejects_conversation_scoped_resumption_token(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
-

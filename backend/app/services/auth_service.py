@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID, uuid4
 
-from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +26,7 @@ from app.core.security import (
 )
 from app.database.repositories.conversation_repository import ConversationRepository
 from app.database.session import get_session_factory
+from app.integrations.redis_client import get_redis_client
 from app.models.bot import Bot
 from app.models.user import User
 from app.schemas.auth import SessionClaims
@@ -99,18 +99,6 @@ def session_state_key(session_kind: SessionKind, bot_id: UUID, session_id: UUID)
 
 def _expiry_member(bot_id: UUID, session_id: UUID) -> str:
     return f"{bot_id}:{session_id}"
-
-
-def _open_redis() -> Redis:
-    return cast(
-        Redis,
-        Redis.from_url(
-            get_settings().redis_url,
-            decode_responses=True,
-            socket_connect_timeout=2.0,
-            socket_timeout=2.0,
-        ),
-    )
 
 
 async def _verify_operator_bot_and_actor(
@@ -198,7 +186,7 @@ async def create_session_token(
 
     ttl_seconds = int(SESSION_TOKEN_LIFETIME.total_seconds())
     expires_at = datetime.now(UTC).timestamp() + ttl_seconds
-    redis = _open_redis()
+    redis = get_redis_client()
     try:
         for _ in range(3):
             session_id = uuid4()
@@ -230,8 +218,6 @@ async def create_session_token(
                 )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
-    finally:
-        await redis.aclose()
     raise RuntimeError("Could not allocate an SDK session.")
 
 
@@ -257,7 +243,7 @@ async def refresh_session_token(session: AsyncSession, claims: SessionClaims) ->
         else ""
     )
 
-    redis = _open_redis()
+    redis = get_redis_client()
     try:
         result = await cast(
             Awaitable[object],
@@ -274,8 +260,6 @@ async def refresh_session_token(session: AsyncSession, claims: SessionClaims) ->
         )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
-    finally:
-        await redis.aclose()
 
     try:
         renewed = int(cast(int | str, result))
@@ -308,18 +292,16 @@ async def is_anonymous_session_active(bot_id: UUID, session_id: UUID) -> bool:
 
 
 async def _is_key_active(key: str) -> bool:
-    redis = _open_redis()
+    redis = get_redis_client()
     try:
         return bool(await redis.get(key) == _ACTIVE_SESSION_VALUE)
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
-    finally:
-        await redis.aclose()
 
 
 async def end_session(claims: SessionClaims) -> None:
     """Revoke one active SDK session in Redis; missing keys remain idempotent."""
-    redis = _open_redis()
+    redis = get_redis_client()
     try:
         await redis.delete(session_state_key(claims.session_kind, claims.bot_id, claims.session_id))
         if claims.session_kind == "anonymous":
@@ -329,8 +311,6 @@ async def end_session(claims: SessionClaims) -> None:
             )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
-    finally:
-        await redis.aclose()
 
 
 async def cleanup_expired_anonymous_sessions(
@@ -349,7 +329,7 @@ async def cleanup_expired_anonymous_sessions(
     processed_sessions: set[tuple[UUID, UUID]] = set()
     deleted_conversations = 0
 
-    redis = _open_redis()
+    redis = get_redis_client()
     try:
         due_members = await redis.zrangebyscore(
             ANONYMOUS_SESSION_EXPIRIES_KEY,
@@ -395,8 +375,6 @@ async def cleanup_expired_anonymous_sessions(
                 )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
-    finally:
-        await redis.aclose()
 
     return deleted_conversations
 

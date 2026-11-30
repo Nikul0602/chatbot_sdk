@@ -47,9 +47,13 @@ two local connection values match the services in
 [`docker-compose.yml`](../../docker-compose.yml):
 
 ```dotenv
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/chatbot
-REDIS_URL=redis://localhost:6379/0
+DATABASE_URL=postgresql+psycopg://postgres:postgres@127.0.0.1:5432/chatbot
+REDIS_URL=redis://127.0.0.1:6379/0
 ```
+
+Using `127.0.0.1` avoids Windows IPv6 (`::1`) fallback delays because
+[`docker-compose.yml`](../../docker-compose.yml) binds both ports to IPv4
+loopback only.
 
 These credentials are for local development only. The Compose file binds both
 service ports to the local machine. Do not reuse its PostgreSQL password in a
@@ -128,11 +132,21 @@ repository-root `venv`:
 
 ```powershell
 Set-Location backend
-..\venv\Scripts\python.exe -m uvicorn app.main:app --reload
+..\venv\Scripts\python.exe -m app
 ```
 
-Keep `--reload` for this local Windows command. Uvicorn's no-reload Windows
-event loop is incompatible with Psycopg's async PostgreSQL driver.
+To enable auto-reload during development, append `--reload` (or invoke Uvicorn
+directly with `--loop app.main:create_event_loop` when running on Windows
+without `--reload`):
+
+```powershell
+Set-Location backend
+..\venv\Scripts\python.exe -m app --reload
+```
+
+`python -m app` automatically selects `app.main:create_event_loop`
+(`SelectorEventLoop`) on Windows so Psycopg's async PostgreSQL driver works
+with or without `--reload`.
 
 From another window, request the health endpoint:
 

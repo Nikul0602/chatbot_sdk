@@ -13,8 +13,10 @@ multiple independent owners in the MVP.
 
 The MVP includes an operator-managed, bot-scoped knowledge base. Chat replies
 must retrieve relevant content only from the selected bot's knowledge base.
-The secure operator workflow and the storage, embedding, and retrieval design
-remain to be chosen before implementation.
+The operator manages documents via protected operator JWT endpoints or the
+local backend CLI, backed by PostgreSQL `pgvector` and OpenAI, Gemini, or
+open-source `Qwen/Qwen3-Embedding-0.6B` embeddings (decided 2026-11-29;
+implementation pending Phase 3 approval).
 
 There is no separate customer dashboard or administration frontend planned for
 the MVP. The SDK can still include an embeddable browser widget; “no frontend”
@@ -32,10 +34,11 @@ FastAPI backend
 PostgreSQL Redis  Provider adapter
 ```
 
-- PostgreSQL is the durable source of truth.
+- PostgreSQL is the durable source of truth (including `pgvector` storage for
+  bot-scoped knowledge documents and chunk embeddings).
 - Redis is for rate limiting and temporary state.
-- Each bot has an isolated knowledge base; its storage and retrieval index
-  technology is a pending design decision.
+- Each bot has an isolated knowledge base stored in PostgreSQL `pgvector`
+  (`knowledge_documents` and `knowledge_chunks`, strictly filtered by `bot_id`).
 - The backend owns authentication, authorization, validation, persistence, and
   AI-provider calls.
 - The browser SDK owns UI state, API transport, and conversation presentation.

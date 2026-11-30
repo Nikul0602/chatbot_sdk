@@ -9,11 +9,10 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from redis.asyncio import Redis
 from sqlalchemy import text
 
-from app.core.config import get_settings
 from app.database.session import get_engine
+from app.integrations.redis_client import create_redis_client
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -32,8 +31,8 @@ async def _check_database() -> None:
 
 
 async def _check_redis() -> None:
-    """Verify Redis connectivity and always close this request's client."""
-    client = Redis.from_url(get_settings().redis_url)
+    """Verify Redis connectivity using the shared client configuration and close the probe."""
+    client = create_redis_client()
     try:
         await client.ping()
     finally:

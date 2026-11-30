@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+from pathlib import Path
 
 import pytest
 from fastapi import APIRouter, HTTPException
 from fastapi.testclient import TestClient
 
+from app.__main__ import build_uvicorn_args
 from app.core.config import Settings, get_settings
 
 
@@ -149,3 +152,46 @@ def test_app_registers_anonymous_cleanup_handlers(main_module) -> None:
 
     assert len(application.router.on_startup) >= 2
     assert len(application.router.on_shutdown) >= 2
+
+
+def test_create_event_loop_uses_selector_loop_on_windows(
+    main_module, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main_module.sys, "platform", "win32")
+    loop = main_module.create_event_loop()
+    try:
+        assert isinstance(loop, asyncio.SelectorEventLoop)
+    finally:
+        loop.close()
+
+
+def test_build_uvicorn_args_configures_windows_loop_and_app_dir(tmp_path: Path) -> None:
+    backend_dir = str(tmp_path / "backend")
+    win_args = build_uvicorn_args(
+        ["--host", "127.0.0.1"],
+        platform="win32",
+        backend_dir=backend_dir,
+        cwd=tmp_path,
+    )
+    assert win_args == [
+        "--host",
+        "127.0.0.1",
+        "--loop",
+        "app.main:create_event_loop",
+        "--app-dir",
+        backend_dir,
+    ]
+
+    explicit_loop = build_uvicorn_args(
+        ["--loop=asyncio:SelectorEventLoop"],
+        platform="win32",
+        backend_dir=backend_dir,
+        cwd=Path(backend_dir),
+    )
+    assert explicit_loop == ["--loop=asyncio:SelectorEventLoop"]
+
+    linux_args = build_uvicorn_args(["--host", "0.0.0.0"], platform="linux")
+    assert linux_args == ["--host", "0.0.0.0"]
+
+    help_args = build_uvicorn_args(["--help"], platform="win32", backend_dir=backend_dir)
+    assert help_args == ["--help"]

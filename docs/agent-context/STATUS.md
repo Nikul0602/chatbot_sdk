@@ -1,27 +1,31 @@
 # Current Repository Status
 
-Last updated: 2026-11-28 (IST)
+Last updated: 2026-11-29 (IST)
 
 ## Implementation state
 
-The repository has implemented Phase 2 (`2.1`–`2.13`) of `MASTER_IMPLEMENTATION_PLAN.md`;
-Phase 2.13 live API verification is still in progress.
+The repository has implemented and live-verified Phase 2 (`2.1`–`2.13`) of
+`MASTER_IMPLEMENTATION_PLAN.md`.
 Phase 2.11 adds single-operator bootstrap, installation-key authentication, and
 identity-scoped conversation routes; Phase 2.12 adds Redis-backed session and
 installation request limits; Phase 2.13 adds SDK session renewal, authenticated
 platform-user and host-identity conversation resumption, authenticated session
 revocation, and automatic cleanup for expired anonymous sessions. The Phase 2.3
-and Phase 2.9 migrations are applied to live PostgreSQL; PostgreSQL/Redis
-connectivity and the Phase 2.11 login, token issuance, conversation access, and
-session-end flows were verified against local services.
+and Phase 2.9 migrations are applied to live PostgreSQL (`20261116_02 (head)`),
+and non-reload Windows startup (`python -m app`), PostgreSQL/Redis health,
+login, session token issuance/resumption/refresh/revocation, anonymous expiry
+cleanup, Redis Lua rate limiting, and `REDIS_URL=redis://localhost:6379/0`
+dual-stack fallback were verified against local Docker services on 2026-11-29
+(IST).
 SDK install/build checks from Phase 1 remain deferred until implementation is
 complete, per the user's direction. The live PostgreSQL/Redis readiness gate
 for Phase 2.11 passed on 2026-11-22.
 The MVP deployment model is a single operator per installation, with bootstrap
-and installation-key rotation implemented. The MVP knowledge-base scope is
-also decided: each bot will use
-operator-provided knowledge, with retrieval isolated by bot. Its management
-workflow and technical design are not settled or implemented yet.
+and installation-key rotation implemented. The MVP knowledge-base scope and
+Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL pgvector`,
+`OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims, `.txt/.md/.pdf/.json`,
+and no-match LLM grounding) are decided and recorded in `DECISIONS.md`;
+implementation awaits Phase 3 approval.
 
 ### Observed Phase 1 progress
 
@@ -54,9 +58,11 @@ workflow and technical design are not settled or implemented yet.
 
 Completed checks:
 
-- Python source compilation for the initial backend package
-- Latest full backend suite: 144 passed on 2026-11-28 (IST); the
+- Python source compilation for the backend package
+- Latest full backend suite: 148 passed on 2026-11-29 (IST); the
   virtual environment uses the project-declared bcrypt 4.x range.
+- Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
+  non-reload Windows startup via `python -m app` on 2026-11-29 (IST)
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
 - Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
   configuration, and CI commands
@@ -69,8 +75,8 @@ Unavailable in the working environment:
 Timing:
 
 - SDK install/build checks remain deferred until implementation is complete.
-- Live PostgreSQL/Redis readiness and Phase 2.11 API flows were verified; see
-  `INFRA-READY-001` and `P2.11` below.
+- Live PostgreSQL/Redis readiness and Phase 2.11–2.13 API flows were verified;
+  see `INFRA-READY-001`, `P2.11`, `P2.12`, and `P2.13` below.
 
 Backend dependency installation:
 
@@ -83,9 +89,9 @@ Backend dependency installation:
 
 ## Current stop condition
 
-Phase 2.13 implementation is present, but live session-token issuance currently
-returns HTTP 503. Resolve and verify this before treating Phase 2 as complete;
-do not start Phase 3 before that and the user's approval.
+Phase 2 (`2.1`–`2.13`) and the Windows Uvicorn/Redis fixes are complete and
+live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Do not
+start Phase 3 without the user's explicit approval.
 
 ## Tracked work items
 
@@ -1033,28 +1039,29 @@ Verification:
 - `git diff --check`: passed.
 - The first focused run exposed a list-versus-tuple expectation in a new test;
   the assertion was corrected and the focused suite passed on rerun.
-- Live Redis execution of the Lua limiter was not verified in this turn because
-  Docker Engine was unavailable; the automated tests use mocked Redis behavior.
+- Live Redis execution of the Lua limiter was initially blocked on 2026-11-28,
+  then verified against live Docker Redis on 2026-11-29 (IST):
+  `enforce_request_limits` allowed 2 requests and raised `RateLimitExceeded` on
+  the 3rd.
 
 Remaining work for this task:
 
-- No implementation work remains for Phase 2.12. Run a live Redis Lua smoke
-  check when Docker/Redis is available, before deployment. Review the platform
-  guardrail values against the selected provider/account limits when provider
-  integration is configured. Provider token/quota/cost accounting remains
-  future work until provider usage information is available.
+- No implementation work remains for Phase 2.12. Review the platform guardrail
+  values against the selected provider/account limits when provider integration
+  is configured. Provider token/quota/cost accounting remains future work until
+  provider usage information is available.
 
-Blockers: Docker Engine was unavailable for the live Redis Lua smoke check.
+Blockers: None.
 
-Next action: Phase 2.13 is in progress below.
+Next action: Phase 2.13 is complete below.
 
 ### P2.13 — Session renewal, authenticated resumption, and anonymous cleanup
 
-Status: In progress — implementation and mocked tests pass; live API verification is blocked
+Status: Complete
 
 Phase: 2.13 Session renewal, authenticated resumption & anonymous cleanup
 
-Last updated: 2026-11-28 (IST)
+Last updated: 2026-11-29 (IST)
 
 Completed work:
 
@@ -1083,62 +1090,102 @@ Completed work:
   `cleanup_expired_anonymous_sessions`, and `AnonymousSessionCleanupRunner`
   registered on FastAPI startup/shutdown to delete abandoned anonymous
   conversations and messages when their inactivity timeout expires.
+- Resolved the Windows runtime limitations documented in
+  `docs/guides/windows-uvicorn-redis-troubleshooting.md` (user-approved scope):
+  - Added `create_event_loop()` in `app/main.py` and the `backend/app/__main__.py`
+    launcher so `python -m app` (and `uvicorn --loop app.main:create_event_loop`)
+    uses `SelectorEventLoop` on Windows without requiring `--reload`.
+  - Unified Redis access via `app/integrations/redis_client.py`
+    (`create_redis_client()` and cached `get_redis_client()`), migrating
+    `auth_service.py` off per-request `_open_redis()` / `aclose()` calls onto
+    the shared pool and aligning `health.py` (`_check_redis()`) with the same
+    bounded timeouts (`5.0`s connect, `2.0`s socket) and `0.25`s Happy Eyeballs
+    dual-stack fallback.
+  - Synced `.env.example`, `backend/.env.example`,
+    `docs/guides/postgresql-redis-docker-setup.md`,
+    `docs/guides/phase-2.12-rate-limiting.md`, and
+    `docs/guides/windows-uvicorn-redis-troubleshooting.md`.
 - Added and updated focused unit and integration tests for token claims,
   repository stale-session queries, service issuance/resumption/renewal/cleanup,
-  dependencies, API routes, conversation scoping, and startup/shutdown wiring.
+  dependencies, API routes, conversation scoping, startup/shutdown wiring,
+  Windows selector-loop selection, and unified Redis/health client behavior.
 
 Files changed:
 
 - `MASTER_IMPLEMENTATION_PLAN.md`
 - `docs/agent-context/STATUS.md`
+- `.env.example`
+- `backend/.env.example`
+- `docs/guides/postgresql-redis-docker-setup.md`
+- `docs/guides/phase-2.12-rate-limiting.md`
+- `docs/guides/windows-uvicorn-redis-troubleshooting.md`
+- `backend/app/__main__.py`
 - `backend/app/core/security.py`
 - `backend/app/schemas/auth.py`
 - `backend/app/database/repositories/conversation_repository.py`
+- `backend/app/integrations/redis_client.py`
 - `backend/app/services/auth_service.py`
 - `backend/app/services/conversation_service.py`
 - `backend/app/api/dependencies.py`
 - `backend/app/api/v1/auth.py`
 - `backend/app/api/v1/conversations.py`
+- `backend/app/api/v1/health.py`
 - `backend/app/main.py`
 - `backend/tests/unit/test_security.py`
 - `backend/tests/unit/test_repositories.py`
 - `backend/tests/unit/test_conversation_service.py`
 - `backend/tests/unit/test_auth_dependencies.py`
 - `backend/tests/unit/test_auth_service.py`
+- `backend/tests/unit/test_redis_client.py`
 - `backend/tests/integration/test_auth_api.py`
 - `backend/tests/integration/test_conversations_api.py`
+- `backend/tests/integration/test_health.py`
 - `backend/tests/integration/test_main.py`
 
 Verification:
 
-- Focused Phase 2.13 suite (`test_security.py`, `test_repositories.py`,
-  `test_conversation_service.py`, `test_auth_dependencies.py`,
-  `test_auth_service.py`, `test_auth_api.py`, `test_conversations_api.py`,
-  `test_main.py`): 104 passed in 2.07s (mocked DB and Redis).
-- Full backend suite: 144 passed in 2.24s.
-- `ruff check app tests`: passed (`All checks passed!`).
-- `mypy app`: passed (`Success: no issues found in 39 source files`).
+- Full backend suite on 2026-11-29 (IST): `148 passed in 10.05s` (mocked DB and
+  Redis; executed outside sandbox because Windows sandbox restricts asyncio
+  loopback `socketpair()`).
+- `ruff check backend/app backend/tests`: passed (`All checks passed!`).
+- `mypy --config-file backend/pyproject.toml backend/app`: passed (`Success: no
+  issues found in 44 source files`).
+- `python -m compileall -q backend/app backend/tests`: passed.
+- `python -m app --help` and `uvicorn.config.Config('app.main:app', loop='app.main:create_event_loop').get_loop_factory()`:
+  passed.
 - `git diff --check`: passed.
-- Live Docker Redis/PostgreSQL execution of the new Phase 2.13 Lua refresh and
-  periodic anonymous cleanup flows was not run in this turn; automated tests
-  mock Redis and database sessions.
-- Local Compose PostgreSQL and Redis report healthy; the database is at
-  migration `20261116_02`, and `GET /api/v1/health` returns HTTP 200.
-- Live `POST /api/v1/auth/session_token` returned HTTP 503 with normalized
-  `SERVER_ERROR`, so the end-to-end session flow did not complete. No smoke
-  conversations were created.
+- Earlier 2026-11-28 live run hit HTTP 503 on `POST /api/v1/auth/session_token`,
+  subsequently diagnosed in `docs/guides/windows-uvicorn-redis-troubleshooting.md`
+  as Redis `localhost` IPv6 fallback timing out against the 2.0s connect timeout.
+- Live Docker PostgreSQL 16 and Redis 7 verification passed on 2026-11-29 (IST):
+  - `docker compose ps` showed `sdk-postgres-1` and `sdk-redis-1` healthy,
+    `redis-cli ping` returned `PONG`, and `alembic current` reported
+    `20261116_02 (head)`.
+  - Starting the backend without `--reload` via `python -m app` on Windows
+    started cleanly with no `ProactorEventLoop` error and returned `200`
+    (`{"status": "ok"}`) from `GET /api/v1/health`.
+  - `POST /api/v1/auth/login` returned `200`; anonymous session issuance
+    (`200`), conversation creation (`201`), history read (`200`), refresh
+    (`200`), idempotent end (`204`, `204`), revoked read/refresh rejection
+    (`401`, `401`), and immediate PostgreSQL conversation deletion all passed.
+  - Host-authenticated session issuance (`200`), refresh (`200`), session end
+    (`204`) with rejected read/refresh (`401`, `401`) and preserved PostgreSQL
+    conversation, conversation-scoped resumption (`200`), `POST /conversations`
+    block on resumed tokens (`403`), cross-user isolation (`404`), and
+    platform-user issuance/resumption (`200`) all passed.
+  - `cleanup_expired_anonymous_sessions` deleted expired anonymous conversation
+    records from live PostgreSQL and removed their expiry index entry from Redis.
+  - Starting the backend with `REDIS_URL=redis://localhost:6379/0` on Windows
+    completed health (`200`), `POST /api/v1/auth/session_token` (`200`), and
+    `DELETE /api/v1/auth/session` (`204`) in `2.57s` without returning `503`.
 
 Remaining work for this task:
 
-- Inspect the Uvicorn traceback for the session-token 503, resolve the cause,
-  and rerun live issuance, resumption, refresh, authenticated revocation, and
-  anonymous expiry cleanup against PostgreSQL and Redis.
+- None for Phase 2.13.
 
-Blockers: Live session-token issuance returns HTTP 503; the API traceback is
-needed to identify the runtime failure.
+Blockers: None.
 
-Next action: Diagnose the session-token 503 and finish live Phase 2.13
-verification before considering Phase 3.
+Next action: Wait for user approval before starting Phase 3.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 
@@ -1250,11 +1297,11 @@ Next action: Use this rule for the next approved implementation sub-phase.
 
 ### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
 
-Status: Scope decided; technical design and implementation pending
+Status: Technical design decided and recorded; implementation pending approval
 
 Phase: MVP scope / planned Phase 3.3
 
-Last updated: 2026-11-20
+Last updated: 2026-11-29 (IST)
 
 Completed work:
 
@@ -1264,6 +1311,14 @@ Completed work:
   model/provider, storage/index, retrieval, and document lifecycle decisions.
 - Added planned knowledge-base testing and isolation criteria to the master
   plan.
+- Completed and recorded the approved Phase 3.3 technical design (`2026-11-29`):
+  protected operator HTTP API + thin local CLI (`python -m app.kb`),
+  PostgreSQL `pgvector` storage (`pgvector/pgvector:pg16`),
+  `EmbeddingProvider` (`openai`, `gemini`, and open-source
+  `Qwen/Qwen3-Embedding-0.6B` via `qwen3_local` or `openai_compatible` at
+  `Vector(1024)`), `.txt`/`.md`/`.pdf`/`.json` ingestion and size limits,
+  structure-aware chunking, cosine similarity retrieval, LLM grounding on
+  no-match, and transactional update/delete/reindex semantics.
 
 Files changed:
 
@@ -1278,19 +1333,21 @@ Verification:
 
 - Reviewed Phase 3 numbering, MVP acceptance criteria, status references, and
   the removal of RAG from the v0.4 roadmap; `git diff --check` passed.
-- No code or automated tests were run; this is a planning/documentation change.
+- Recorded the user-approved Phase 3.3 technical design across `DECISIONS.md`,
+  `PROJECT.md`, `STATUS.md`, and `MASTER_IMPLEMENTATION_PLAN.md`.
+- No KB code or KB tests were run yet; implementation starts only when the
+  relevant Phase 3 sub-phases are approved.
 
 Remaining work for this task:
 
-- Decide and record the technical design before implementing Phase 3.3.
-- Implement the knowledge-base workflow and retrieval only after the relevant
-  implementation scope is approved.
+- Implement Phase 3.3 knowledge-base schema/migration, ingestion, retrieval,
+  CLI/API, and mocked tests after Phase 3.1–3.2 (or explicit Phase 3.3 approval).
 
-Blockers: The ingestion interface and knowledge indexing/retrieval choices are
-not decided. Implementation has not been approved.
+Blockers: Implementation has not yet been requested/approved (Phase 3.1–3.2
+precede Phase 3.3 in plan order).
 
-Next action: Plan the Phase 3.3 technical design, then request approval before
-implementing it.
+Next action: Confirm whether to begin Phase 3 sequentially with Phase 3.1
+(AI provider adapter).
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

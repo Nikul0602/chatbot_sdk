@@ -77,7 +77,7 @@
 
 ## AI providers and credentials
 
-- Planned provider adapters: OpenAI, Gemini, Claude, and OpenRouter.
+- Supported provider adapters: OpenAI, Gemini, Claude, and OpenRouter.
 - Provider-specific logic belongs behind backend adapters and a normalized
   internal contract.
 - The backend will implement API-call integrations for all four providers.
@@ -95,8 +95,7 @@
   or deployment secrets.
 - Provider credentials must never appear in the browser SDK, source control,
   logs, or API error responses.
-- Provider key names and optional settings fields are defined in Phase 2.1. No
-  provider adapter is implemented yet.
+- Provider key names and optional settings fields are defined in Phase 2.1.
 
 ## Validation and dependencies
 

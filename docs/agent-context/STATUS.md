@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-11-29 (IST)
+Last updated: 2026-12-01 (IST)
 
 ## Implementation state
 
@@ -21,11 +21,13 @@ SDK install/build checks from Phase 1 remain deferred until implementation is
 complete, per the user's direction. The live PostgreSQL/Redis readiness gate
 for Phase 2.11 passed on 2026-11-22.
 The MVP deployment model is a single operator per installation, with bootstrap
-and installation-key rotation implemented. The MVP knowledge-base scope and
-Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL pgvector`,
-`OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims, `.txt/.md/.pdf/.json`,
-and no-match LLM grounding) are decided and recorded in `DECISIONS.md`;
-implementation awaits Phase 3 approval.
+and installation-key rotation implemented. Phase 3.1 was approved and its
+provider adapter implementation is recorded below. The MVP knowledge-base
+scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
+pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
+`.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
+`DECISIONS.md`; knowledge-base implementation remains pending its approved
+phase.
 
 ### Observed Phase 1 progress
 
@@ -59,8 +61,9 @@ implementation awaits Phase 3 approval.
 Completed checks:
 
 - Python source compilation for the backend package
-- Latest full backend suite: 148 passed on 2026-11-29 (IST); the
-  virtual environment uses the project-declared bcrypt 4.x range.
+- Latest full backend suite: 155 passed on 2026-12-01 (IST), including the
+  seven new provider tests; the virtual environment uses the project-declared
+  bcrypt 4.x range.
 - Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
   non-reload Windows startup via `python -m app` on 2026-11-29 (IST)
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
@@ -90,8 +93,8 @@ Backend dependency installation:
 ## Current stop condition
 
 Phase 2 (`2.1`–`2.13`) and the Windows Uvicorn/Redis fixes are complete and
-live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Do not
-start Phase 3 without the user's explicit approval.
+live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
+3.1 is complete; do not start Phase 3.2 until the user approves it.
 
 ## Tracked work items
 
@@ -1185,7 +1188,63 @@ Remaining work for this task:
 
 Blockers: None.
 
-Next action: Wait for user approval before starting Phase 3.
+Next action: Phase 3.1 implementation is tracked in the P3.1 entry below.
+
+### P3.1 — AI provider adapter
+
+Status: Complete
+
+Phase: 3.1 AI provider adapter
+
+Last updated: 2026-12-01 (IST)
+
+Completed work:
+
+- Defined the typed `LLMProvider` async contract and normalized chat message
+  roles in `app/integrations/ai_provider.py`.
+- Implemented adapters for OpenAI, Gemini, Anthropic, and OpenRouter. OpenRouter
+  uses its documented OpenAI-compatible endpoint through the async OpenAI SDK.
+- Read each provider's key and model from `Settings`; missing or placeholder
+  configuration raises a safe configuration error.
+- Normalized system instructions and conversation history for provider request
+  formats; exposed async client cleanup on each adapter.
+- Wrapped SDK request failures without preserving SDK error details that might
+  expose credentials, and added mocked tests using fake keys.
+
+Files changed:
+
+- `AGENTS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/DECISIONS.md`
+- `docs/agent-context/PROJECT.md`
+- `docs/agent-context/STATUS.md`
+- `backend/app/integrations/ai_provider.py`
+- `backend/app/integrations/openai_provider.py`
+- `backend/app/integrations/gemini_provider.py`
+- `backend/app/integrations/anthropic_provider.py`
+- `backend/app/integrations/openrouter_provider.py`
+- `backend/tests/unit/test_ai_provider.py`
+
+Verification:
+
+- Focused provider tests: `7 passed` (all SDK clients mocked; no live provider
+  calls).
+- Full backend suite: `155 passed` on 2026-12-01 (IST), including the seven new
+  provider tests. The first sandboxed attempt hit a Windows temp-directory
+  permission error; the approved rerun passed.
+- Backend Ruff (`ruff check app tests`): passed.
+- Backend mypy (`mypy --config-file pyproject.toml app`): passed with no issues
+  in 45 source files.
+- No Docker services or live provider calls were used in this sub-phase.
+- Node.js/npm were not needed for this backend-only phase.
+
+Remaining work for this task:
+
+- None for Phase 3.1.
+
+Blockers: None.
+
+Next action: Wait for approval before starting Phase 3.2.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

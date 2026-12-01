@@ -16,7 +16,7 @@ must retrieve relevant content only from the selected bot's knowledge base.
 The operator manages documents via protected operator JWT endpoints or the
 local backend CLI, backed by PostgreSQL `pgvector` and OpenAI, Gemini, or
 open-source `Qwen/Qwen3-Embedding-0.6B` embeddings (decided 2026-11-29;
-implementation pending Phase 3 approval).
+implementation pending Phase 3.3).
 
 There is no separate customer dashboard or administration frontend planned for
 the MVP. The SDK can still include an embeddable browser widget; “no frontend”

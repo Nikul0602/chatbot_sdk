@@ -81,10 +81,11 @@ and do not leave the remaining work implicit.
 
 ## Provider direction
 
-Provider adapters are planned for OpenAI, Gemini, Claude, and OpenRouter. Keep
-provider-specific behavior behind backend adapters and normalized platform
-contracts. The provider-selection and credential-storage implementation is not
-approved or present yet.
+Provider adapters are implemented for OpenAI, Gemini, Claude, and OpenRouter
+under the shared `LLMProvider` contract. Keep provider-specific behavior behind
+backend adapters and normalized platform contracts. Self-hosting users choose
+an adapter at the backend call site; there is no runtime `AI_PROVIDER` setting.
+Credentials remain in backend `Settings` and deployment secrets.
 
 ## Verification and handoff
 

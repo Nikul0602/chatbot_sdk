@@ -572,15 +572,20 @@ limits are enforced end-to-end.
 **Goal:** Full round-trip: send message → retrieve relevant bot-specific knowledge → LLM → response stored in DB → returned to caller.
 
 #### 3.1 AI provider adapter
-- [ ] Define `LLMProvider` protocol in `app/integrations/ai_provider.py`:
+- [x] Define the `LLMProvider` protocol and normalized chat-message contract in
+  `app/integrations/ai_provider.py`:
   ```python
   class LLMProvider(Protocol):
       async def generate_response(
           self, messages: list[dict], system_prompt: str | None = None
       ) -> str: ...
+      async def aclose(self) -> None: ...
   ```
-- [ ] Implement concrete provider class using official SDK
-- [ ] Load API key from `Settings`; never log or return it
+- [x] Implement async adapters for OpenAI, Gemini, Anthropic, and OpenRouter
+  using their official SDKs or documented OpenAI-compatible integration
+- [x] Load provider-specific API keys and model names from `Settings`; never log
+  or return keys, and hide SDK error details that could contain credentials
+- [x] Add focused tests with mocked SDK clients and fake credentials
 
 #### 3.2 LLM service
 - [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history, system prompt, and retrieved knowledge context for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`

@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.integrations.ai_provider import AIProviderError
 from app.schemas.common import ChatbotErrorCode, ErrorDetail, ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,17 @@ async def validation_exception_handler(request: Request, _exc: Exception) -> JSO
     return _error_response(request, 422, "INVALID_REQUEST", "The request is invalid.")
 
 
+async def ai_provider_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
+    """Return a stable 502 without exposing provider or SDK error details."""
+
+    return _error_response(
+        request,
+        502,
+        "AI_PROVIDER_ERROR",
+        "The AI provider could not generate a response.",
+    )
+
+
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Log only a generic event and return no exception details to the caller."""
 
@@ -90,4 +102,5 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(AIProviderError, ai_provider_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

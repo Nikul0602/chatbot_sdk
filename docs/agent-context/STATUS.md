@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-01 (IST)
+Last updated: 2026-12-02 (IST)
 
 ## Implementation state
 
@@ -21,8 +21,8 @@ SDK install/build checks from Phase 1 remain deferred until implementation is
 complete, per the user's direction. The live PostgreSQL/Redis readiness gate
 for Phase 2.11 passed on 2026-11-22.
 The MVP deployment model is a single operator per installation, with bootstrap
-and installation-key rotation implemented. Phase 3.1 was approved and its
-provider adapter implementation is recorded below. The MVP knowledge-base
+and installation-key rotation implemented. Phase 3.1 and 3.2 are complete. The
+MVP knowledge-base
 scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
 pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
 `.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
@@ -61,8 +61,10 @@ phase.
 Completed checks:
 
 - Python source compilation for the backend package
-- Latest full backend suite: 155 passed on 2026-12-01 (IST), including the
-  seven new provider tests; the virtual environment uses the project-declared
+- Latest fully passing full backend suite: 155 passed on 2026-12-01 (IST),
+  including the seven Phase 3.1 provider tests. The 2026-12-02 full-suite
+  attempt had 160 passed and one existing pytest temporary-directory setup
+  error under the sandbox. The virtual environment uses the project-declared
   bcrypt 4.x range.
 - Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
   non-reload Windows startup via `python -m app` on 2026-11-29 (IST)
@@ -94,7 +96,7 @@ Backend dependency installation:
 
 Phase 2 (`2.1`–`2.13`) and the Windows Uvicorn/Redis fixes are complete and
 live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
-3.1 is complete; do not start Phase 3.2 until the user approves it.
+3.1 and 3.2 are complete; do not start Phase 3.3 until the user approves it.
 
 ## Tracked work items
 
@@ -1244,7 +1246,71 @@ Remaining work for this task:
 
 Blockers: None.
 
-Next action: Wait for approval before starting Phase 3.2.
+Next action: Phase 3.2 implementation is complete; see the P3.2 entry below.
+
+### P3.2 — LLM service
+
+Status: Complete
+
+Phase: 3.2 LLM service
+
+Last updated: 2026-12-02 (IST)
+
+Completed work:
+
+- User approved implementation of Phase 3.2.
+- Implemented `LLMService` around the injected `LLMProvider` contract. It
+  normalizes system/history messages, composes bot instructions with grounding
+  rules, JSON-quotes retrieved context as untrusted reference data, and enforces
+  the decided 6,000-character context bound.
+- Added a no-match grounding instruction that still permits natural greetings
+  and conversation while preventing unsupported factual claims.
+- Normalizes unexpected provider exceptions to the safe `AIProviderError` and
+  maps that exception to HTTP 502 `AI_PROVIDER_ERROR` without exposing details.
+- Added async client cleanup delegation and focused mocked tests.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `backend/app/integrations/ai_provider.py`
+- `backend/app/core/errors.py`
+- `backend/app/services/llm_service.py`
+- `backend/tests/unit/test_llm_service.py`
+
+Verification:
+
+- Focused LLM service tests: `6 passed`; Phase 3.1 provider regression tests:
+  `7 passed`.
+- Backend Ruff (`ruff check app tests`): passed.
+- Backend mypy (`mypy --config-file pyproject.toml app`): passed with no issues
+  in 46 source files.
+- In-sandbox full-suite attempt: `160 passed`, with one existing
+  `test_build_uvicorn_args_configures_windows_loop_and_app_dir` setup/temporary
+  directory permission error. The requested outside-sandbox retry was rejected,
+  so full-suite verification remains limited.
+- Live checks attempted inside the sandbox on 2026-12-02: `docker info` and
+  `docker compose ps` were denied access to the Docker Desktop named pipe.
+  Read-only connections to PostgreSQL at `localhost:5432` and Redis also failed;
+  no containers were started or stopped.
+- No provider key/model pair is configured for any adapter, so no live LLM API
+  call was made.
+- No checks were retried outside the sandbox.
+
+Remaining work for this task:
+
+- None for Phase 3.2 implementation.
+- Live runtime verification remains deferred until Docker services are reachable
+  from the sandbox and the user signals readiness.
+
+Blockers: One existing full-suite test could not access its temporary directory
+under the sandbox; the outside-sandbox retry was rejected. The sandbox also
+cannot access the Docker pipe or local PostgreSQL/Redis ports, and no provider
+credentials are configured. No implementation test failed.
+
+Next action: Retry live verification only after Docker services are reachable
+from the sandbox and a provider key/model are configured; wait for separate
+approval before Phase 3.3.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 

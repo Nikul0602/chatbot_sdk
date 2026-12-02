@@ -1,8 +1,11 @@
 """Shared contract and safe helpers for asynchronous AI provider adapters."""
 
 from __future__ import annotations
+
 from typing import Literal, Protocol, TypedDict
+
 from pydantic import SecretStr
+
 from app.core.config import Settings, get_settings
 
 
@@ -28,7 +31,6 @@ class AssistantChatMessage(TypedDict):
 
 
 ChatMessage = SystemChatMessage | UserChatMessage | AssistantChatMessage
-ConversationMessage = UserChatMessage | AssistantChatMessage
 
 
 class LLMProvider(Protocol):
@@ -74,11 +76,11 @@ def require_provider_config(
 
 def prepare_chat_request(
     messages: list[ChatMessage], system_prompt: str | None
-) -> tuple[str | None, list[ConversationMessage]]:
+) -> tuple[str | None, list[ChatMessage]]:
     """Separate system instructions from the user/assistant conversation history."""
 
     system_messages = [system_prompt] if system_prompt is not None else []
-    conversation: list[ConversationMessage] = []
+    conversation: list[ChatMessage] = []
 
     for message in messages:
         role = message.get("role")

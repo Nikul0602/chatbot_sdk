@@ -588,7 +588,11 @@ limits are enforced end-to-end.
 - [x] Add focused tests with mocked SDK clients and fake credentials
 
 #### 3.2 LLM service
-- [ ] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats history, system prompt, and retrieved knowledge context for the provider, handles provider errors → raises `AI_PROVIDER_ERROR`
+- [x] Implement `app/services/llm_service.py` — wraps `LLMProvider`, formats
+  history, system prompt, and retrieved knowledge context for the provider, and
+  raises `AI_PROVIDER_ERROR` through the normalized 502 response handler
+- [x] Add focused tests for prompt/context formatting, no-match grounding,
+  context bounds, provider failure sanitization, and client cleanup
 
 #### 3.3 Knowledge-base ingestion and retrieval
 - [x] Before coding, decide and record: the secure operator-only ingestion/management path (for example, a protected API or local CLI); supported source formats and size limits; embedding provider/model and settings; durable content/index storage; chunking and retrieval behavior; source metadata and no-match behavior; and update, delete, and reindex semantics

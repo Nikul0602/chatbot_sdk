@@ -1254,7 +1254,7 @@ Status: Complete
 
 Phase: 3.2 LLM service
 
-Last updated: 2026-12-02 (IST)
+Last updated: 2026-12-03 (IST)
 
 Completed work:
 
@@ -1280,37 +1280,27 @@ Files changed:
 
 Verification:
 
-- Focused LLM service tests: `6 passed`; Phase 3.1 provider regression tests:
-  `7 passed`.
+- Focused LLM service and Phase 3.1 provider regression tests (`tests/unit/test_llm_service.py tests/unit/test_ai_provider.py`): `13 passed in 4.68s`.
+- Full backend suite (`pytest -p no:cacheprovider -q`): `161 passed in 5.45s`.
 - Backend Ruff (`ruff check app tests`): passed.
 - Backend mypy (`mypy --config-file pyproject.toml app`): passed with no issues
   in 46 source files.
-- In-sandbox full-suite attempt: `160 passed`, with one existing
-  `test_build_uvicorn_args_configures_windows_loop_and_app_dir` setup/temporary
-  directory permission error. The requested outside-sandbox retry was rejected,
-  so full-suite verification remains limited.
-- Live checks attempted inside the sandbox on 2026-12-02: `docker info` and
-  `docker compose ps` were denied access to the Docker Desktop named pipe.
-  Read-only connections to PostgreSQL at `localhost:5432` and Redis also failed;
-  no containers were started or stopped.
-- No provider key/model pair is configured for any adapter, so no live LLM API
-  call was made.
-- No checks were retried outside the sandbox.
+- Live Docker PostgreSQL 16, Redis 7, and FastAPI smoke flow (2026-12-03):
+  `GET /api/v1/health` (`200`), `AIProviderError` 502 handler registration,
+  `POST /api/v1/auth/session_token`, `POST /api/v1/conversations`,
+  `GET /api/v1/conversations/{id}/messages`,
+  `POST /api/v1/auth/session_token/refresh`, `DELETE /api/v1/auth/session`
+  (`204`), and revoked-token rejection (`401`) all passed.
+- No provider key/model pair is configured for any adapter in `.env`, so no
+  live LLM API call was made.
 
 Remaining work for this task:
 
 - None for Phase 3.2 implementation.
-- Live runtime verification remains deferred until Docker services are reachable
-  from the sandbox and the user signals readiness.
 
-Blockers: One existing full-suite test could not access its temporary directory
-under the sandbox; the outside-sandbox retry was rejected. The sandbox also
-cannot access the Docker pipe or local PostgreSQL/Redis ports, and no provider
-credentials are configured. No implementation test failed.
+Blockers: None for Phase 3.2 (no live LLM provider credentials are configured).
 
-Next action: Retry live verification only after Docker services are reachable
-from the sandbox and a provider key/model are configured; wait for separate
-approval before Phase 3.3.
+Next action: Wait for separate user approval before starting Phase 3.3.
 
 ### PLAN-ANON-SESSION-001 — Anonymous external-session lifecycle
 
@@ -1422,11 +1412,11 @@ Next action: Use this rule for the next approved implementation sub-phase.
 
 ### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
 
-Status: Technical design decided and recorded; implementation pending approval
+Status: Implementation written; verification pending
 
-Phase: MVP scope / planned Phase 3.3
+Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
-Last updated: 2026-11-29 (IST)
+Last updated: 2026-12-03 (IST)
 
 Completed work:
 
@@ -1444,35 +1434,76 @@ Completed work:
   `Vector(1024)`), `.txt`/`.md`/`.pdf`/`.json` ingestion and size limits,
   structure-aware chunking, cosine similarity retrieval, LLM grounding on
   no-match, and transactional update/delete/reindex semantics.
+- Implemented Phase 3.3 (`2026-12-03`, user-approved):
+  - Updated `docker-compose.yml` to `pgvector/pgvector:pg16`, added `pgvector`
+    and `pypdf` runtime dependencies (plus optional `[local-embeddings]` extra),
+    installed `pgvector` and `pypdf` into the repository `venv`, and added KB
+    and embedding settings to `Settings` and both `.env.example` files.
+  - Added `KnowledgeDocument` and `KnowledgeChunk` (`Vector(1024)` + cosine HNSW
+    index) models, `backend/app/schemas/knowledge.py`, Alembic migration
+    `20261203_03_add_knowledge_base_tables.py`, and `KnowledgeRepository`
+    (with `hnsw.iterative_scan` and strict `bot_id` filtering).
+  - Implemented `EmbeddingProvider` (`OpenAIEmbeddingProvider`,
+    `GeminiEmbeddingProvider`, `OpenAICompatibleEmbeddingProvider`, and
+    `Qwen3LocalEmbeddingProvider`) standardized on 1024 dimensions with Qwen3
+    query instruction framing and safe error handling.
+  - Implemented `.txt`, `.md`, `.pdf` (`pypdf`), and `.json` validation and
+    structure-aware chunking in `app/services/knowledge_chunking.py`.
+  - Implemented `KnowledgeService`, `get_operator_user`, protected HTTP routes
+    (`/api/v1/bots/{bot_id}/knowledge/...`), and `python -m app.kb` CLI.
+  - Added focused unit and integration tests for embedding providers,
+    chunking/validation, service/repository/CLI behavior, and operator API
+    isolation; updated `test_database.py` and `test_config.py`.
 
 Files changed:
 
-- `MASTER_IMPLEMENTATION_PLAN.md`
-- `README.md`
-- `docs/agent-context/DECISIONS.md`
-- `docs/agent-context/PROJECT.md`
+- `docker-compose.yml`
+- `backend/pyproject.toml`
+- `requirements.txt`
+- `.env.example`
+- `backend/.env.example`
+- `backend/app/core/config.py`
+- `backend/app/models/__init__.py`
+- `backend/app/models/bot.py`
+- `backend/app/models/knowledge.py`
+- `backend/app/schemas/knowledge.py`
+- `backend/app/migrations/versions/20261203_03_add_knowledge_base_tables.py`
+- `backend/app/database/repositories/knowledge_repository.py`
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/services/knowledge_chunking.py`
+- `backend/app/services/knowledge_service.py`
+- `backend/app/api/dependencies.py`
+- `backend/app/api/router.py`
+- `backend/app/api/v1/knowledge.py`
+- `backend/app/kb.py`
+- `backend/tests/unit/test_config.py`
+- `backend/tests/unit/test_database.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `backend/tests/unit/test_knowledge_chunking.py`
+- `backend/tests/unit/test_knowledge_service.py`
+- `backend/tests/integration/test_knowledge_api.py`
 - `docs/agent-context/STATUS.md`
-- `Chatbot SDK Revised Project Review and Next Steps.md` (subsequently removed in `DOC-CLEANUP-001`)
 
 Verification:
 
-- Reviewed Phase 3 numbering, MVP acceptance criteria, status references, and
-  the removal of RAG from the v0.4 roadmap; `git diff --check` passed.
-- Recorded the user-approved Phase 3.3 technical design across `DECISIONS.md`,
-  `PROJECT.md`, `STATUS.md`, and `MASTER_IMPLEMENTATION_PLAN.md`.
-- No KB code or KB tests were run yet; implementation starts only when the
-  relevant Phase 3 sub-phases are approved.
+- Installed `pgvector` (0.5.1) and `pypdf` (7.2.0) into `venv`; `pip check`
+  passed (`No broken requirements found`).
+- Test suite, Ruff, Mypy, and live `pgvector` migration/retrieval checks have
+  not been run yet (deferred per user instruction to run tests after
+  implementation is complete).
 
 Remaining work for this task:
 
-- Implement Phase 3.3 knowledge-base schema/migration, ingestion, retrieval,
-  CLI/API, and mocked tests after Phase 3.1–3.2 (or explicit Phase 3.3 approval).
+- Run focused and full `pytest`, `ruff`, and `mypy` checks.
+- Recreate/start PostgreSQL with `pgvector/pgvector:pg16`, run `alembic upgrade
+  head` for `20261203_03`, and verify live `pgvector` HNSW retrieval and
+  `MASTER_IMPLEMENTATION_PLAN.md` Phase 3.3 checklist sign-off.
 
-Blockers: Implementation has not yet been requested/approved (Phase 3.1–3.2
-precede Phase 3.3 in plan order).
+Blockers: None (verification execution deferred until requested by user).
 
-Next action: Confirm whether to begin Phase 3 sequentially with Phase 3.1
-(AI provider adapter).
+Next action: Run the Phase 3.3 unit/integration tests, Ruff, Mypy, and live
+`pgvector` migration checks, then update `STATUS.md` and
+`MASTER_IMPLEMENTATION_PLAN.md` checkboxes.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

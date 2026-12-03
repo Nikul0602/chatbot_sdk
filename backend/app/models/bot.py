@@ -14,6 +14,7 @@ from app.database.base import Base
 
 if TYPE_CHECKING:
     from app.models.conversation import Conversation
+    from app.models.knowledge import KnowledgeDocument
     from app.models.user import User
 
 
@@ -41,3 +42,8 @@ class Bot(Base):
 
     owner: Mapped[User] = relationship(back_populates="bots")
     conversations: Mapped[list[Conversation]] = relationship(back_populates="bot")
+    knowledge_documents: Mapped[list[KnowledgeDocument]] = relationship(
+        back_populates="bot",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )

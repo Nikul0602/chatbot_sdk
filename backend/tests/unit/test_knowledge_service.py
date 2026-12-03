@@ -1,0 +1,515 @@
+"""Focused tests for KB ingestion, updates, delete, reindex, retrieval, and isolation."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
+import pytest
+from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.database.repositories.knowledge_repository import KnowledgeRepository, RetrievedChunkRow
+from app.integrations.ai_provider import AIProviderError
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
+from app.services import knowledge_service as kb_service_module
+from app.services.knowledge_service import (
+    KnowledgeDocumentConflictError,
+    KnowledgeDocumentNotFoundError,
+    KnowledgeLimitExceededError,
+    KnowledgeService,
+)
+
+
+def _settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "_env_file": None,
+        "database_url": "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/chatbot",
+        "redis_url": "redis://127.0.0.1:6379/0",
+        "operator_email": "operator@example.com",
+        "jwt_secret": "j" * 32,
+        "session_token_secret": "s" * 32,
+        "allowed_origins": ["https://example.test"],
+        "openai_api_key": SecretStr("test-key"),
+    }
+    values.update(overrides)
+    return Settings(**values)  # type: ignore[arg-type]
+
+
+class FakeEmbeddingProvider:
+    def __init__(self, model_name: str = "fake-embed-v1", *, fail: bool = False) -> None:
+        self._model = model_name
+        self.fail = fail
+        self.calls: list[tuple[list[str], str]] = []
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    async def embed_texts(self, texts, *, task_type="document"):
+        self.calls.append((list(texts), task_type))
+        if self.fail:
+            raise AIProviderError("Embedding provider request failed.")
+        return [[0.25] * 1024 for _ in texts]
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _fake_session(bot_present: bool = True) -> SimpleNamespace:
+    return SimpleNamespace(
+        scalar=AsyncMock(return_value=SimpleNamespace(id=uuid4()) if bot_present else None),
+        rollback=AsyncMock(),
+        commit=AsyncMock(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_ingest_computes_embeddings_before_db_write_and_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    session = _fake_session()
+    events: list[str] = []
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def get_document_by_filename(self, *_args: object) -> None:
+            return None
+
+        async def count_documents_for_bot(self, *_args: object) -> int:
+            return 0
+
+        async def count_chunks_for_bot(self, *_args: object, **_kwargs: object) -> int:
+            return 0
+
+        async def create_document_with_chunks(self, **kwargs: object) -> SimpleNamespace:
+            events.append("db_write")
+            return SimpleNamespace(id=uuid4(), **kwargs)
+
+    class RecordingProvider(FakeEmbeddingProvider):
+        async def embed_texts(self, texts, *, task_type="document"):
+            events.append("embed")
+            return await super().embed_texts(texts, task_type=task_type)
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    provider = RecordingProvider()
+
+    doc = await KnowledgeService(_settings()).create_document(
+        session, bot_id, "faq.txt", b"Returns take 30 days.", provider
+    )
+
+    assert events == ["embed", "db_write"]
+    assert doc.chunk_count == 1
+    session.rollback.assert_awaited_once()
+    session.commit.assert_awaited_once()
+
+    # Failing embedding leaves zero DB writes and zero commits.
+    events.clear()
+    failing_session = _fake_session()
+    failing_provider = RecordingProvider(fail=True)
+    with pytest.raises(AIProviderError):
+        await KnowledgeService(_settings()).create_document(
+            failing_session, bot_id, "faq.txt", b"Returns take 30 days.", failing_provider
+        )
+    assert events == ["embed"]
+    failing_session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_is_idempotent_and_preserves_prior_chunks_on_embedding_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    doc_id = uuid4()
+    from app.services.knowledge_chunking import compute_content_sha256
+
+    existing_doc = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="policy.txt",
+        source_format="txt",
+        raw_content="Same policy.",
+        content_sha256=compute_content_sha256("Same policy."),
+        embedding_model="fake-embed-v1",
+        document_metadata={"env": "prod"},
+        chunk_count=1,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+    replace_mock = AsyncMock()
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def get_document(self, req_bot: UUID, req_doc: UUID) -> KnowledgeDocument | None:
+            return existing_doc if (req_bot == bot_id and req_doc == doc_id) else None
+
+        async def get_document_by_filename(self, *_args: object) -> None:
+            return None
+
+        async def count_chunks_for_bot(self, *_args: object, **_kwargs: object) -> int:
+            return 0
+
+        replace_document_with_chunks = replace_mock
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    provider = FakeEmbeddingProvider()
+    session = _fake_session()
+
+    # Identical content + metadata + model -> idempotent no-op.
+    unchanged = await KnowledgeService(_settings()).update_document(
+        session,
+        bot_id,
+        doc_id,
+        "policy.txt",
+        b"Same policy.",
+        provider,
+        metadata={"env": "prod"},
+    )
+    assert unchanged is existing_doc
+    assert provider.calls == []
+    replace_mock.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+    # Modified content with failing embeddings -> prior document/chunks untouched.
+    provider.fail = True
+    with pytest.raises(AIProviderError):
+        await KnowledgeService(_settings()).update_document(
+            session,
+            bot_id,
+            doc_id,
+            "policy.txt",
+            b"Updated policy.",
+            provider,
+            metadata={"env": "prod"},
+        )
+    replace_mock.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_ingest_enforces_bot_document_and_chunk_limits_and_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    session = _fake_session()
+    state = {"by_name": None, "doc_count": 200, "chunk_count": 0}
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def get_document_by_filename(self, *_args: object):
+            return state["by_name"]
+
+        async def count_documents_for_bot(self, *_args: object) -> int:
+            return int(state["doc_count"])
+
+        async def count_chunks_for_bot(self, *_args: object, **_kwargs: object) -> int:
+            return int(state["chunk_count"])
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    provider = FakeEmbeddingProvider()
+
+    with pytest.raises(KnowledgeLimitExceededError, match="maximum of 200 documents"):
+        await KnowledgeService(_settings()).create_document(
+            session, bot_id, "doc.txt", b"Hello", provider
+        )
+
+    state["doc_count"] = 1
+    state["chunk_count"] = 10_000
+    with pytest.raises(KnowledgeLimitExceededError, match="10000-chunk limit"):
+        await KnowledgeService(_settings()).create_document(
+            session, bot_id, "doc.txt", b"Hello", provider
+        )
+
+    state["by_name"] = SimpleNamespace(id=uuid4())
+    with pytest.raises(KnowledgeDocumentConflictError):
+        await KnowledgeService(_settings()).create_document(
+            session, bot_id, "doc.txt", b"Hello", provider
+        )
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_delete_document_is_bot_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot_a = uuid4()
+    bot_b = uuid4()
+    doc_id = uuid4()
+    deleted_calls: list[tuple[UUID, UUID]] = []
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def delete_document(self, req_bot: UUID, req_doc: UUID) -> bool:
+            deleted_calls.append((req_bot, req_doc))
+            return req_bot == bot_a and req_doc == doc_id
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    session = _fake_session()
+
+    with pytest.raises(KnowledgeDocumentNotFoundError):
+        await KnowledgeService(_settings()).delete_document(session, bot_b, doc_id)
+    session.commit.assert_not_awaited()
+
+    await KnowledgeService(_settings()).delete_document(session, bot_a, doc_id)
+    assert deleted_calls == [(bot_b, doc_id), (bot_a, doc_id)]
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reindex_processes_each_document_in_independent_transactions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    doc1 = KnowledgeDocument(
+        id=uuid4(),
+        bot_id=bot_id,
+        filename="good.txt",
+        source_format="txt",
+        raw_content="Valid text.",
+        content_sha256="a" * 64,
+        embedding_model="old-model",
+        document_metadata={},
+        chunk_count=1,
+    )
+    doc2 = KnowledgeDocument(
+        id=uuid4(),
+        bot_id=bot_id,
+        filename="bad.txt",
+        source_format="txt",
+        raw_content="Fails embedding.",
+        content_sha256="b" * 64,
+        embedding_model="old-model",
+        document_metadata={},
+        chunk_count=1,
+    )
+    sessions_created: list[SimpleNamespace] = []
+
+    class FakeSessionCtx:
+        def __init__(self) -> None:
+            self.sess = _fake_session()
+            sessions_created.append(self.sess)
+
+        async def __aenter__(self) -> SimpleNamespace:
+            return self.sess
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def list_documents_for_bot(self, *_args: object) -> list[KnowledgeDocument]:
+            return [doc1, doc2]
+
+        async def count_chunks_for_bot(self, *_args: object, **_kwargs: object) -> int:
+            return 0
+
+        async def get_document(self, _bot: UUID, req_id: UUID) -> KnowledgeDocument | None:
+            return doc1 if req_id == doc1.id else doc2
+
+        async def replace_document_with_chunks(self, doc: KnowledgeDocument, **_kwargs: object):
+            return doc
+
+    class SelectiveFailProvider(FakeEmbeddingProvider):
+        async def embed_texts(self, texts, *, task_type="document"):
+            if any("Fails" in t for t in texts):
+                raise AIProviderError("Embedding provider request failed.")
+            return await super().embed_texts(texts, task_type=task_type)
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    summary = await KnowledgeService(_settings()).reindex_bot(
+        bot_id,
+        SelectiveFailProvider("new-model"),
+        session_factory=lambda: FakeSessionCtx(),  # type: ignore[arg-type]
+    )
+
+    assert summary.total_documents == 2
+    assert summary.reindexed_count == 1
+    assert summary.failed_count == 1
+    assert [r.status for r in summary.results] == ["reindexed", "failed"]
+    assert sessions_created[1].commit.await_count == 1
+    assert len(sessions_created) == 2
+
+
+@pytest.mark.asyncio
+async def test_retrieval_skips_empty_kb_fails_closed_for_indexed_kb_and_bounds_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    doc_id = uuid4()
+    state: dict[str, object] = {"has_chunks": False, "rows": []}
+
+    class FakeRepo:
+        def __init__(self, _session: object) -> None:
+            pass
+
+        async def has_indexed_chunks(self, *_args: object) -> bool:
+            return bool(state["has_chunks"])
+
+        async def search_similar_chunks(self, *_args: object, **_kwargs: object):
+            return state["rows"]
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", FakeRepo)
+    provider = FakeEmbeddingProvider()
+    session = _fake_session()
+
+    # Zero-document bot skips query embedding completely.
+    empty = await KnowledgeService(_settings()).retrieve_relevant_context(
+        session, bot_id, "hello", provider
+    )
+    assert empty.chunks == []
+    assert empty.formatted_context is None
+    assert provider.calls == []
+
+    # Indexed bot fails closed when query embedding fails.
+    state["has_chunks"] = True
+    provider.fail = True
+    with pytest.raises(AIProviderError):
+        await KnowledgeService(_settings()).retrieve_relevant_context(
+            session, bot_id, "refund policy", provider
+        )
+
+    # Indexed bot formats source headers and caps context characters.
+    provider.fail = False
+    state["rows"] = [
+        RetrievedChunkRow(
+            chunk=KnowledgeChunk(
+                id=uuid4(),
+                document_id=doc_id,
+                bot_id=bot_id,
+                chunk_index=0,
+                content="A" * 60,
+                embedding=[0.1] * 1024,
+                chunk_metadata={"heading_breadcrumb": "Returns", "page_number": 2},
+            ),
+            filename="handbook.md",
+            source_format="md",
+            similarity=0.88,
+        ),
+        RetrievedChunkRow(
+            chunk=KnowledgeChunk(
+                id=uuid4(),
+                document_id=doc_id,
+                bot_id=bot_id,
+                chunk_index=1,
+                content="B" * 200,
+                embedding=[0.1] * 1024,
+                chunk_metadata={},
+            ),
+            filename="handbook.md",
+            source_format="md",
+            similarity=0.72,
+        ),
+    ]
+    bounded = await KnowledgeService(
+        _settings(kb_retrieval_max_context_chars=140)
+    ).retrieve_relevant_context(session, bot_id, "returns", provider)
+    assert len(bounded.chunks) == 1
+    assert bounded.formatted_context is not None
+    assert "[Source: handbook.md | Section: Returns | Page: 2]" in bounded.formatted_context
+    assert len(bounded.formatted_context) <= 140
+
+
+@pytest.mark.asyncio
+async def test_repository_search_sql_enforces_bot_id_cosine_threshold_and_iterative_scan() -> None:
+    executed: list[object] = []
+
+    class RecordingSession:
+        async def execute(self, statement: object) -> SimpleNamespace:
+            executed.append(statement)
+            return SimpleNamespace(all=lambda: [])
+
+    bot_id = uuid4()
+    repo = KnowledgeRepository(RecordingSession())  # type: ignore[arg-type]
+    rows = await repo.search_similar_chunks(
+        bot_id, [0.1] * 1024, top_k=5, min_similarity=0.30
+    )
+
+    assert rows == []
+    assert len(executed) == 2
+    assert "SET LOCAL hnsw.iterative_scan = relaxed_order" in str(executed[0])
+    compiled_sql = str(executed[1])
+    assert "knowledge_chunks.bot_id = :bot_id_1" in compiled_sql
+    assert "knowledge_documents.bot_id = :bot_id_2" in compiled_sql
+    assert "knowledge_chunks.embedding <=>" in compiled_sql
+    assert "LIMIT :param_1" in compiled_sql
+
+
+def test_kb_cli_dispatches_commands_and_disposes_engine(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from app import kb as kb_cli
+
+    bot_id = uuid4()
+    doc_id = uuid4()
+    now = datetime.now(UTC)
+    sample_doc = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="notes.txt",
+        source_format="txt",
+        raw_content="CLI text",
+        content_sha256="c" * 64,
+        embedding_model="fake-embed-v1",
+        document_metadata={},
+        chunk_count=1,
+        created_at=now,
+        updated_at=now,
+    )
+    sample_file = tmp_path / "notes.txt"
+    sample_file.write_text("CLI text", encoding="utf-8")
+
+    class FakeSessionCtx:
+        async def __aenter__(self) -> SimpleNamespace:
+            return SimpleNamespace()
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    fake_dispose = AsyncMock()
+    monkeypatch.setattr(kb_cli, "get_settings", lambda: _settings(embedding_provider="openai"))
+    monkeypatch.setattr(kb_cli, "get_session_factory", lambda: (lambda: FakeSessionCtx()))
+    monkeypatch.setattr(kb_cli, "get_engine", lambda: SimpleNamespace(dispose=fake_dispose))
+    monkeypatch.setattr(kb_cli, "create_embedding_provider", lambda _s: FakeEmbeddingProvider())
+
+    class FakeCLIService:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        async def list_documents(self, *_args: object, **_kwargs: object):
+            return [sample_doc]
+
+        async def create_document(self, *_args: object, **_kwargs: object):
+            return sample_doc
+
+        async def delete_document(self, *_args: object, **_kwargs: object) -> None:
+            return None
+
+        async def reindex_bot(self, *_args: object, **_kwargs: object):
+            return SimpleNamespace(
+                failed_count=0,
+                model_dump=lambda **_kw: {"reindexed_count": 1, "failed_count": 0},
+            )
+
+        async def retrieve_relevant_context(self, *_args: object, **_kwargs: object):
+            return SimpleNamespace(model_dump=lambda **_kw: {"chunks": [], "formatted_context": None})
+
+    monkeypatch.setattr(kb_cli, "KnowledgeService", FakeCLIService)
+
+    assert kb_cli.main(["ingest", "--bot-id", str(bot_id), str(sample_file)]) == 0
+    assert "notes.txt" in capsys.readouterr().out
+    assert kb_cli.main(["list", "--bot-id", str(bot_id)]) == 0
+    assert kb_cli.main(["reindex", "--bot-id", str(bot_id)]) == 0
+    assert kb_cli.main(["query", "--bot-id", str(bot_id), "hello"]) == 0
+    assert kb_cli.main(["delete", "--bot-id", str(bot_id), "--document-id", str(doc_id)]) == 0
+    assert fake_dispose.await_count == 5

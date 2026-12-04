@@ -1416,7 +1416,7 @@ Status: Implementation written; verification pending
 
 Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
-Last updated: 2026-12-03 (IST)
+Last updated: 2026-12-04 (IST)
 
 Completed work:
 
@@ -1454,6 +1454,8 @@ Completed work:
   - Added focused unit and integration tests for embedding providers,
     chunking/validation, service/repository/CLI behavior, and operator API
     isolation; updated `test_database.py` and `test_config.py`.
+  - Corrected malformed `AsyncMock`/`SimpleNamespace` nesting in the
+    embedding-provider dimension-validation test.
 
 Files changed:
 
@@ -1488,9 +1490,9 @@ Verification:
 
 - Installed `pgvector` (0.5.1) and `pypdf` (7.2.0) into `venv`; `pip check`
   passed (`No broken requirements found`).
-- Test suite, Ruff, Mypy, and live `pgvector` migration/retrieval checks have
-  not been run yet (deferred per user instruction to run tests after
-  implementation is complete).
+- Repository-wide `ruff check .` passed after the syntax correction.
+- Full test suite, Mypy, and live `pgvector` migration/retrieval checks remain
+  unrun pending Phase 3.3 verification.
 
 Remaining work for this task:
 

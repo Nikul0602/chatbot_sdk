@@ -224,7 +224,8 @@ class KnowledgeService:
         doc_count = await repo.count_documents_for_bot(bot_id)
         if doc_count >= self._settings.kb_max_documents_per_bot:
             raise KnowledgeLimitExceededError(
-                f"Bot already has the maximum of {self._settings.kb_max_documents_per_bot} documents."
+                f"Bot already has the maximum of "
+                f"{self._settings.kb_max_documents_per_bot} documents."
             )
 
         existing_chunks = await repo.count_chunks_for_bot(bot_id)

@@ -165,7 +165,11 @@ async def test_embedding_provider_sanitizes_errors_and_validates_dimensions(
     sentinel_secret = "super-secret-embed-key"
     bad_dim_client = SimpleNamespace(
         embeddings=SimpleNamespace(
-            create=AsyncMock(return_value=SimpleNamespace(data=[SimpleNamespace(embedding=[0.1, 0.2])]))
+            create=AsyncMock(
+                return_value=SimpleNamespace(
+                    data=[SimpleNamespace(embedding=[0.1, 0.2])]
+                )
+            ),
         ),
         close=AsyncMock(),
     )

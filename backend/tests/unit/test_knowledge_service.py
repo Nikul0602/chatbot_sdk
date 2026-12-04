@@ -502,7 +502,12 @@ def test_kb_cli_dispatches_commands_and_disposes_engine(
             )
 
         async def retrieve_relevant_context(self, *_args: object, **_kwargs: object):
-            return SimpleNamespace(model_dump=lambda **_kw: {"chunks": [], "formatted_context": None})
+            return SimpleNamespace(
+                model_dump=lambda **_kw: {
+                    "chunks": [], 
+                    "formatted_context": None,
+                    }
+                )
 
     monkeypatch.setattr(kb_cli, "KnowledgeService", FakeCLIService)
 

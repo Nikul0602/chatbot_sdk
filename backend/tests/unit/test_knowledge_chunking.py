@@ -53,7 +53,7 @@ def test_markdown_preserves_heading_breadcrumbs_and_enforces_chunk_bounds() -> N
         f"{long_para}\n\n"
         "## Billing\n\n"
         "Invoices are sent monthly.\n"
-    ).encode("utf-8")
+    ).encode()
 
     parsed = parse_and_chunk_bytes(
         "handbook.md",

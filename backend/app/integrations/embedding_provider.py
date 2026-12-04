@@ -89,7 +89,7 @@ def _format_qwen_inputs(
 def _load_sentence_transformer_class() -> type[Any]:
     try:
         module = import_module("sentence_transformers")
-        return getattr(module, "SentenceTransformer")  # type: ignore[no-any-return]
+        return module.SentenceTransformer  # type: ignore[no-any-return]
     except (ImportError, AttributeError) as exc:
         raise AIProviderConfigurationError(
             "Local Qwen3 embeddings require the optional [local-embeddings] dependency."

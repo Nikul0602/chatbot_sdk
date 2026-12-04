@@ -1412,7 +1412,7 @@ Next action: Use this rule for the next approved implementation sub-phase.
 
 ### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
 
-Status: Implementation written; verification pending
+Status: Implementation written; backend checks passed locally; hosted run pending
 
 Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
@@ -1456,6 +1456,10 @@ Completed work:
     isolation; updated `test_database.py` and `test_config.py`.
   - Corrected malformed `AsyncMock`/`SimpleNamespace` nesting in the
     embedding-provider dimension-validation test.
+  - Resolved the five CI Mypy errors by removing an obsolete `type: ignore`
+    and explicitly typing the repository's selected result rows.
+  - Fixed two backend test failures involving the fake document's `chunk_count`
+    and a SQLAlchemy-version-specific bind parameter name.
 
 Files changed:
 
@@ -1490,21 +1494,29 @@ Verification:
 
 - Installed `pgvector` (0.5.1) and `pypdf` (7.2.0) into `venv`; `pip check`
   passed (`No broken requirements found`).
-- Repository-wide `ruff check .` passed after the syntax correction.
-- Full test suite, Mypy, and live `pgvector` migration/retrieval checks remain
-  unrun pending Phase 3.3 verification.
+- CI Ruff command, `ruff check app tests`: passed.
+- Mypy 1.20.2, `mypy --no-incremental app`: passed with no issues in 54 source
+  files. The temporary Python 3.12 environment used Mypy's source distribution
+  because Windows Application Control blocked the compiled wheel.
+- Backend test suite, `pytest -q`: 186 passed.
+- `git diff --check`: passed.
+- The supplied GitHub run screenshot showed the SDK job passing and the backend
+  Mypy job failing with the five errors now fixed; the hosted workflow has not
+  been rerun against these changes.
 
 Remaining work for this task:
 
-- Run focused and full `pytest`, `ruff`, and `mypy` checks.
 - Recreate/start PostgreSQL with `pgvector/pgvector:pg16`, run `alembic upgrade
   head` for `20261203_03`, and verify live `pgvector` HNSW retrieval and
   `MASTER_IMPLEMENTATION_PLAN.md` Phase 3.3 checklist sign-off.
+- Rerun the GitHub-hosted workflow after these changes are committed and pushed
+  or included in a pull request.
 
-Blockers: None (verification execution deferred until requested by user).
+Blockers: Hosted workflow rerun requires a push or pull request; live `pgvector`
+verification remains pending.
 
-Next action: Run the Phase 3.3 unit/integration tests, Ruff, Mypy, and live
-`pgvector` migration checks, then update `STATUS.md` and
+Next action: Rerun the hosted workflow after a push or pull request, then perform
+the live `pgvector` migration and retrieval checks and update
 `MASTER_IMPLEMENTATION_PLAN.md` checkboxes.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents

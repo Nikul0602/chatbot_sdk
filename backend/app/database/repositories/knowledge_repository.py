@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, text
@@ -209,6 +210,7 @@ class KnowledgeRepository:
             .limit(top_k)
         )
         result = await self._session.execute(statement)
+        rows = cast(Sequence[tuple[KnowledgeChunk, str, str, float]], result.all())
         return [
             RetrievedChunkRow(
                 chunk=chunk,
@@ -216,7 +218,7 @@ class KnowledgeRepository:
                 source_format=source_format,
                 similarity=float(sim),
             )
-            for chunk, filename, source_format, sim in result.all()
+            for chunk, filename, source_format, sim in rows
         ]
 
     def _add_chunk_rows(

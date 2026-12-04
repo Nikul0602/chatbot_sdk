@@ -89,7 +89,7 @@ async def test_ingest_computes_embeddings_before_db_write_and_fails_cleanly(
 
         async def create_document_with_chunks(self, **kwargs: object) -> SimpleNamespace:
             events.append("db_write")
-            return SimpleNamespace(id=uuid4(), **kwargs)
+            return SimpleNamespace(id=uuid4(), chunk_count=1, **kwargs)
 
     class RecordingProvider(FakeEmbeddingProvider):
         async def embed_texts(self, texts, *, task_type="document"):
@@ -442,7 +442,7 @@ async def test_repository_search_sql_enforces_bot_id_cosine_threshold_and_iterat
     assert "knowledge_chunks.bot_id = :bot_id_1" in compiled_sql
     assert "knowledge_documents.bot_id = :bot_id_2" in compiled_sql
     assert "knowledge_chunks.embedding <=>" in compiled_sql
-    assert "LIMIT :param_1" in compiled_sql
+    assert "LIMIT :param_" in compiled_sql
 
 
 def test_kb_cli_dispatches_commands_and_disposes_engine(

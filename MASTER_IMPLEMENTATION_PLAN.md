@@ -596,11 +596,11 @@ limits are enforced end-to-end.
 
 #### 3.3 Knowledge-base ingestion and retrieval
 - [x] Before coding, decide and record: the secure operator-only ingestion/management path (for example, a protected API or local CLI); supported source formats and size limits; embedding provider/model and settings; durable content/index storage; chunking and retrieval behavior; source metadata and no-match behavior; and update, delete, and reindex semantics
-- [ ] Define bot-scoped knowledge-document and indexed-chunk contracts; add required database migration and repository operations
-- [ ] Implement validated ingestion and indexing for the selected source formats, with safe handling of partial failures and reindexing
-- [ ] Implement retrieval that searches only the requested bot's knowledge base and returns bounded relevant passages with source metadata
-- [ ] Keep operator management access server-side; do not expose installation credentials or provider keys through the SDK
-- [ ] Add focused tests for validation, indexing failures, update/delete/reindex, retrieval, no-match behavior, and strict cross-bot isolation; mock embedding and index dependencies
+- [x] Define bot-scoped knowledge-document and indexed-chunk contracts; add required database migration and repository operations
+- [x] Implement validated ingestion and indexing for the selected source formats, with safe handling of partial failures and reindexing
+- [x] Implement retrieval that searches only the requested bot's knowledge base and returns bounded relevant passages with source metadata
+- [x] Keep operator management access server-side; do not expose installation credentials or provider keys through the SDK
+- [x] Add focused tests for validation, indexing failures, update/delete/reindex, retrieval, no-match behavior, and strict cross-bot isolation; mock embedding and index dependencies
 
 **Deliverable:** The operator can manage a bot's knowledge through the selected secure workflow, and backend retrieval returns only relevant content indexed for that bot.
 

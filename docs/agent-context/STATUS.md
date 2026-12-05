@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-02 (IST)
+Last updated: 2026-12-05 (IST)
 
 ## Implementation state
 
@@ -26,8 +26,9 @@ MVP knowledge-base
 scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
 pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
 `.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
-`DECISIONS.md`; knowledge-base implementation remains pending its approved
-phase.
+`DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
+migration/retrieval verification are complete; the hosted workflow rerun is
+pending.
 
 ### Observed Phase 1 progress
 
@@ -61,11 +62,10 @@ phase.
 Completed checks:
 
 - Python source compilation for the backend package
-- Latest fully passing full backend suite: 155 passed on 2026-12-01 (IST),
-  including the seven Phase 3.1 provider tests. The 2026-12-02 full-suite
-  attempt had 160 passed and one existing pytest temporary-directory setup
-  error under the sandbox. The virtual environment uses the project-declared
-  bcrypt 4.x range.
+- Latest fully passing full backend suite: 186 passed on 2026-12-05 (IST),
+  including Phase 3.3. The 2026-12-02 full-suite attempt had 160 passed and one
+  existing pytest temporary-directory setup error under the sandbox. The
+  virtual environment uses the project-declared bcrypt 4.x range.
 - Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
   non-reload Windows startup via `python -m app` on 2026-11-29 (IST)
 - JSON, TOML, and YAML syntax checks for package and workflow configuration
@@ -82,6 +82,8 @@ Timing:
 - SDK install/build checks remain deferred until implementation is complete.
 - Live PostgreSQL/Redis readiness and Phase 2.11–2.13 API flows were verified;
   see `INFRA-READY-001`, `P2.11`, `P2.12`, and `P2.13` below.
+- Phase 3.3 migration and bot-scoped HNSW retrieval were live-verified on
+  2026-12-05; see `PLAN-KB-MVP-001` below.
 
 Backend dependency installation:
 
@@ -96,7 +98,9 @@ Backend dependency installation:
 
 Phase 2 (`2.1`–`2.13`) and the Windows Uvicorn/Redis fixes are complete and
 live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
-3.1 and 3.2 are complete; do not start Phase 3.3 until the user approves it.
+3.1, 3.2, and 3.3 are complete. Phase 3.3 was live-verified against local
+Docker PostgreSQL/pgvector on 2026-12-05. The hosted workflow rerun remains
+pending; do not start Phase 3.4 without user approval.
 
 ## Tracked work items
 
@@ -1412,11 +1416,11 @@ Next action: Use this rule for the next approved implementation sub-phase.
 
 ### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
 
-Status: Implementation written; backend checks passed locally; hosted run pending
+Status: Implementation and live PostgreSQL verification complete; hosted workflow rerun pending
 
 Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
-Last updated: 2026-12-04 (IST)
+Last updated: 2026-12-05 (IST)
 
 Completed work:
 
@@ -1488,6 +1492,7 @@ Files changed:
 - `backend/tests/unit/test_knowledge_chunking.py`
 - `backend/tests/unit/test_knowledge_service.py`
 - `backend/tests/integration/test_knowledge_api.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
 - `docs/agent-context/STATUS.md`
 
 Verification:
@@ -1503,21 +1508,71 @@ Verification:
 - The supplied GitHub run screenshot showed the SDK job passing and the backend
   Mypy job failing with the five errors now fixed; the hosted workflow has not
   been rerun against these changes.
+- Re-verified locally on 2026-12-05 (non-Docker automated checks): focused Phase
+  3.3 tests (`35 passed in 4.45s`), full backend suite (`186 passed in 7.17s`),
+  `ruff check app tests` (`All checks passed!`),
+  `mypy --config-file pyproject.toml app` (`54` source files, no issues),
+  `compileall -q app tests`, `python -m app.kb --help`, and `git diff --check`
+  all passed.
+- Live Docker verification on 2026-12-05: `docker compose up -d postgres redis`
+  started `pgvector/pgvector:pg16` and Redis 7; both reported healthy.
+  `alembic upgrade head` applied `20261203_03`, and `alembic current` reported
+  `20261203_03 (head)`. PostgreSQL reported pgvector 0.8.7, both knowledge-base
+  tables, and `ix_knowledge_chunks_embedding_hnsw`.
+- A live `KnowledgeRepository.search_similar_chunks` check returned only each
+  of two bots' own temporary chunks. PostgreSQL `EXPLAIN` selected the HNSW
+  index. Fixture rows were rolled back; no embedding API was called.
+- PostgreSQL emitted a collation-version mismatch warning for the existing
+  database volume (created with 2.41; current OS provides 2.36). The database
+  setting was left unchanged; migration and retrieval checks passed.
 
 Remaining work for this task:
 
-- Recreate/start PostgreSQL with `pgvector/pgvector:pg16`, run `alembic upgrade
-  head` for `20261203_03`, and verify live `pgvector` HNSW retrieval and
-  `MASTER_IMPLEMENTATION_PLAN.md` Phase 3.3 checklist sign-off.
 - Rerun the GitHub-hosted workflow after these changes are committed and pushed
   or included in a pull request.
 
-Blockers: Hosted workflow rerun requires a push or pull request; live `pgvector`
-verification remains pending.
+Blockers: Hosted workflow rerun requires a push or pull request. No blocker
+remains for local live PostgreSQL verification.
 
-Next action: Rerun the hosted workflow after a push or pull request, then perform
-the live `pgvector` migration and retrieval checks and update
-`MASTER_IMPLEMENTATION_PLAN.md` checkboxes.
+Next action: Rerun the hosted workflow after a push or pull request. Phase 3.3
+live PostgreSQL migration and HNSW retrieval verification is complete.
+
+### P3.4-CHAT-001 — Persist user message and load chat history
+
+Status: Complete for the approved increment; Phase 3.4 remains in progress
+
+Phase: 3.4 Chat service (orchestrator), persistence/history increment only
+
+Last updated: 2026-12-05 (IST)
+
+Completed work:
+
+- Added `ChatService.persist_user_message_and_load_history`, which persists the
+  identity-scoped user message before loading the conversation's full history.
+- Reused the existing conversation service operations; no provider calls,
+  retrieval, rate-limit orchestration, or assistant-message flow was added.
+
+Files changed:
+
+- `backend/app/services/chat_service.py`
+- `backend/tests/unit/test_chat_service.py`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `pytest -p no:cacheprovider tests/unit/test_chat_service.py -q`: 2 passed.
+- Ruff on `app/services/chat_service.py` and `tests/unit/test_chat_service.py`:
+  passed.
+- `git diff --check`: passed.
+
+Remaining work for this task:
+
+- None for the approved persistence/history increment. The remaining Phase 3.4
+  flow is outside this task's scope.
+
+Blockers: None.
+
+Next action: Wait for approval before implementing other Phase 3.4 behavior.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

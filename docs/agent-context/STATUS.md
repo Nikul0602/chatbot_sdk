@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-05 (IST)
+Last updated: 2026-12-06 (IST)
 
 ## Implementation state
 
@@ -28,7 +28,18 @@ pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
 `.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
 `DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
 migration/retrieval verification are complete; the hosted workflow rerun is
-pending.
+pending. Phase 3.4 chat orchestration, Phase 3.5 route integration, and Phase
+3.6 message validation/body-size controls are implemented and locally verified.
+The Phase 3.5 provider-initialization fix and its 404/429 regression tests are
+complete. Broader route integration coverage and exact 64 KiB/CORS-on-413
+assertions remain recorded for Phase 7.2, and generalizing the body-size
+middleware into a path-aware limiter for non-upload JSON routes is scheduled
+under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
+Per the user's latest direction, no consolidated Docker/live-database test was
+run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
+work is approved and in progress. Node.js/npm are installed in the root `venv`;
+SDK type checking passes, but Vitest is blocked by Windows Application Control
+on Rollup's native module.
 
 ### Observed Phase 1 progress
 
@@ -45,9 +56,10 @@ pending.
   dependency imports, Ruff, and mypy checks pass in that environment.
 - **1.4 SDK project configuration:** the SDK package manifest, TypeScript
   configuration, tsup configuration, and demo package manifest satisfy the
-  planned configuration checks. Node.js/npm are not available, so package
-  installation and build remain unverified. Per the user's direction, these
-  checks are deferred until implementation is complete.
+  planned configuration checks. Node.js/npm and SDK dependencies are now
+  installed in the root `venv` workflow; Phase 4.1 TypeScript type checking
+  passes. The SDK test runner and build remain unverified because Windows
+  Application Control blocks Rollup's native module.
 - **1.5 Contracts:** the SDK public types and backend Pydantic schemas are
   defined and reviewed. Auth email fields use `EmailStr`, and backend error
   codes match the SDK's declared union. These are contracts, not evidence of a
@@ -62,8 +74,8 @@ pending.
 Completed checks:
 
 - Python source compilation for the backend package
-- Latest fully passing full backend suite: 186 passed on 2026-12-05 (IST),
-  including Phase 3.3. The 2026-12-02 full-suite attempt had 160 passed and one
+- Latest fully passing full backend suite: 212 passed on 2026-12-06 (IST),
+  including Phase 3.6. The 2026-12-02 full-suite attempt had 160 passed and one
   existing pytest temporary-directory setup error under the sandbox. The
   virtual environment uses the project-declared bcrypt 4.x range.
 - Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
@@ -73,9 +85,10 @@ Completed checks:
   configuration, and CI commands
 - `git diff --check`
 
-Unavailable in the working environment:
+Unavailable or blocked in the working environment:
 
-- Node.js / npm
+- SDK test/build execution: Windows Application Control blocks
+  `rollup.win32-x64-msvc.node`, including in an elevated test retry.
 
 Timing:
 
@@ -98,9 +111,15 @@ Backend dependency installation:
 
 Phase 2 (`2.1`–`2.13`) and the Windows Uvicorn/Redis fixes are complete and
 live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
-3.1, 3.2, and 3.3 are complete. Phase 3.3 was live-verified against local
-Docker PostgreSQL/pgvector on 2026-12-05. The hosted workflow rerun remains
-pending; do not start Phase 3.4 without user approval.
+3.1 through 3.6 are implemented with focused automated verification. The Phase
+3.5 provider-initialization correction is complete; broader route integration
+coverage remains in Phase 7.2. Phase 3.3 was live-verified against local Docker
+PostgreSQL/pgvector on 2026-12-05. The hosted workflow rerun remains pending.
+No consolidated Docker/live-database Phase 3 test was run, per the user's
+latest direction. Phase 4.1 API client implementation and mocked tests are in
+progress; SDK type checking passes, but Vitest is blocked by Windows Application
+Control on Rollup's native module. Do not start Phase 4.2 before Phase 4.1
+verification is complete.
 
 ## Tracked work items
 
@@ -1420,7 +1439,7 @@ Status: Implementation and live PostgreSQL verification complete; hosted workflo
 
 Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
-Last updated: 2026-12-05 (IST)
+Last updated: 2026-12-06 (IST)
 
 Completed work:
 
@@ -1537,42 +1556,271 @@ remains for local live PostgreSQL verification.
 Next action: Rerun the hosted workflow after a push or pull request. Phase 3.3
 live PostgreSQL migration and HNSW retrieval verification is complete.
 
-### P3.4-CHAT-001 — Persist user message and load chat history
+### P3.4-CHAT-001 — Implement chat orchestration service
 
-Status: Complete for the approved increment; Phase 3.4 remains in progress
+Status: Complete
 
-Phase: 3.4 Chat service (orchestrator), persistence/history increment only
+Phase: 3.4 Chat service (orchestrator)
 
-Last updated: 2026-12-05 (IST)
+Last updated: 2026-12-06 (IST)
 
 Completed work:
 
-- Added `ChatService.persist_user_message_and_load_history`, which persists the
-  identity-scoped user message before loading the conversation's full history.
-- Reused the existing conversation service operations; no provider calls,
-  retrieval, rate-limit orchestration, or assistant-message flow was added.
+- Validates that the SDK session remains active and the requested conversation
+  belongs to the token's bot and verified actor or anonymous session.
+- Applies the shared session and installation request limits after access
+  validation and before writing messages or calling providers.
+- Persists the user message and loads full history, retrieves relevant content
+  from the current bot's knowledge base, and invokes the injected `LLMService`
+  with the history, bot system prompt, and bounded retrieved context.
+- Persists the assistant response and returns both message records. Provider
+  selection remains at the backend call site through the injected service.
 
 Files changed:
 
 - `backend/app/services/chat_service.py`
+- `backend/app/services/conversation_service.py`
 - `backend/tests/unit/test_chat_service.py`
+- `MASTER_IMPLEMENTATION_PLAN.md`
 - `docs/agent-context/STATUS.md`
 
 Verification:
 
-- `pytest -p no:cacheprovider tests/unit/test_chat_service.py -q`: 2 passed.
-- Ruff on `app/services/chat_service.py` and `tests/unit/test_chat_service.py`:
-  passed.
-- `git diff --check`: passed.
+- Focused chat and conversation service tests: 17 passed.
+- Full backend suite: 193 passed.
+- `ruff check app tests`: passed; Ruff formatting check passed for all three
+  changed Python files. The repository-wide formatting check reports existing
+  formatting differences in eight untouched files.
+- Mypy (`--no-incremental --config-file pyproject.toml app`): passed with no
+  issues in 55 source files.
+- Backend compilation, root-venv `pip check`, and `git diff --check`: passed.
+- Tests used mocked embedding/LLM services; no live provider calls were made.
+- The consolidated Phase 3 app-running live test was not run, per the user's
+  latest direction.
 
-Remaining work for this task:
+Remaining work for Phase 3.4:
 
-- None for the approved persistence/history increment. The remaining Phase 3.4
-  flow is outside this task's scope.
+- None for Phase 3.4 implementation.
 
 Blockers: None.
 
-Next action: Wait for approval before implementing other Phase 3.4 behavior.
+Next action: Continue with user-approved implementation work; no consolidated
+Docker/live-database Phase 3 test was run, per the user's direction.
+
+### P3.5-CHAT-ROUTE-001 — Add chat message API route
+
+Status: Implemented; Phase 3.5 correction complete; downstream test hardening pending
+
+Phase: 3.5 Chat route
+
+Last updated: 2026-12-06 (IST)
+
+Completed work:
+
+- Added `POST /api/v1/conversations/{conversation_id}/messages`, wired to
+  `ChatService` with active session claims and the existing 4,000-character
+  request schema.
+- Mapped conversation, session, rate-limit, and provider failures to the
+  platform's normalized safe HTTP error responses; preserved `Retry-After`.
+- Selected `OpenAIProvider` at the backend call site and closed its client at
+  request teardown. No runtime provider-selection setting was added.
+- Registered the route and added mocked API coverage for the success response,
+  invalid payloads, safe service errors, and provider cleanup.
+- Reviewed the route and chat-service boundary and confirmed that the original
+  dependency eagerly constructed `OpenAIProvider` before session, ownership,
+  and rate-limit checks. Replaced it with a lazy provider wrapper: settings and
+  the OpenAI client are created only when `LLMService.generate_response()` is
+  reached, after those checks and knowledge retrieval. Request teardown closes
+  the provider only if it was initialized.
+- Added route regression tests proving conversation-not-found (404) and
+  rate-limited (429) requests do not load provider settings, plus a lifecycle
+  test proving successful generation initializes once and teardown closes the
+  provider.
+- Confirmed the original 1-character minimum accepted whitespace-only content.
+  Phase 3.6 now rejects blank content and tests the 4000-character valid and
+  4001-character invalid boundaries.
+- Confirmed the current chat API tests replace the route's auth and service
+  dependencies together, and the chat-service tests lack knowledge-retrieval
+  `AIProviderError` coverage. Recorded route-to-service coverage under Phase
+  7.2 and retrieval failure coverage under Phase 7.1.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `backend/app/api/v1/chat.py`
+- `backend/app/api/router.py`
+- `backend/tests/integration/test_chat_api.py`
+
+Verification:
+
+- Focused route and chat-service tests: 18 passed.
+- Latest focused chat API tests: 13 passed using the root `venv`.
+- Latest full backend suite: 206 passed using the root `venv`.
+- `ruff check app tests`: passed; changed route files pass Ruff formatting.
+- Mypy (`--no-incremental --config-file pyproject.toml app`): passed with no
+  issues in 56 source files.
+- Ruff format check, root-venv mypy, and `git diff --check`: passed after the
+  provider-initialization change.
+- Provider and database interactions were mocked; the consolidated Phase 3
+  live-stack test remains deferred until Phase 3.6 is complete.
+- No live provider or Docker/database test was run.
+
+Remaining work for Phase 3.5 and downstream test coverage:
+
+- Add a real route-to-`ChatService`/`LLMService` integration test with database,
+  Redis, and provider SDK boundaries mocked; cover missing auth, malformed UUID,
+  a valid 4000-character message, and a 4001-character 422 under Phase 7.2.
+- Under Phase 7.1, verify knowledge-retrieval `AIProviderError` stops before
+  LLM generation and assistant-message persistence.
+
+Blockers: None.
+
+Next action: Complete the remaining Phase 7.1/7.2 hardening in its planned
+phase. No consolidated Docker/live-database Phase 3 test was run per the user's
+direction.
+
+### P3.6-MESSAGE-LIMITS-001 — Validate chat content and request body size
+
+Status: Complete
+
+Phase: 3.6 Message length & body size limits
+
+Last updated: 2026-12-06 (IST)
+
+Completed work:
+
+- User approved Phase 3.6 implementation.
+- Confirmed the existing `SendMessageRequest` maximum length is 4000 characters.
+- Selected a route-scoped 64 KiB ASGI middleware limit for chat-message POST
+  requests so valid messages fit while larger knowledge-document uploads remain
+  governed by their existing 5 MiB document limit.
+- Added a Pydantic field validator rejecting whitespace-only message content
+  without trimming valid messages.
+- Added an ASGI request-body limit that rejects oversized chat-message POSTs
+  before FastAPI parses the body. It checks declared content length and streamed
+  chunks, returns the normalized 413 error, and leaves other paths unaffected.
+- Added API and middleware tests for blank content, the 4000-character valid
+  boundary, oversized declared and streamed bodies, normalized errors, request
+  IDs, and non-chat request bodies.
+- Recorded user-selected follow-up scope: generalize
+  `ChatRequestBodySizeLimitMiddleware` into a path-aware JSON body limiter
+  (capping `/api/v1/auth/*`, `POST /api/v1/conversations`, and other non-upload
+  JSON routes while keeping `/knowledge/documents` governed by
+  `kb_max_document_bytes`) under Phase 7.5, and add exact `65,536` / `65,537`
+  byte-boundary and `Access-Control-Allow-Origin` on `413` assertions in
+  `test_main.py` under Phase 7.2.
+
+Files changed:
+
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/agent-context/STATUS.md`
+- `backend/app/schemas/chat.py`
+- `backend/app/core/middleware.py`
+- `backend/app/main.py`
+- `backend/tests/integration/test_chat_api.py`
+- `backend/tests/integration/test_main.py`
+
+Verification:
+
+- Focused chat API and application middleware tests: 27 passed using the root
+  `venv`.
+- Full backend suite: 212 passed using the root `venv`.
+- Ruff checks and format check passed for all changed Python files.
+- Mypy (`--no-incremental --config-file pyproject.toml app`): passed with no
+  issues in 56 source files.
+- `git diff --check`: passed.
+- Manual TestClient boundary check (not a committed regression test): an
+  authorized 65,536-byte chat body passed the middleware and reached schema
+  validation (422); a 65,537-byte body returned 413. The 413 included the
+  configured `Access-Control-Allow-Origin` and `X-Request-ID` headers. The
+  automated suite still lacks explicit assertions for those exact boundary and
+  CORS cases.
+- No live provider call or consolidated Docker/live-database test was made, per
+  the user's latest direction. Docker Compose inspection showed no test
+  containers running; no services were left running.
+
+Remaining work for Phase 3.6 and downstream hardening:
+
+- None for Phase 3.6 itself; the Phase 3 implementation sub-phases are
+  complete.
+- Under Phase 7.5, generalize `ChatRequestBodySizeLimitMiddleware` into a
+  path-aware request-body limiter covering non-upload JSON routes (such as
+  `/api/v1/auth/*` and `POST /api/v1/conversations`) while leaving
+  `/knowledge/documents` governed by `kb_max_document_bytes`, and update
+  `test_main.py`.
+- Under Phase 7.2, add exact `65,536`-byte accepted / `65,537`-byte `413`
+  boundary tests and `Access-Control-Allow-Origin` on `413` assertions in
+  `test_main.py`.
+
+Blockers: None.
+
+Next action: Continue with the next user-approved phase, and complete the
+scheduled body-limit generalization and boundary/CORS tests in Phase 7.2/7.5.
+No consolidated Docker/live-database Phase 3 test was run per the user's
+direction.
+
+### P4.1-SDK-API-CLIENT-001 — Implement SDK API client
+
+Status: In progress
+
+Phase: 4.1 SDK transport (`ApiClient`)
+
+Last updated: 2026-12-06 (IST)
+
+Completed work:
+
+- User approved Phase 4.1 implementation.
+- Reviewed the backend endpoint contracts, session refresh behavior, SDK types,
+  and Phase 4.1 acceptance criteria.
+- Added `ApiClient` methods for conversation creation, sending messages, loading
+  message history, and ending the current session.
+- Added bearer authorization, a configurable request timeout (30-second
+  default), network/timeout handling, and typed HTTP error normalization using
+  the backend error code with HTTP-status fallbacks.
+- Added pre-expiry session refresh using the current SDK token. Expired
+  authenticated tokens use the asynchronous host token provider with bot and
+  conversation context; expired anonymous sessions are not revived. Ending a
+  session does not request a replacement token.
+- Added mocked Vitest cases for request construction, authorization, methods,
+  token refresh/provider behavior, timeouts, and error normalization.
+- Installed Node.js v26.14.0 and npm 11.21.3 into the repository-root `venv`
+  using its existing `nodeenv`; installed SDK dependencies without changing
+  package manifests or creating a lockfile.
+- Fixed strict-nullability errors in HTTP error normalization found by the
+  TypeScript check.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `sdk/src/types.ts`
+- `sdk/src/transport.ts`
+- `sdk/src/index.ts`
+- `sdk/tests/transport.test.ts`
+
+Verification:
+
+- `npm run typecheck`: passed, including `src` and `tests` TypeScript files.
+- `npm test`: blocked at Vitest startup because Windows Application Control
+  rejected `rollup.win32-x64-msvc.node`; the same block occurred on an elevated
+  retry. No test cases ran.
+- `npm run build`: blocked at startup by the same Windows Application Control
+  rejection of `rollup.win32-x64-msvc.node`.
+- `venv\Scripts\python.exe -m json.tool sdk/package.json`: passed.
+- Dependency installation reported six audit vulnerabilities (3 moderate,
+  1 high, 2 critical); no audit fix or dependency upgrade was applied.
+
+Remaining work for Phase 4.1:
+
+- Find an allowed way to execute the mocked Vitest suite and SDK build, then
+  resolve any failures before completing Phase 4.1.
+
+Blockers: Windows Application Control blocks Rollup's native module, preventing
+Vitest startup and the SDK build.
+
+Next action: Verify the SDK test suite and build when Rollup can run under the
+current environment; do not start Phase 4.2 before Phase 4.1 verification is
+complete.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

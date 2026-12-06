@@ -4,11 +4,76 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.logging import reset_request_id, set_request_id
 
 _REQUEST_ID_HEADER = b"x-request-id"
+CHAT_MESSAGE_BODY_LIMIT_BYTES = 64 * 1024
+
+
+class ChatRequestBodySizeLimitMiddleware:
+    """Bound chat-message bodies before FastAPI parses their JSON payloads."""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_body_bytes: int = CHAT_MESSAGE_BODY_LIMIT_BYTES,
+    ) -> None:
+        if max_body_bytes <= 0:
+            raise ValueError("The request body limit must be positive.")
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self._is_chat_message_request(scope):
+            await self.app(scope, receive, send)
+            return
+
+        if self._declared_body_is_too_large(scope):
+
+            async def reject_declared_body() -> Message:
+                raise HTTPException(status_code=413, detail="Request body is too large.")
+
+            await self.app(scope, reject_declared_body, send)
+            return
+
+        received_bytes = 0
+
+        async def receive_with_limit() -> Message:
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_body_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Request body is too large.",
+                    )
+            return message
+
+        await self.app(scope, receive_with_limit, send)
+
+    @staticmethod
+    def _is_chat_message_request(scope: Scope) -> bool:
+        path_parts = [part for part in scope.get("path", "").split("/") if part]
+        return (
+            scope.get("method") == "POST"
+            and len(path_parts) == 5
+            and path_parts[:3] == ["api", "v1", "conversations"]
+            and path_parts[4] == "messages"
+        )
+
+    def _declared_body_is_too_large(self, scope: Scope) -> bool:
+        for name, value in scope.get("headers", []):
+            if name.lower() == b"content-length":
+                try:
+                    if int(value) > self.max_body_bytes:
+                        return True
+                except ValueError:
+                    continue
+        return False
 
 
 class RequestIDMiddleware:

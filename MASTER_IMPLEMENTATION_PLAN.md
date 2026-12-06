@@ -358,6 +358,17 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 
 > [!NOTE]
 > Each phase has a clear deliverable. Do not begin the next phase until the current deliverable is verified.
+>
+> **Verification cadence:** Implement all listed sub-phases in the current
+> phase with focused automated tests, mocking external providers and services
+> where appropriate. After all implementation sub-phases for that phase are
+> complete, run one consolidated live-stack acceptance test against the Docker
+> application and real local databases/services when the deliverable requires
+> them. Do not repeat the full live-stack test after each sub-phase. Routine
+> tests do not make live AI-provider calls. This test cadence does not authorize
+> deployment or package publishing. Existing sub-phase live checks remain
+> recorded evidence; they do not replace the consolidated gate for an
+> incomplete phase.
 
 ---
 
@@ -605,7 +616,7 @@ limits are enforced end-to-end.
 **Deliverable:** The operator can manage a bot's knowledge through the selected secure workflow, and backend retrieval returns only relevant content indexed for that bot.
 
 #### 3.4 Chat service (orchestrator)
-- [ ] Implement `app/services/chat_service.py`:
+- [x] Implement `app/services/chat_service.py`:
   1. Validate session token ownership of conversation for the authenticated
      actor or anonymous session, including active anonymous-session status
   2. Apply the shared session and installation request limits before any
@@ -618,14 +629,20 @@ limits are enforced end-to-end.
   8. Return both messages
 
 #### 3.5 Chat route
-- [ ] Implement `app/api/v1/chat.py`:
+- [x] Implement `app/api/v1/chat.py`:
   - `POST /api/v1/conversations/{id}/messages` — thin handler calling `ChatService`
   - Validate message length (max 4000 chars)
   - Return `SendMessageResponse` with `user_message` + `assistant_message`
+- [x] Defer OpenAI provider/client creation until `ChatService` has passed
+  session, conversation-ownership, and rate-limit checks; close the provider
+  only if it was initialized.
 
 #### 3.6 Message length & body size limits
-- [ ] Add `max_length` validation to `SendMessageRequest` via Pydantic `Field`
-- [ ] Add FastAPI body size middleware or uvicorn `limit_concurrency`
+- [x] Add `max_length=4000` validation to `SendMessageRequest` via Pydantic
+  `Field`.
+- [x] Add a `SendMessageRequest` field validator rejecting whitespace-only
+  content while preserving the 4000-character maximum.
+- [x] Add FastAPI middleware that caps chat-message request bodies at 64 KiB.
 
 **✅ Deliverable:** `curl` a message → backend retrieves relevant content for that bot → LLM responds → both messages are saved to DB → correct JSON returned.
 
@@ -762,6 +779,8 @@ limits are enforced end-to-end.
 #### 7.1 Backend unit tests
 - [ ] `test_security.py` — password hashing, JWT sign/verify, expired token rejection
 - [ ] `test_chat_service.py` — conversation flow, rate limit enforcement, AI error handling
+- [ ] Verify a knowledge-retrieval `AIProviderError` aborts before LLM
+  generation and assistant-message persistence.
 - [ ] `test_auth_service.py` — operator login, installation-key token issuance,
   wrong password, and anonymous-session lifecycle
 - [ ] `test_rate_limit_service.py` — counter increments, limit enforcement
@@ -777,6 +796,16 @@ limits are enforced end-to-end.
   happy and error paths
 - [ ] `test_conversations_api.py` — create, ownership check, unauthorized access
 - [ ] `test_chat_api.py` — send message, history, rate limiting, invalid payload, AI provider failure
+- [ ] Exercise the route through real `ChatService` and `LLMService` with
+  database, Redis, and provider SDK boundaries mocked; cover missing auth
+  (401), invalid conversation UUID (422), a valid 4000-character message, a
+  4001-character message (422), and whitespace-only content (422 once Phase
+  3.6 validation is implemented).
+- [x] Verify conversation-not-found (404) and rate-limited (429) requests do
+  not initialize the OpenAI provider.
+- [ ] In `test_main.py`, verify the exact `65,536`-byte accepted / `65,537`-byte
+  `413` body-size boundary and assert `Access-Control-Allow-Origin` on `413`
+  responses for configured origins.
 - [ ] Verify that a second anonymous session cannot read or send messages for a
   known conversation ID from another anonymous session, and that revocation or
   expiry blocks subsequent requests
@@ -823,6 +852,12 @@ limits are enforced end-to-end.
 - [ ] Passwords hashed with bcrypt, never logged
 - [ ] CORS allows only explicit origins
 - [ ] Message body size capped
+- [ ] Generalize `ChatRequestBodySizeLimitMiddleware` into a path-aware
+  request body limiter (`64 KiB` default cap on non-upload JSON endpoints such
+  as `/api/v1/auth/*` and `POST /api/v1/conversations`, while exempting
+  `/knowledge/documents` so `_read_bounded_upload` continues enforcing
+  `kb_max_document_bytes` or deriving a safe ceiling above it), and update
+  `test_main.py` accordingly.
 
 **✅ Deliverable:** MVP passes all automated tests. Security checklist signed off.
 

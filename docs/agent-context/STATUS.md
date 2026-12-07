@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-06 (IST)
+Last updated: 2026-12-07 (IST)
 
 ## Implementation state
 
@@ -37,9 +37,10 @@ middleware into a path-aware limiter for non-upload JSON routes is scheduled
 under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
 Per the user's latest direction, no consolidated Docker/live-database test was
 run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
-work is approved and in progress. Node.js/npm are installed in the root `venv`;
-SDK type checking passes, but Vitest is blocked by Windows Application Control
-on Rollup's native module.
+verification remains pending: its earlier typecheck passed, but dependencies
+are absent in the current checkout and npm registry requests fail with
+`ECONNRESET`. Phase 4.2 EventEmitter implementation is in progress at the
+user's direction; its Node smoke check and `git diff --check` pass.
 
 ### Observed Phase 1 progress
 
@@ -1547,13 +1548,14 @@ Verification:
 
 Remaining work for this task:
 
-- Rerun the GitHub-hosted workflow after these changes are committed and pushed
-  or included in a pull request.
+- Confirm the GitHub-hosted CI workflow result for the pushed Phase 3.3
+  commits (`feature...origin/feature`).
 
-Blockers: Hosted workflow rerun requires a push or pull request. No blocker
-remains for local live PostgreSQL verification.
+Blockers: None for local verification or git sync (`feature...origin/feature` is
+up to date); the GitHub Actions run outcome has not been directly observed in
+this session.
 
-Next action: Rerun the hosted workflow after a push or pull request. Phase 3.3
+Next action: Check the GitHub-hosted workflow outcome when available. Phase 3.3
 live PostgreSQL migration and HNSW retrieval verification is complete.
 
 ### P3.4-CHAT-001 — Implement chat orchestration service
@@ -1742,8 +1744,9 @@ Verification:
 
 Remaining work for Phase 3.6 and downstream hardening:
 
-- None for Phase 3.6 itself; the Phase 3 implementation sub-phases are
-  complete.
+- None for Phase 3.6 implementation; per user direction, the consolidated Phase 3
+  live-stack test (Docker + running backend `POST /conversations/{id}/messages`
+  round-trip) is scheduled to run once Phase 4 is completed.
 - Under Phase 7.5, generalize `ChatRequestBodySizeLimitMiddleware` into a
   path-aware request-body limiter covering non-upload JSON routes (such as
   `/api/v1/auth/*` and `POST /api/v1/conversations`) while leaving
@@ -1755,10 +1758,9 @@ Remaining work for Phase 3.6 and downstream hardening:
 
 Blockers: None.
 
-Next action: Continue with the next user-approved phase, and complete the
-scheduled body-limit generalization and boundary/CORS tests in Phase 7.2/7.5.
-No consolidated Docker/live-database Phase 3 test was run per the user's
-direction.
+Next action: Run the consolidated Phase 3 live-stack test once Phase 4 is
+complete, and complete the scheduled body-limit generalization and
+boundary/CORS tests in Phase 7.2/7.5.
 
 ### P4.1-SDK-API-CLIENT-001 — Implement SDK API client
 
@@ -1766,7 +1768,7 @@ Status: In progress
 
 Phase: 4.1 SDK transport (`ApiClient`)
 
-Last updated: 2026-12-06 (IST)
+Last updated: 2026-12-07 (IST)
 
 Completed work:
 
@@ -1809,18 +1811,73 @@ Verification:
 - `venv\Scripts\python.exe -m json.tool sdk/package.json`: passed.
 - Dependency installation reported six audit vulnerabilities (3 moderate,
   1 high, 2 critical); no audit fix or dependency upgrade was applied.
+- In the current checkout, `sdk/node_modules` is absent. On 2026-12-07,
+  `npm install --no-package-lock` failed with `ECONNRESET` while fetching
+  `@playwright/test`, and `npm ping` failed with `ECONNRESET` for the registry
+  ping endpoint after removing the placeholder proxy environment values.
+  `Test-NetConnection registry.npmjs.org -Port 443` succeeded, but this did not
+  restore npm registry requests.
 
 Remaining work for Phase 4.1:
 
 - Find an allowed way to execute the mocked Vitest suite and SDK build, then
   resolve any failures before completing Phase 4.1.
+- Review/harden two observed `ApiClient` (`sdk/src/transport.ts`) edge cases if
+  needed in Phase 4/7: (1) an authenticated `401` before client-decoded `exp`
+  (clock skew or early server revocation) does not fall back to `tokenProvider`
+  or retry, and (2) tokens lacking a numeric `exp` claim return early in
+  `ensureFreshToken()` without consulting `tokenProvider`.
 
 Blockers: Windows Application Control blocks Rollup's native module, preventing
-Vitest startup and the SDK build.
+Vitest startup and the SDK build in the earlier environment. Current dependency
+installation and registry requests fail with `ECONNRESET`, so SDK tests/build
+cannot run in this checkout.
 
-Next action: Verify the SDK test suite and build when Rollup can run under the
-current environment; do not start Phase 4.2 before Phase 4.1 verification is
-complete.
+Next action: Retry dependency installation and the Phase 4.1 test/build checks
+when npm registry access works. Continue Phase 4.2 at the user's explicit
+direction; Phase 4.1 remains incomplete until its verification passes.
+
+### P4.2-SDK-EVENT-EMITTER-001 — Implement typed SDK event emitter
+
+Status: In progress
+
+Phase: 4.2 Event emitter
+
+Last updated: 2026-12-07 (IST)
+
+Completed work:
+
+- Added a typed `EventEmitter` using the shared `ChatbotEventMap` for `open`,
+  `close`, `message`, `conversation_created`, and `error` events.
+- Added `on(event, handler)` subscriptions with idempotent unsubscribe
+  functions. Repeated registrations of the same handler remain independent.
+- Added focused Vitest cases for typed payloads, payload-free events,
+  unsubscribe behavior, and duplicate subscriptions.
+
+Files changed:
+
+- `sdk/src/event_emitter.ts`
+- `sdk/tests/event_emitter.test.ts`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Node.js TypeScript-stripping smoke check for event dispatch, event isolation,
+  and idempotent unsubscribe: passed.
+- `git diff --check`: passed.
+- Vitest and TypeScript typecheck were not run because SDK dependencies are
+  absent and npm registry access fails with `ECONNRESET`; no Vitest cases ran.
+
+Remaining work for Phase 4.2:
+
+- Run the focused Vitest suite and SDK typecheck when npm dependencies are
+  available, then resolve any failures.
+
+Blockers: npm registry requests fail with `ECONNRESET`, preventing SDK
+dependency installation and focused automated checks.
+
+Next action: Continue to Phase 4.3 only after Phase 4.2 focused verification is
+complete; retry these checks when npm registry access works.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

@@ -175,5 +175,13 @@
 
 - `MASTER_IMPLEMENTATION_PLAN.md` is the implementation authority.
 - Implementation proceeds one approved phase or sub-phase at a time.
+- **Verification cadence (decided 2026-12-05):** Run focused automated tests
+  with mocked external providers/services during each sub-phase. Run one
+  consolidated Docker/live-database acceptance flow for a phase only after all
+  of its implementation sub-phases are complete, when its deliverable requires
+  a running system. Do not repeat the full live-stack run after every sub-phase;
+  routine tests do not make live AI-provider calls. Deployment and publishing
+  still require separate authorization. Previously recorded sub-phase live
+  checks remain valid evidence and are not being repeated retroactively.
 - Known documentation issues are intentionally tracked and will be resolved
   after the master-plan implementation unless reprioritized by the user.

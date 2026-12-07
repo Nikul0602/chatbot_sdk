@@ -105,6 +105,19 @@ async def get_current_platform_user(
     return user
 
 
+async def get_operator_user(
+    user: Annotated[User, Depends(get_current_platform_user)],
+) -> User:
+    """Require the authenticated platform user to be the configured installation operator."""
+    operator_email = str(get_settings().operator_email).strip().casefold()
+    if user.email.strip().casefold() != operator_email:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the installation operator may manage knowledge bases.",
+        )
+    return user
+
+
 async def get_session_token_caller(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_installation_bearer)],
     session: Annotated[AsyncSession, Depends(get_session)],

@@ -1,3 +1,5 @@
+export { ApiClient } from "./transport";
+export type { ConversationResponse, SendMessageResponse } from "./transport";
 export type {
   ChatbotError,
   ChatbotErrorCode,
@@ -6,4 +8,6 @@ export type {
   ChatbotOptions,
   ChatbotTheme,
   Message,
+  SessionTokenProvider,
+  SessionTokenProviderContext,
 } from "./types";

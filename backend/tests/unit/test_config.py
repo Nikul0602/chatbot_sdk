@@ -29,6 +29,19 @@ SETTING_ENV_NAMES = (
     "DEFAULT_BOT_NAME",
     "DEFAULT_BOT_MODEL",
     "DEFAULT_BOT_SYSTEM_PROMPT",
+    "EMBEDDING_PROVIDER",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_DIMENSIONS",
+    "EMBEDDING_BASE_URL",
+    "EMBEDDING_API_KEY",
+    "KB_MAX_DOCUMENT_BYTES",
+    "KB_MAX_DOCUMENT_CHARS",
+    "KB_MAX_PDF_PAGES",
+    "KB_MAX_DOCUMENTS_PER_BOT",
+    "KB_MAX_CHUNKS_PER_BOT",
+    "KB_RETRIEVAL_TOP_K",
+    "KB_RETRIEVAL_MIN_SIMILARITY",
+    "KB_RETRIEVAL_MAX_CONTEXT_CHARS",
 )
 
 
@@ -74,6 +87,17 @@ def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.Mo
     assert settings.gemini_api_key is None
     assert settings.anthropic_api_key is None
     assert settings.openrouter_api_key is None
+    assert settings.embedding_provider is None
+    assert settings.embedding_dimensions == 1024
+    assert settings.embedding_api_key is None
+    assert settings.kb_max_document_bytes == 5 * 1024 * 1024
+    assert settings.kb_max_document_chars == 500_000
+    assert settings.kb_max_pdf_pages == 200
+    assert settings.kb_max_documents_per_bot == 200
+    assert settings.kb_max_chunks_per_bot == 10_000
+    assert settings.kb_retrieval_top_k == 5
+    assert settings.kb_retrieval_min_similarity == 0.30
+    assert settings.kb_retrieval_max_context_chars == 6_000
 
 
 def test_default_bot_system_prompt_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,6 +117,7 @@ def test_provider_specific_environment_names_and_secret_masking(
     _set_minimum_environment(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "fake-openai-key")
     monkeypatch.setenv("OPENAI_MODEL", "fake-openai-model")
+    monkeypatch.setenv("EMBEDDING_API_KEY", "fake-embed-secret")
 
     settings = Settings(_env_file=None)
 
@@ -100,7 +125,10 @@ def test_provider_specific_environment_names_and_secret_masking(
     assert settings.openai_api_key.get_secret_value() == "fake-openai-key"
     assert settings.openai_model == "fake-openai-model"
     assert settings.gemini_api_key is None
+    assert settings.embedding_api_key is not None
+    assert settings.embedding_api_key.get_secret_value() == "fake-embed-secret"
     assert "fake-openai-key" not in repr(settings)
+    assert "fake-embed-secret" not in repr(settings)
 
 
 def test_jwt_secrets_require_at_least_32_characters(

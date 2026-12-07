@@ -3,12 +3,23 @@ export interface ChatbotOptions {
   bot_id: string;
   token: string;
   conversation_id?: string;
+  token_provider?: SessionTokenProvider;
+  request_timeout_ms?: number;
   external_user_id?: string;
   initially_open?: boolean;
   welcome_message?: string;
   placeholder?: string;
   theme?: ChatbotTheme;
 }
+
+export interface SessionTokenProviderContext {
+  bot_id: string;
+  conversation_id?: string;
+}
+
+export type SessionTokenProvider = (
+  context: SessionTokenProviderContext,
+) => Promise<string>;
 
 export interface ChatbotTheme {
   primary_color?: string;

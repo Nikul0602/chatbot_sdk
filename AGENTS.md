@@ -94,6 +94,15 @@ checks when the environment supports them. State exactly what ran and its result
 Do not claim a phase is complete until its acceptance criteria have observed
 evidence.
 
+For each sub-phase, run its focused automated tests with external APIs and
+providers mocked where appropriate. Schedule one consolidated live-stack test
+for a phase only after all of that phase's implementation sub-phases are
+complete. Use the running Docker application and real local databases/services
+for the phase-level acceptance flow when the deliverable requires them; do not
+repeat the full live-stack run after each sub-phase. Routine tests must not make
+live AI-provider calls. A live-stack test does not authorize deployment or
+publishing.
+
 After implementing each approved phase or sub-phase, add or update focused
 automated tests for the implemented behavior and run them before marking the
 work complete. Mock external APIs and services where appropriate, use fake

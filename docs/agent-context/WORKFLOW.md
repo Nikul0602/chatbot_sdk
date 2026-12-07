@@ -50,6 +50,14 @@ entry in progress or blocked with the remaining work stated.
   assumed success.
 - Do not mark a phase complete solely because files exist.
 
+For each sub-phase, add and run focused automated tests, mocking external
+providers and services where appropriate. Defer the consolidated live-stack
+acceptance test until all implementation sub-phases in that phase are complete.
+Then run one phase-level flow against the Docker application and real local
+databases/services when the deliverable requires them, rather than repeating a
+full live run after each sub-phase. Routine tests do not call paid AI providers.
+Deployment and publishing remain separately authorized activities.
+
 After each approved implementation phase or sub-phase, add or update focused
 automated tests for its behavior and run them before marking it complete. Mock
 external APIs and services where appropriate, and use fake credentials so tests

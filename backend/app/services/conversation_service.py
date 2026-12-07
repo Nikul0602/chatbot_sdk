@@ -60,6 +60,15 @@ async def _get_owned_conversation(
     return conversation
 
 
+async def validate_conversation_access(
+    session: AsyncSession,
+    claims: SessionClaims,
+    conversation_id: UUID,
+) -> Conversation:
+    """Require a conversation to belong to the caller's verified token identity."""
+    return await _get_owned_conversation(session, claims, conversation_id)
+
+
 async def create_conversation(
     session: AsyncSession,
     claims: SessionClaims,

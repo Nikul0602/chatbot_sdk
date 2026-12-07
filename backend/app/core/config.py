@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import EmailStr, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -46,6 +47,22 @@ class Settings(BaseSettings):
     default_bot_name: str = Field(default="Default Chatbot", min_length=1, max_length=255)
     default_bot_model: str = Field(default="default", min_length=1, max_length=255)
     default_bot_system_prompt: str = Field(default="You are a helpful assistant.", min_length=1)
+
+    embedding_provider: Literal["openai", "gemini", "qwen3_local", "openai_compatible"] | None = (
+        None
+    )
+    embedding_model: str | None = Field(default=None, min_length=1)
+    embedding_dimensions: int = Field(default=1024, ge=1024, le=1024)
+    embedding_base_url: str | None = Field(default=None, min_length=1)
+    embedding_api_key: SecretStr | None = Field(default=None, min_length=1)
+    kb_max_document_bytes: int = Field(default=5 * 1024 * 1024, gt=0)
+    kb_max_document_chars: int = Field(default=500_000, gt=0)
+    kb_max_pdf_pages: int = Field(default=200, gt=0)
+    kb_max_documents_per_bot: int = Field(default=200, gt=0)
+    kb_max_chunks_per_bot: int = Field(default=10_000, gt=0)
+    kb_retrieval_top_k: int = Field(default=5, gt=0)
+    kb_retrieval_min_similarity: float = Field(default=0.30, ge=-1.0, le=1.0)
+    kb_retrieval_max_context_chars: int = Field(default=6_000, gt=0)
 
 
 @lru_cache

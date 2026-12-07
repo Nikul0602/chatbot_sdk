@@ -12,23 +12,36 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.database import session as session_module
 from app.database.base import Base
-from app.models import Bot, Conversation, Message, User
+from app.models import Bot, Conversation, KnowledgeChunk, KnowledgeDocument, Message, User
 
 
 def test_models_register_required_tables_indexes_and_relationships() -> None:
-    assert set(Base.metadata.tables) == {"users", "bots", "conversations", "messages"}
+    assert set(Base.metadata.tables) == {
+        "users",
+        "bots",
+        "conversations",
+        "messages",
+        "knowledge_documents",
+        "knowledge_chunks",
+    }
     assert User.__table__.c.email.unique is True
     assert Conversation.__table__.c.user_id.nullable is True
     assert isinstance(Conversation.__table__.c.metadata.type, JSONB)
     assert isinstance(Bot.__table__.c.configuration.type, JSONB)
+    assert isinstance(KnowledgeDocument.__table__.c.metadata.type, JSONB)
+    assert isinstance(KnowledgeChunk.__table__.c.metadata.type, JSONB)
     assert {"bots", "conversations"} <= set(User.__mapper__.relationships.keys())
-    assert {"owner", "conversations"} <= set(Bot.__mapper__.relationships.keys())
+    assert {"owner", "conversations", "knowledge_documents"} <= set(
+        Bot.__mapper__.relationships.keys()
+    )
     assert {"bot", "user", "messages"} <= set(Conversation.__mapper__.relationships.keys())
     assert "conversation" in Message.__mapper__.relationships
+    assert {"bot", "chunks"} <= set(KnowledgeDocument.__mapper__.relationships.keys())
+    assert "document" in KnowledgeChunk.__mapper__.relationships
 
     indexes = {
         table: {index.name for index in Base.metadata.tables[table].indexes}
-        for table in ("conversations", "messages")
+        for table in ("conversations", "messages", "knowledge_documents", "knowledge_chunks")
     }
     assert indexes["conversations"] == {
         "ix_conversations_bot_id",
@@ -36,6 +49,15 @@ def test_models_register_required_tables_indexes_and_relationships() -> None:
         "ix_conversations_external_session_id",
     }
     assert indexes["messages"] == {"ix_messages_conversation_id", "ix_messages_created_at"}
+    assert indexes["knowledge_documents"] == {
+        "ix_knowledge_documents_bot_id",
+        "ix_knowledge_documents_bot_sha256",
+    }
+    assert indexes["knowledge_chunks"] == {
+        "ix_knowledge_chunks_bot_id",
+        "ix_knowledge_chunks_document_id",
+        "ix_knowledge_chunks_embedding_hnsw",
+    }
 
 
 @pytest.mark.asyncio
@@ -106,7 +128,14 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
     command.upgrade(config, "head", sql=True)
     sql = capsys.readouterr().out
 
-    for table in ("users", "bots", "conversations", "messages"):
+    for table in (
+        "users",
+        "bots",
+        "conversations",
+        "messages",
+        "knowledge_documents",
+        "knowledge_chunks",
+    ):
         assert f"CREATE TABLE {table}" in sql
     for index in (
         "ix_conversations_bot_id",
@@ -114,8 +143,17 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
         "ix_conversations_external_session_id",
         "ix_messages_conversation_id",
         "ix_messages_created_at",
+        "ix_knowledge_documents_bot_id",
+        "ix_knowledge_documents_bot_sha256",
+        "ix_knowledge_chunks_bot_id",
+        "ix_knowledge_chunks_document_id",
+        "ix_knowledge_chunks_embedding_hnsw",
     ):
         assert index in sql
+    assert "CREATE EXTENSION IF NOT EXISTS vector" in sql
+    assert "VECTOR(1024)" in sql
+    assert "vector_cosine_ops" in sql
     assert "JSONB" in sql
     assert "external_session_id" in sql
     assert "ck_messages_role" in sql
+    assert "ck_knowledge_documents_source_format" in sql

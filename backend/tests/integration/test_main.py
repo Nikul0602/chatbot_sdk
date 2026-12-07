@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi import APIRouter, HTTPException
@@ -129,6 +130,49 @@ def test_error_responses_keep_request_id_and_generic_404_code(main_module) -> No
     assert response.headers["x-request-id"] == "request-404"
     assert missing_conversation_response.status_code == 404
     assert missing_conversation_response.json()["error"]["code"] == "CONVERSATION_NOT_FOUND"
+
+
+def test_chat_message_body_limit_rejects_oversized_content_length(main_module) -> None:
+    client = TestClient(main_module.create_app(_settings()))
+    response = client.post(
+        f"/api/v1/conversations/{uuid4()}/messages",
+        json={"content": "x" * 70_000},
+        headers={"X-Request-ID": "oversized-chat-body"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    assert response.headers["x-request-id"] == "oversized-chat-body"
+
+
+def test_chat_message_body_limit_counts_streamed_chunks(main_module) -> None:
+    client = TestClient(main_module.create_app(_settings()))
+
+    def oversized_json_chunks():
+        yield b'{"content":"' + b"x" * 40_000
+        yield b"x" * 30_000 + b'"}'
+
+    response = client.post(
+        f"/api/v1/conversations/{uuid4()}/messages",
+        content=oversized_json_chunks(),
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_chat_body_limit_does_not_restrict_other_request_bodies(main_module) -> None:
+    application = main_module.create_app(_settings())
+
+    @application.post("/api/v1/test-large-body")
+    async def accept_large_body(payload: dict[str, str]) -> dict[str, int]:
+        return {"length": len(payload["content"])}
+
+    client = TestClient(application)
+    response = client.post("/api/v1/test-large-body", json={"content": "x" * 70_000})
+
+    assert response.status_code == 200
+    assert response.json() == {"length": 70_000}
 
 
 def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_module) -> None:

@@ -2,7 +2,8 @@
 
 from app.models.bot import Bot
 from app.models.conversation import Conversation
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.message import Message
 from app.models.user import User
 
-__all__ = ["Bot", "Conversation", "Message", "User"]
+__all__ = ["Bot", "Conversation", "KnowledgeChunk", "KnowledgeDocument", "Message", "User"]

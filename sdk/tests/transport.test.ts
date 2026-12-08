@@ -259,11 +259,11 @@ describe("ApiClient errors and timeout", () => {
     const client = makeClient({ request_timeout_ms: 25 });
 
     const request = client.createConversation();
-    await vi.advanceTimersByTimeAsync(25);
-
-    await expect(request).rejects.toMatchObject({
+    const rejection = expect(request).rejects.toMatchObject({
       code: "NETWORK_ERROR",
       message: "The request timed out.",
     });
+    await vi.advanceTimersByTimeAsync(25);
+    await rejection;
   });
 });

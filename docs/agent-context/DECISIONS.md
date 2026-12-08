@@ -154,6 +154,25 @@
   authenticated conversation-retention policy, whose duration remains to be
   defined.
 
+## SDK token recovery
+
+- The backend returns `TOKEN_EXPIRED` only for an expired signed SDK token and
+  `SESSION_INACTIVE` when its Redis session is no longer active (revoked or
+  expired). Missing or invalid credentials continue to return `UNAUTHORIZED`.
+  All three use a generic public message; provider and token details stay
+  private.
+- The SDK renews an active token before expiry. If the backend reports
+  `TOKEN_EXPIRED` for an authenticated session, the SDK obtains one replacement
+  through the trusted host token provider and retries the request once. It
+  never automatically renews an inactive session, an anonymous session after
+  expiry, or an explicit End chat request.
+- A missing or nonnumeric `exp` is invalid for normal SDK use. The SDK requests
+  a replacement only when the decoded token identifies an authenticated
+  session and a trusted host token provider is configured; otherwise it fails
+  before sending the token. The host backend remains responsible for verifying
+  the user and conversation scope, and the chatbot backend validates every
+  replacement token on use.
+
 ## Default bot startup
 
 - In the MVP, the default bot is the operator's configured bot, not a

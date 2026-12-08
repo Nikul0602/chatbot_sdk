@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_session_claims
 from app.core.config import get_settings
+from app.core.errors import SDKAuthHTTPException
 from app.database.session import get_session
 from app.integrations.ai_provider import ChatMessage, LLMProvider
 from app.integrations.openai_provider import OpenAIProvider
@@ -86,11 +87,7 @@ async def send_conversation_message(
             detail="Conversation not found.",
         ) from None
     except SessionInactiveError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication is required.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from None
+        raise SDKAuthHTTPException("SESSION_INACTIVE") from None
     except SessionStoreUnavailable:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

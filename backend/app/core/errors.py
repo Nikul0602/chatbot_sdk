@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -14,6 +15,18 @@ from app.integrations.ai_provider import AIProviderError
 from app.schemas.common import ChatbotErrorCode, ErrorDetail, ErrorResponse
 
 logger = logging.getLogger(__name__)
+
+
+class SDKAuthHTTPException(HTTPException):
+    """Mark SDK token expiry or an inactive session without exposing token details."""
+
+    def __init__(self, code: Literal["TOKEN_EXPIRED", "SESSION_INACTIVE"]) -> None:
+        super().__init__(
+            status_code=401,
+            detail="Authentication is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+        self.code = code
 
 
 def _error_response(
@@ -65,6 +78,8 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
         return _error_response(request, 500, "SERVER_ERROR", "An unexpected server error occurred.")
 
     code, message = _http_error(request, exc.status_code)
+    if isinstance(exc, SDKAuthHTTPException):
+        code = exc.code
     safe_headers = {
         name: value
         for name, value in (exc.headers or {}).items()

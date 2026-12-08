@@ -10,10 +10,12 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError  # type: ignore[import-untyped]
+from jose.exceptions import ExpiredSignatureError  # type: ignore[import-untyped]
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.errors import SDKAuthHTTPException
 from app.core.security import decode_platform_jwt, decode_session_token
 from app.database.session import get_session
 from app.models.user import User
@@ -109,7 +111,7 @@ async def get_operator_user(
     user: Annotated[User, Depends(get_current_platform_user)],
 ) -> User:
     """Require the authenticated platform user to be the configured installation operator."""
-    operator_email = str(get_settings().operator_email).strip().casefold()
+    operator_email = (get_settings().operator_email).strip().casefold()
     if user.email.strip().casefold() != operator_email:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -146,7 +148,7 @@ async def get_session_claims(
             detail="Session validation is temporarily unavailable.",
         ) from None
     if not active:
-        raise _unauthorized()
+        raise SDKAuthHTTPException("SESSION_INACTIVE")
     return claims
 
 
@@ -186,5 +188,7 @@ def _decode_sdk_claims(
         raise _unauthorized()
     try:
         return SessionClaims.model_validate(decode_session_token(credentials.credentials))
+    except ExpiredSignatureError:
+        raise SDKAuthHTTPException("TOKEN_EXPIRED") from None
     except (JWTError, ValueError):
         raise _unauthorized() from None

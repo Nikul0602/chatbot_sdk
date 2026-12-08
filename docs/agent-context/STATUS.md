@@ -27,8 +27,9 @@ scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
 pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
 `.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
 `DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
-migration/retrieval verification are complete; the hosted workflow rerun is
-pending. Phase 3.4 chat orchestration, Phase 3.5 route integration, and Phase
+migration/retrieval verification are complete. Its GitHub-hosted backend CI job
+passed on `a2c83cb`; the current `3d473b8` workflow passes both backend and
+SDK jobs. Phase 3.4 chat orchestration, Phase 3.5 route integration, and Phase
 3.6 message validation/body-size controls are implemented and locally verified.
 The Phase 3.5 provider-initialization fix and its 404/429 regression tests are
 complete. Broader route integration coverage and exact 64 KiB/CORS-on-413
@@ -37,11 +38,10 @@ middleware into a path-aware limiter for non-upload JSON routes is scheduled
 under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
 Per the user's latest direction, no consolidated Docker/live-database test was
 run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
-verification remains pending. The latest GitHub Actions run on commit
-`3e9d8f5` passed backend checks and all 5 EventEmitter tests, but the overall
-SDK test step failed on an unhandled rejection in the `ApiClient` timeout test;
-the SDK build was skipped. The timeout test has a local correction awaiting
-automated verification. Local npm registry requests still fail with
+and Phase 4.2 EventEmitter have passing SDK tests and build in GitHub Actions
+on `3d473b8`. The two recorded `ApiClient` edge cases now have an uncommitted
+backend/SDK correction with passing backend checks; the updated SDK Vitest and
+typecheck remain pending. Local npm registry requests still fail with
 `ECONNRESET`.
 
 ### Observed Phase 1 progress
@@ -117,12 +117,13 @@ live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
 3.1 through 3.6 are implemented with focused automated verification. The Phase
 3.5 provider-initialization correction is complete; broader route integration
 coverage remains in Phase 7.2. Phase 3.3 was live-verified against local Docker
-PostgreSQL/pgvector on 2026-12-05. The hosted workflow rerun remains pending.
+PostgreSQL/pgvector on 2026-12-05. The current hosted CI workflow passes both
+backend and SDK jobs.
 No consolidated Docker/live-database Phase 3 test was run, per the user's
-latest direction. Phase 4.1 API client implementation and mocked tests are in
-progress; SDK type checking passes, but Vitest is blocked by Windows Application
-Control on Rollup's native module. Do not start Phase 4.2 before Phase 4.1
-verification is complete.
+latest direction. Phase 4.1 API client and Phase 4.2 EventEmitter implementation
+have passing SDK tests/build in hosted CI; explicit current SDK typecheck and
+the two recorded `ApiClient` edge cases remain. Phase 4.3 and 4.4 are not yet
+implemented. Local npm registry access remains unavailable.
 
 ## Tracked work items
 
@@ -1438,11 +1439,11 @@ Next action: Use this rule for the next approved implementation sub-phase.
 
 ### PLAN-KB-MVP-001 — Include bot-scoped knowledge bases in the MVP
 
-Status: Implementation and live PostgreSQL verification complete; hosted workflow rerun pending
+Status: Implementation and live PostgreSQL verification complete; hosted backend CI passed
 
 Phase: MVP scope / Phase 3.3 Knowledge-base ingestion and retrieval
 
-Last updated: 2026-12-06 (IST)
+Last updated: 2026-12-08 (IST)
 
 Completed work:
 
@@ -1547,18 +1548,28 @@ Verification:
 - PostgreSQL emitted a collation-version mismatch warning for the existing
   database volume (created with 2.41; current OS provides 2.36). The database
   setting was left unchanged; migration and retrieval checks passed.
+- GitHub Actions [CI run 47823819386](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47823819386)
+  on pushed commit `a2c83cbd7ceaab5ea3b10db94cae98d49eba02e0`
+  (2026-12-07) passed the backend dependency install, Ruff, mypy, and tests.
+  The overall workflow failed because the SDK Tests step failed; the SDK Build
+  step was skipped. This run is later than the Phase 3.3 implementation and
+  corrections recorded above.
+- The later [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
+  on current commit `3d473b8a070b25a3dbcad21d5ea57fb02dce1d7b`
+  (2026-12-08) passed both backend and SDK jobs, including backend Ruff, mypy,
+  and tests plus SDK tests and build.
 
 Remaining work for this task:
 
-- Confirm the GitHub-hosted CI workflow result for the pushed Phase 3.3
-  commits (`feature...origin/feature`).
+- None for Phase 3.3 implementation, focused checks, live PostgreSQL retrieval,
+  or hosted backend CI. The consolidated Phase 3 live-stack test remains
+  scheduled after Phase 4 under `P3.6-MESSAGE-LIMITS-001`.
 
-Blockers: None for local verification or git sync (`feature...origin/feature` is
-up to date); the GitHub Actions run outcome has not been directly observed in
-this session.
+Blockers: None for this knowledge-base task. The current hosted CI workflow is
+green; the consolidated Phase 3 live-stack test remains scheduled after Phase 4.
 
-Next action: Check the GitHub-hosted workflow outcome when available. Phase 3.3
-live PostgreSQL migration and HNSW retrieval verification is complete.
+Next action: Run the consolidated Phase 3 live-stack test after Phase 4 as
+scheduled; Phase 3.3 migration and HNSW retrieval verification are complete.
 
 ### P3.4-CHAT-001 — Implement chat orchestration service
 
@@ -1795,6 +1806,18 @@ Completed work:
   TypeScript check.
 - Moved the timeout test's rejection assertion before advancing fake timers so
   its rejection handler is attached before the abort fires.
+- Added reason-specific SDK authentication responses: `TOKEN_EXPIRED` for an
+  expired signed token and `SESSION_INACTIVE` for a revoked or expired Redis
+  session; invalid credentials remain `UNAUTHORIZED`.
+- Added one bounded host-token-provider replacement and request retry for an
+  authenticated `TOKEN_EXPIRED` response, including expiry detected during
+  refresh. Missing or nonnumeric `exp` now triggers replacement only for a
+  decoded authenticated session. Anonymous and inactive sessions do not recover.
+- Added focused backend and SDK cases for the new response codes, retry limit,
+  malformed claims, and concurrent replacement.
+- Scoped `conversation_id` context per request in `ApiClient` so failed
+  `createConversation()`, `sendMessage()`, and `getMessages()` calls do not
+  clear or overwrite `this.conversationId`, and added a regression test.
 
 Files changed:
 
@@ -1803,10 +1826,18 @@ Files changed:
 - `sdk/src/transport.ts`
 - `sdk/src/index.ts`
 - `sdk/tests/transport.test.ts`
+- `backend/app/api/dependencies.py`, `backend/app/api/v1/auth.py`,
+  `backend/app/api/v1/chat.py`, `backend/app/core/errors.py`,
+  `backend/app/core/security.py`, `backend/app/schemas/common.py`
+- `backend/tests/integration/test_auth_api.py`,
+  `backend/tests/integration/test_chat_api.py`,
+  `backend/tests/unit/test_security.py`
+- `docs/agent-context/DECISIONS.md`
 
 Verification:
 
-- `npm run typecheck`: passed, including `src` and `tests` TypeScript files.
+- Earlier `npm run typecheck`: passed, including `src` and `tests` TypeScript
+  files, before the current token-recovery changes.
 - `npm test`: blocked at Vitest startup because Windows Application Control
   rejected `rollup.win32-x64-msvc.node`; the same block occurred on an elevated
   retry. No test cases ran.
@@ -1830,30 +1861,34 @@ Verification:
   and one unhandled error, so the Tests step failed. The SDK Build step was
   skipped.
 - The timeout test correction has not been run locally: `sdk/node_modules` is
-  absent and npm registry requests fail with `ECONNRESET`. The CI run above
-  predates this change.
+  absent and npm registry requests fail with `ECONNRESET`.
+- GitHub Actions [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
+  on commit `3d473b8a070b25a3dbcad21d5ea57fb02dce1d7b`
+  (2026-12-08) passed SDK dependency installation, Tests, and Build after the
+  timeout test correction. Its backend job also passed Ruff, mypy, and tests.
+  This run predates the current token-recovery changes.
+- Current backend focused suite: 78 passed. Full backend suite: 213 passed.
+  Ruff and mypy (56 source files) passed.
+- Node v26 native TypeScript-stripping smoke checks passed for early-expiry
+  retry, inactive-session rejection, malformed-exp replacement, and shared
+  concurrent replacement. The SDK test file passed Node's strip-types parse
+  check; this is not a Vitest run or TypeScript typecheck.
+- Current SDK Vitest, typecheck, and build were not run: `sdk/node_modules` is
+  absent and local npm registry requests fail with `ECONNRESET`.
 
 Remaining work for Phase 4.1:
 
-- Find an allowed way to execute the mocked Vitest suite and SDK build, then
-  resolve any failures before completing Phase 4.1.
-- Verify that the timeout test correction removes the unhandled rejection in
-  focused Vitest and the full SDK CI suite; the SDK build is still pending.
-- Review/harden two observed `ApiClient` (`sdk/src/transport.ts`) edge cases if
-  needed in Phase 4/7: (1) an authenticated `401` before client-decoded `exp`
-  (clock skew or early server revocation) does not fall back to `tokenProvider`
-  or retry, and (2) tokens lacking a numeric `exp` claim return early in
-  `ensureFreshToken()` without consulting `tokenProvider`.
+- Run the updated focused SDK Vitest suite, explicit SDK typecheck, and build
+  once dependencies are available. Resolve any failures before marking Phase
+  4.1 complete.
 
-Blockers: Windows Application Control blocks Rollup's native module, preventing
-Vitest startup and the SDK build in the earlier environment. Current dependency
-installation and registry requests fail with `ECONNRESET`, so SDK tests/build
-cannot run in this checkout.
+Blockers: Local npm registry requests fail with `ECONNRESET`; Windows
+Application Control blocked Rollup in the earlier local environment. Hosted
+SDK tests and build pass only for the earlier `3d473b8` commit; the current
+token-recovery changes have no Vitest/typecheck/build result yet.
 
-Next action: Run the focused timeout test, SDK suite, typecheck, and build when
-dependencies are available, then confirm the correction in a new CI run after
-the change is committed and pushed under separate authorization. Phase 4.1
-remains incomplete until its verification passes.
+Next action: Run current SDK Vitest, typecheck, and build when dependencies are
+available; keep this correction uncommitted and unpushed per the user's direction.
 
 ### P4.2-SDK-EVENT-EMITTER-001 — Implement typed SDK event emitter
 
@@ -1871,11 +1906,14 @@ Completed work:
   functions. Repeated registrations of the same handler remain independent.
 - Added focused Vitest cases for typed payloads, payload-free events,
   unsubscribe behavior, and duplicate subscriptions.
+- Added `npm run typecheck` to the `sdk` job in `.github/workflows/ci.yml` so
+  hosted CI typechecks both `sdk/src` and `sdk/tests`.
 
 Files changed:
 
 - `sdk/src/event_emitter.ts`
 - `sdk/tests/event_emitter.test.ts`
+- `.github/workflows/ci.yml`
 - `docs/agent-context/STATUS.md`
 
 Verification:
@@ -1887,21 +1925,24 @@ Verification:
   on commit `3e9d8f5` ran the EventEmitter suite: all 5 EventEmitter tests
   passed. The overall SDK Tests step failed due to the unhandled timeout
   rejection in `tests/transport.test.ts`; the SDK Build step was skipped.
+- The later [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
+  on commit `3d473b8` passed the entire SDK Tests step and Build, including
+  the focused EventEmitter tests.
 - Locally, Vitest and TypeScript typecheck were not run because SDK dependencies
   are absent and npm registry access fails with `ECONNRESET`.
 
 Remaining work for Phase 4.2:
 
-- Run the focused Vitest suite and SDK typecheck when npm dependencies are
-  available; resolve the transport timeout unhandled rejection and rerun CI so
-  the whole SDK suite and build complete successfully.
+- Run the focused Vitest suite and explicit SDK typecheck (`npm run typecheck`)
+  locally or via hosted CI on the current code (now configured in
+  `.github/workflows/ci.yml`).
 
 Blockers: npm registry requests fail locally with `ECONNRESET`, preventing
-local SDK dependency installation and focused automated checks. The remote
-CI run exposed an unhandled timeout rejection in the existing transport test.
+local SDK dependency installation and explicit typecheck. The hosted CI Tests
+and Build steps pass.
 
 Next action: Continue to Phase 4.3 only after Phase 4.2 focused verification is
-complete; retry these checks when npm registry access works.
+complete; run the SDK typecheck when npm dependencies are available.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

@@ -41,6 +41,8 @@ jobs:
           node-version: 24
       - name: Install SDK dependencies
         run: npm install
+      - name: Typecheck
+        run: npm run typecheck
       - name: Tests
         run: npm test -- --passWithNoTests
       - name: Build

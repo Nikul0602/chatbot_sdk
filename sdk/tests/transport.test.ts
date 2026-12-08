@@ -9,7 +9,11 @@ function makeToken(
   exp: number,
   sessionKind: "anonymous" | "authenticated" = "authenticated",
 ): string {
-  const payload = btoa(JSON.stringify({ exp, session_kind: sessionKind }));
+  return makeTokenWithClaims({ exp, session_kind: sessionKind });
+}
+
+function makeTokenWithClaims(claims: Record<string, unknown>): string {
+  const payload = btoa(JSON.stringify(claims));
   const encodedPayload = payload.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return `header.${encodedPayload}.signature`;
 }
@@ -216,6 +220,158 @@ describe("ApiClient token renewal", () => {
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"))
       .toBe(`Bearer ${token}`);
     expect(tokenProvider).not.toHaveBeenCalled();
+  });
+
+  it("replaces an authenticated token and retries once on an early TOKEN_EXPIRED response", async () => {
+    const oldToken = makeToken(Math.floor(Date.now() / 1000) + 900);
+    const newToken = makeToken(Math.floor(Date.now() / 1000) + 1200);
+    const tokenProvider = vi.fn().mockResolvedValue(newToken);
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, {
+        error: { code: "TOKEN_EXPIRED", message: "Authentication is required." },
+      }))
+      .mockResolvedValueOnce(jsonResponse(201, conversationResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await makeClient({ token: oldToken, token_provider: tokenProvider }).createConversation();
+
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${oldToken}`);
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${newToken}`);
+    expect(fetchMock.mock.calls[1]?.[1]?.body).toBe("{}");
+  });
+
+  it("never retries a revoked or generically unauthorized session", async () => {
+    const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 1200));
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "SESSION_INACTIVE" } }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHORIZED" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token_provider: tokenProvider });
+
+    await expect(client.getMessages(conversationId)).rejects.toMatchObject({
+      code: "SESSION_INACTIVE",
+    });
+    await expect(client.getMessages(conversationId)).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+    });
+    expect(tokenProvider).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("replaces an authenticated token missing exp before making a request", async () => {
+    const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 900));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(201, conversationResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const claims of [
+      { session_kind: "authenticated" },
+      { session_kind: "authenticated", exp: "not-a-number" },
+    ]) {
+      await makeClient({
+        token: makeTokenWithClaims(claims),
+        token_provider: tokenProvider,
+      }).createConversation();
+    }
+
+    expect(tokenProvider).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a malformed replacement token before retrying", async () => {
+    const tokenProvider = vi.fn().mockResolvedValue("not-a-jwt");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(makeClient({ token_provider: tokenProvider }).createConversation())
+      .rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one host-token replacement across concurrent expired requests", async () => {
+    const oldToken = makeToken(Math.floor(Date.now() / 1000) + 900);
+    const newToken = makeToken(Math.floor(Date.now() / 1000) + 1200);
+    const tokenProvider = vi.fn().mockResolvedValue(newToken);
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const bearer = new Headers(init?.headers).get("Authorization");
+      return bearer === `Bearer ${oldToken}`
+        ? jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } })
+        : jsonResponse(200, []);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token: oldToken, token_provider: tokenProvider });
+
+    const results = await Promise.all([
+      client.getMessages(conversationId),
+      client.getMessages(conversationId),
+    ]);
+
+    expect(results).toEqual([[], []]);
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("fails closed for an anonymous or undecodable token missing exp", async () => {
+    const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 900));
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const token of [makeTokenWithClaims({ session_kind: "anonymous" }), "not-a-jwt"]) {
+      await expect(makeClient({ token, token_provider: tokenProvider }).createConversation())
+        .rejects.toMatchObject({ code: "UNAUTHORIZED", status: 401 });
+    }
+    expect(tokenProvider).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the host provider if refresh gets TOKEN_EXPIRED before local exp", async () => {
+    const oldToken = makeToken(Math.floor(Date.now() / 1000) + 30);
+    const newToken = makeToken(Math.floor(Date.now() / 1000) + 900);
+    const tokenProvider = vi.fn().mockResolvedValue(newToken);
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } }))
+      .mockResolvedValueOnce(jsonResponse(201, conversationResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await makeClient({ token: oldToken, token_provider: tokenProvider }).createConversation();
+
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/api/v1/auth/session_token/refresh");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("limits expired-token recovery to one request retry", async () => {
+    const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 1200));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(makeClient({ token_provider: tokenProvider }).createConversation())
+      .rejects.toMatchObject({ code: "TOKEN_EXPIRED" });
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves prior conversation_id when createConversation or getMessages fails", async () => {
+    const missingId = "00000000-0000-0000-0000-000000000999";
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { code: "RATE_LIMITED" } }))
+      .mockResolvedValueOnce(jsonResponse(404, { error: { code: "CONVERSATION_NOT_FOUND" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ conversation_id: conversationId });
+
+    await expect(client.createConversation()).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    await expect(client.getMessages(missingId)).rejects.toMatchObject({
+      code: "CONVERSATION_NOT_FOUND",
+    });
+
+    expect((client as unknown as { conversationId?: string }).conversationId).toBe(conversationId);
   });
 });
 

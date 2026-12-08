@@ -13,6 +13,7 @@ from app.api.dependencies import (
     get_session_claims_for_end,
     get_session_token_caller,
 )
+from app.core.errors import SDKAuthHTTPException
 from app.core.security import PLATFORM_TOKEN_LIFETIME, SESSION_TOKEN_LIFETIME
 from app.database.session import get_session
 from app.schemas.auth import (
@@ -46,7 +47,7 @@ async def login(
 ) -> LoginResponse:
     """Verify credentials and return a short-lived platform JWT."""
     try:
-        access_token = await login_user(session, str(payload.email), payload.password)
+        access_token = await login_user(session, (payload.email), payload.password)
     except InvalidCredentialsError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -118,11 +119,7 @@ async def refresh_session(
     try:
         token = await refresh_session_token(session, claims)
     except SessionInactiveError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication is required.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from None
+        raise SDKAuthHTTPException("SESSION_INACTIVE") from None
     except SessionStoreUnavailable:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

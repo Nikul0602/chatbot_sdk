@@ -39,13 +39,12 @@ middleware into a path-aware limiter for non-upload JSON routes is scheduled
 under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
 Per the user's latest direction, no consolidated Docker/live-database test was
 run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
-and Phase 4.2 EventEmitter had passing SDK tests and build on `3d473b8`.
-The token-recovery corrections are now committed and pushed in `1683d03`.
-Its CI run passes SDK typecheck and all five EventEmitter tests, but fails two
-ApiClient tests because their fetch mocks reuse consumed Response bodies; the
-SDK build is skipped. Both mocks are now corrected locally, with passing Node
-smoke checks; updated Vitest/typecheck/build results remain pending. Local npm
-registry requests still fail with `ECONNRESET`.
+verification remains pending. The latest GitHub Actions run on commit
+`3e9d8f5` passed backend checks and all 5 EventEmitter tests, but the overall
+SDK test step failed on an unhandled rejection in the `ApiClient` timeout test;
+the SDK build was skipped. The timeout test has a local correction awaiting
+automated verification. Local npm registry requests still fail with
+`ECONNRESET`.
 
 ### Observed Phase 1 progress
 
@@ -1810,20 +1809,6 @@ Completed work:
   TypeScript check.
 - Moved the timeout test's rejection assertion before advancing fake timers so
   its rejection handler is attached before the abort fires.
-- Added reason-specific SDK authentication responses: `TOKEN_EXPIRED` for an
-  expired signed token and `SESSION_INACTIVE` for a revoked or expired Redis
-  session; invalid credentials remain `UNAUTHORIZED`.
-- Added one bounded host-token-provider replacement and request retry for an
-  authenticated `TOKEN_EXPIRED` response, including expiry detected during
-  refresh. Missing or nonnumeric `exp` now triggers replacement only for a
-  decoded authenticated session. Anonymous and inactive sessions do not recover.
-- Added focused backend and SDK cases for the new response codes, retry limit,
-  malformed claims, and concurrent replacement.
-- Scoped `conversation_id` context per request in `ApiClient` so failed
-  `createConversation()`, `sendMessage()`, and `getMessages()` calls do not
-  clear or overwrite `this.conversationId`, and added a regression test.
-- Corrected the missing-exp and one-retry-limit tests to construct a fresh
-  Response for each mocked fetch call, preventing repeated body consumption.
 
 Files changed:
 
@@ -1867,49 +1852,30 @@ Verification:
   and one unhandled error, so the Tests step failed. The SDK Build step was
   skipped.
 - The timeout test correction has not been run locally: `sdk/node_modules` is
-  absent and npm registry requests fail with `ECONNRESET`.
-- GitHub Actions [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
-  on commit `3d473b8a070b25a3dbcad21d5ea57fb02dce1d7b`
-  (2026-12-08) passed SDK dependency installation, Tests, and Build after the
-  timeout test correction. Its backend job also passed Ruff, mypy, and tests.
-  This run predates the current token-recovery changes.
-- Current backend focused suite: 78 passed. Full backend suite: 213 passed.
-  Ruff and mypy (56 source files) passed.
-- Node v26 native TypeScript-stripping smoke checks passed for early-expiry
-  retry, inactive-session rejection, malformed-exp replacement, and shared
-  concurrent replacement. The SDK test file passed Node's strip-types parse
-  check; this is not a Vitest run or TypeScript typecheck.
-- Current SDK Vitest, typecheck, and build were not run locally: `sdk/node_modules` is
-  absent and local npm registry requests fail with `ECONNRESET`.
-- GitHub Actions [CI run 48062135186](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48062135186)
-  on pushed commit `1683d031d190b81eb4e0bc443aa117e5a586b8a6`
-  (2026-12-08) passed backend checks, SDK dependency installation, and SDK
-  typecheck. Vitest reported 21 passed and 2 failed; SDK Build was skipped.
-  The failures are the missing-exp replacement and one-retry-limit cases in
-  `sdk/tests/transport.test.ts`, whose repeated fetch calls reuse a single
-  Response object and attempt to consume its JSON body twice.
-- A local Node smoke reproduction confirmed both CI failures with reused
-  responses and the expected outcomes with a fresh Response per fetch call.
-- After correcting both test mocks, Node smoke checks passed for missing and
-  nonnumeric exp and for exactly one replacement plus one retry preserving
-  `TOKEN_EXPIRED`. The changed test file passed Node's strip-types syntax check.
-- `npm test -- tests/transport.test.ts`: could not start because `vitest` is
-  unavailable without `sdk/node_modules`; no Vitest cases ran. Current
-  typecheck/build remain pending. `git diff --check` passed.
+  absent and npm registry requests fail with `ECONNRESET`. The CI run above
+  predates this change.
 
 Remaining work for Phase 4.1:
 
-- Run the corrected transport Vitest tests, full SDK suite, typecheck, and
-  build once dependencies are available. Hosted typecheck passed on `1683d03`
-  before this test-mock correction.
+- Find an allowed way to execute the mocked Vitest suite and SDK build, then
+  resolve any failures before completing Phase 4.1.
+- Verify that the timeout test correction removes the unhandled rejection in
+  focused Vitest and the full SDK CI suite; the SDK build is still pending.
+- Review/harden two observed `ApiClient` (`sdk/src/transport.ts`) edge cases if
+  needed in Phase 4/7: (1) an authenticated `401` before client-decoded `exp`
+  (clock skew or early server revocation) does not fall back to `tokenProvider`
+  or retry, and (2) tokens lacking a numeric `exp` claim return early in
+  `ensureFreshToken()` without consulting `tokenProvider`.
 
 Blockers: Local npm registry requests fail with `ECONNRESET`; Windows
 Application Control blocked Rollup in the earlier local environment. The
 latest hosted SDK job predates the local mock correction; a passing Vitest
 result and build for this correction are still pending.
 
-Next action: Verify the corrected mocks with SDK tests/typecheck/build. Any
-new commit or push remains separately authorized.
+Next action: Run the focused timeout test, SDK suite, typecheck, and build when
+dependencies are available, then confirm the correction in a new CI run after
+the change is committed and pushed under separate authorization. Phase 4.1
+remains incomplete until its verification passes.
 
 ### P4.2-SDK-EVENT-EMITTER-001 — Implement typed SDK event emitter
 
@@ -1946,22 +1912,18 @@ Verification:
   on commit `3e9d8f5` ran the EventEmitter suite: all 5 EventEmitter tests
   passed. The overall SDK Tests step failed due to the unhandled timeout
   rejection in `tests/transport.test.ts`; the SDK Build step was skipped.
-- The later [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
-  on commit `3d473b8` passed the entire SDK Tests step and Build, including
-  the focused EventEmitter tests.
 - Locally, Vitest and TypeScript typecheck were not run because SDK dependencies
   are absent and npm registry access fails with `ECONNRESET`.
-- GitHub Actions [CI run 48062135186](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48062135186)
-  on `1683d03` passed explicit SDK typecheck and all five EventEmitter tests.
-  The SDK job failed two ApiClient tests and skipped Build; those failures are
-  tracked under `P4.1-SDK-API-CLIENT-001`.
 
 Remaining work for Phase 4.2:
 
-- None for Phase 4.2 implementation or focused verification. Full SDK tests
-  and build remain pending under Phase 4.1.
+- Run the focused Vitest suite and SDK typecheck when npm dependencies are
+  available; resolve the transport timeout unhandled rejection and rerun CI so
+  the whole SDK suite and build complete successfully.
 
-Blockers: None for Phase 4.2; hosted focused tests and typecheck passed.
+Blockers: npm registry requests fail locally with `ECONNRESET`, preventing
+local SDK dependency installation and focused automated checks. The remote
+CI run exposed an unhandled timeout rejection in the existing transport test.
 
 Next action: Resolve the Phase 4.1 SDK test failures; Phase 4.3 is the next
 implementation sub-phase and requires user authorization.

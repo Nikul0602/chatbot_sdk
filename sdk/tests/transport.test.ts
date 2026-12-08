@@ -264,7 +264,9 @@ describe("ApiClient token renewal", () => {
 
   it("replaces an authenticated token missing exp before making a request", async () => {
     const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 900));
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(201, conversationResponse()));
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
+      jsonResponse(201, conversationResponse()),
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     for (const claims of [
@@ -347,7 +349,7 @@ describe("ApiClient token renewal", () => {
 
   it("limits expired-token recovery to one request retry", async () => {
     const tokenProvider = vi.fn().mockResolvedValue(makeToken(Math.floor(Date.now() / 1000) + 1200));
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
       jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } }),
     );
     vi.stubGlobal("fetch", fetchMock);

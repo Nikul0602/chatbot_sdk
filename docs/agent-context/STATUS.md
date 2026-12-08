@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-07 (IST)
+Last updated: 2026-12-08 (IST)
 
 ## Implementation state
 
@@ -37,10 +37,12 @@ middleware into a path-aware limiter for non-upload JSON routes is scheduled
 under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
 Per the user's latest direction, no consolidated Docker/live-database test was
 run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
-verification remains pending: its earlier typecheck passed, but dependencies
-are absent in the current checkout and npm registry requests fail with
-`ECONNRESET`. Phase 4.2 EventEmitter implementation is in progress at the
-user's direction; its Node smoke check and `git diff --check` pass.
+verification remains pending. The latest GitHub Actions run on commit
+`3e9d8f5` passed backend checks and all 5 EventEmitter tests, but the overall
+SDK test step failed on an unhandled rejection in the `ApiClient` timeout test;
+the SDK build was skipped. The timeout test has a local correction awaiting
+automated verification. Local npm registry requests still fail with
+`ECONNRESET`.
 
 ### Observed Phase 1 progress
 
@@ -1768,7 +1770,7 @@ Status: In progress
 
 Phase: 4.1 SDK transport (`ApiClient`)
 
-Last updated: 2026-12-07 (IST)
+Last updated: 2026-12-08 (IST)
 
 Completed work:
 
@@ -1791,6 +1793,8 @@ Completed work:
   package manifests or creating a lockfile.
 - Fixed strict-nullability errors in HTTP error normalization found by the
   TypeScript check.
+- Moved the timeout test's rejection assertion before advancing fake timers so
+  its rejection handler is attached before the abort fires.
 
 Files changed:
 
@@ -1817,11 +1821,24 @@ Verification:
   ping endpoint after removing the placeholder proxy environment values.
   `Test-NetConnection registry.npmjs.org -Port 443` succeeded, but this did not
   restore npm registry requests.
+- GitHub Actions CI run [47846877521](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47846877521)
+  on commit `3e9d8f51e9ef63ddaf01bce4207da6d8cc13e656` (2026-12-07) passed
+  backend dependency installation, Ruff, mypy, and backend tests. The SDK
+  dependency install passed, but its Tests step failed on one unhandled
+  `ChatbotError: The request timed out` rejection from
+  `tests/transport.test.ts`'s timeout case. Vitest reported 14 passing tests
+  and one unhandled error, so the Tests step failed. The SDK Build step was
+  skipped.
+- The timeout test correction has not been run locally: `sdk/node_modules` is
+  absent and npm registry requests fail with `ECONNRESET`. The CI run above
+  predates this change.
 
 Remaining work for Phase 4.1:
 
 - Find an allowed way to execute the mocked Vitest suite and SDK build, then
   resolve any failures before completing Phase 4.1.
+- Verify that the timeout test correction removes the unhandled rejection in
+  focused Vitest and the full SDK CI suite; the SDK build is still pending.
 - Review/harden two observed `ApiClient` (`sdk/src/transport.ts`) edge cases if
   needed in Phase 4/7: (1) an authenticated `401` before client-decoded `exp`
   (clock skew or early server revocation) does not fall back to `tokenProvider`
@@ -1833,9 +1850,10 @@ Vitest startup and the SDK build in the earlier environment. Current dependency
 installation and registry requests fail with `ECONNRESET`, so SDK tests/build
 cannot run in this checkout.
 
-Next action: Retry dependency installation and the Phase 4.1 test/build checks
-when npm registry access works. Continue Phase 4.2 at the user's explicit
-direction; Phase 4.1 remains incomplete until its verification passes.
+Next action: Run the focused timeout test, SDK suite, typecheck, and build when
+dependencies are available, then confirm the correction in a new CI run after
+the change is committed and pushed under separate authorization. Phase 4.1
+remains incomplete until its verification passes.
 
 ### P4.2-SDK-EVENT-EMITTER-001 — Implement typed SDK event emitter
 
@@ -1843,7 +1861,7 @@ Status: In progress
 
 Phase: 4.2 Event emitter
 
-Last updated: 2026-12-07 (IST)
+Last updated: 2026-12-08 (IST)
 
 Completed work:
 
@@ -1865,16 +1883,22 @@ Verification:
 - Node.js TypeScript-stripping smoke check for event dispatch, event isolation,
   and idempotent unsubscribe: passed.
 - `git diff --check`: passed.
-- Vitest and TypeScript typecheck were not run because SDK dependencies are
-  absent and npm registry access fails with `ECONNRESET`; no Vitest cases ran.
+- GitHub Actions run [47846877521](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47846877521)
+  on commit `3e9d8f5` ran the EventEmitter suite: all 5 EventEmitter tests
+  passed. The overall SDK Tests step failed due to the unhandled timeout
+  rejection in `tests/transport.test.ts`; the SDK Build step was skipped.
+- Locally, Vitest and TypeScript typecheck were not run because SDK dependencies
+  are absent and npm registry access fails with `ECONNRESET`.
 
 Remaining work for Phase 4.2:
 
 - Run the focused Vitest suite and SDK typecheck when npm dependencies are
-  available, then resolve any failures.
+  available; resolve the transport timeout unhandled rejection and rerun CI so
+  the whole SDK suite and build complete successfully.
 
-Blockers: npm registry requests fail with `ECONNRESET`, preventing SDK
-dependency installation and focused automated checks.
+Blockers: npm registry requests fail locally with `ECONNRESET`, preventing
+local SDK dependency installation and focused automated checks. The remote
+CI run exposed an unhandled timeout rejection in the existing transport test.
 
 Next action: Continue to Phase 4.3 only after Phase 4.2 focused verification is
 complete; retry these checks when npm registry access works.

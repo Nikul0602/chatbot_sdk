@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import bcrypt
 from jose import JWTError, jwt  # type: ignore[import-untyped]
+from jose.exceptions import ExpiredSignatureError  # type: ignore[import-untyped]
 
 from app.core.config import get_settings
 
@@ -72,6 +73,8 @@ def _decode_token(
             audience=audience,
             options=options,
         )
+    except ExpiredSignatureError:
+        raise ExpiredSignatureError("Authentication token expired.") from None
     except JWTError:
         raise JWTError("Invalid authentication token.") from None
 

@@ -7,6 +7,8 @@ ChatbotErrorCode = Literal[
     "INVALID_MESSAGE",
     "INVALID_REQUEST",
     "UNAUTHORIZED",
+    "TOKEN_EXPIRED",
+    "SESSION_INACTIVE",
     "FORBIDDEN",
     "CONVERSATION_NOT_FOUND",
     "RATE_LIMITED",

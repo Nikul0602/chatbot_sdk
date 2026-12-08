@@ -6,7 +6,10 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jose import JWTError  # type: ignore[import-untyped]
+from jose.exceptions import ExpiredSignatureError  # type: ignore[import-untyped]
 
+from app.api import dependencies as dependencies_module
 from app.api.dependencies import (
     SessionTokenCaller,
     get_session_claims,
@@ -237,7 +240,7 @@ def test_refresh_session_token_renews_active_session_and_rejects_inactive(
     monkeypatch.setattr(auth_module, "refresh_session_token", refresh_inactive)
     inactive = client.post("/api/v1/auth/session_token/refresh")
     assert inactive.status_code == 401
-    assert inactive.json()["error"]["code"] == "UNAUTHORIZED"
+    assert inactive.json()["error"]["code"] == "SESSION_INACTIVE"
 
     async def refresh_unavailable(*_args: object) -> str:
         raise auth_service.SessionStoreUnavailable
@@ -246,6 +249,50 @@ def test_refresh_session_token_renews_active_session_and_rejects_inactive(
     unavailable = client.post("/api/v1/auth/session_token/refresh")
     assert unavailable.status_code == 503
     assert unavailable.json()["error"]["code"] == "SERVER_ERROR"
+
+
+def test_sdk_auth_distinguishes_expired_inactive_and_invalid_tokens(
+    auth_client: tuple[TestClient, SimpleNamespace], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, state = auth_client
+    state.app.dependency_overrides.pop(get_session_claims)
+    headers = {"Authorization": "Bearer fake-sdk-token"}
+
+    def expired(_token: str) -> dict[str, object]:
+        raise ExpiredSignatureError("private expiry detail")
+
+    monkeypatch.setattr(dependencies_module, "decode_session_token", expired)
+    expired_response = client.post("/api/v1/auth/session_token/refresh", headers=headers)
+    assert expired_response.status_code == 401
+    assert expired_response.json()["error"] == {
+        "code": "TOKEN_EXPIRED",
+        "message": "Authentication is required.",
+    }
+    expired_post = client.post("/api/v1/conversations", json={}, headers=headers)
+    assert expired_post.status_code == 401
+    assert expired_post.json()["error"]["code"] == "TOKEN_EXPIRED"
+
+    def invalid(_token: str) -> dict[str, object]:
+        raise JWTError("private invalid detail")
+
+    monkeypatch.setattr(dependencies_module, "decode_session_token", invalid)
+    invalid_response = client.post("/api/v1/auth/session_token/refresh", headers=headers)
+    assert invalid_response.status_code == 401
+    assert invalid_response.json()["error"]["code"] == "UNAUTHORIZED"
+
+    monkeypatch.setattr(
+        dependencies_module,
+        "decode_session_token",
+        lambda _token: state.claims.model_dump(mode="json"),
+    )
+
+    async def inactive(_claims: SessionClaims) -> bool:
+        return False
+
+    monkeypatch.setattr(dependencies_module, "is_session_active", inactive)
+    inactive_response = client.post("/api/v1/auth/session_token/refresh", headers=headers)
+    assert inactive_response.status_code == 401
+    assert inactive_response.json()["error"]["code"] == "SESSION_INACTIVE"
 
 
 def test_end_session_returns_no_content_and_revokes_anonymous_or_authenticated_claims(

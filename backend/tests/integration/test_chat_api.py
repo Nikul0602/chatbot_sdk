@@ -144,7 +144,7 @@ def test_send_message_accepts_the_4000_character_boundary(
     ("error", "expected_status", "expected_code", "expected_retry_after"),
     [
         (ConversationNotFoundError(), 404, "CONVERSATION_NOT_FOUND", None),
-        (SessionInactiveError(), 401, "UNAUTHORIZED", None),
+        (SessionInactiveError(), 401, "SESSION_INACTIVE", None),
         (SessionStoreUnavailable(), 503, "SERVER_ERROR", None),
         (RateLimitExceeded("session", 7), 429, "RATE_LIMITED", "7"),
         (RateLimitStoreUnavailable(), 503, "SERVER_ERROR", None),

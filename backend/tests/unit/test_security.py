@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from jose import JWTError, jwt  # type: ignore[import-untyped]
+from jose.exceptions import ExpiredSignatureError  # type: ignore[import-untyped]
 from pydantic import SecretStr
 
 from app.core import security
@@ -268,7 +269,7 @@ def test_session_decoder_rejects_expired_malformed_wrong_secret_and_wrong_algori
     claims = _valid_session_claims()
     claims["exp"] = int((datetime.now(UTC) - timedelta(minutes=1)).timestamp())
 
-    with pytest.raises(JWTError):
+    with pytest.raises(ExpiredSignatureError):
         security.decode_session_token(_token(claims))
     with pytest.raises(JWTError):
         security.decode_session_token("not-a-jwt")

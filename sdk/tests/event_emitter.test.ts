@@ -89,4 +89,17 @@ describe("EventEmitter", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledWith(undefined);
   });
+
+  it("removes all listeners without letting old unsubscribes remove new subscriptions", () => {
+    const emitter = new EventEmitter();
+    const oldHandler = vi.fn();
+    const unsubscribe = emitter.on("open", oldHandler);
+    emitter.removeAllListeners();
+    const newHandler = vi.fn();
+    emitter.on("open", newHandler);
+    unsubscribe();
+    emitter.emit("open", undefined);
+    expect(oldHandler).not.toHaveBeenCalled();
+    expect(newHandler).toHaveBeenCalledTimes(1);
+  });
 });

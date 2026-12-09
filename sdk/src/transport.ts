@@ -28,9 +28,13 @@ interface SessionTokenResponse {
   bot_id: string;
 }
 
-interface TokenClaims {
+export interface TokenClaims {
   exp?: unknown;
   session_kind?: unknown;
+  bot_id?: unknown;
+  user_id?: unknown;
+  external_user_id?: unknown;
+  conversation_id?: unknown;
 }
 
 interface ErrorPayload {
@@ -142,6 +146,19 @@ export class ApiClient {
   /** End the current SDK session without requesting a replacement token. */
   async endSession(): Promise<void> {
     await this.request<void>("DELETE", "/auth/session", this.token);
+  }
+
+  get sessionExpiresAt(): number | null {
+    return tokenExpiryMilliseconds(decodeTokenClaims(this.token));
+  }
+
+  /** Obtain a fresh host token for authenticated initialization or a new chat. */
+  async renewAuthenticatedSession(conversationId?: string): Promise<void> {
+    const claims = decodeTokenClaims(this.token);
+    if (claims?.session_kind !== "authenticated") {
+      throw new ApiClientError("UNAUTHORIZED", "An authenticated SDK session is required.", 401);
+    }
+    await this.replaceAuthenticatedToken(this.token, claims, conversationId);
   }
 
   private async authorizedRequest<T>(
@@ -368,7 +385,8 @@ export class ApiClient {
   }
 }
 
-function decodeTokenClaims(token: string): TokenClaims | null {
+/** Decode local hints only; token signatures and authorization belong to the backend. */
+export function decodeTokenClaims(token: string): TokenClaims | null {
   const payloadSegment = token.split(".")[1];
   if (!payloadSegment) {
     return null;

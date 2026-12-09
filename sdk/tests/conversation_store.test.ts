@@ -188,7 +188,7 @@ describe("ConversationStore persistence", () => {
     }]) {
       const options = {
         endpoint: authenticated.endpoint, bot_id: "bot-1", session_kind: "authenticated", ...actor,
-      } as ConversationStoreOptions;
+      } as unknown as ConversationStoreOptions;
       expect(() => new ConversationStore(options)).toThrow(TypeError);
     }
   });

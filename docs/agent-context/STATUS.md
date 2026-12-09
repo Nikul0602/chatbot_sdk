@@ -17,7 +17,8 @@ login, session token issuance/resumption/refresh/revocation, anonymous expiry
 cleanup, Redis Lua rate limiting, and `REDIS_URL=redis://localhost:6379/0`
 dual-stack fallback were verified against local Docker services on 2026-11-29
 (IST).
-SDK dependency installation and build now pass in hosted CI. The live PostgreSQL/Redis readiness gate
+SDK dependency installation passes in hosted CI; the latest build is skipped
+after a typecheck failure (the prior build passed). The live PostgreSQL/Redis readiness gate
 for Phase 2.11 passed on 2026-11-22.
 The MVP deployment model is a single operator per installation, with bootstrap
 and installation-key rotation implemented. Phase 3.1 and 3.2 are complete. The
@@ -27,8 +28,8 @@ pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
 `.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
 `DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
 migration/retrieval verification are complete. Its GitHub-hosted backend CI job
-passed on `a2c83cb`; the latest `98f91a8` workflow passes both backend and SDK
-jobs, including SDK typecheck, all tests, and build. Phase 3.4 chat orchestration,
+passed on `a2c83cb`; the latest `51f370e` workflow passes backend checks but
+fails SDK typecheck on a negative-test fixture cast. Phase 3.4 chat orchestration,
 Phase 3.5 route integration, and Phase
 3.6 message validation/body-size controls are implemented and locally verified.
 The Phase 3.5 provider-initialization fix and its 404/429 regression tests are
@@ -39,14 +40,19 @@ under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
 Per the user's latest direction, no consolidated Docker/live-database test was
 run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
 and Phase 4.2 EventEmitter are implemented and verified in hosted CI. The two
-response-mock corrections were committed in `c4b8eed`; the latest
+response-mock corrections were committed in `c4b8eed`; the earlier
 [CI run 48094664874](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48094664874)
-on current commit `98f91a8` passed 213 backend tests, Ruff, mypy, SDK typecheck,
+on commit `98f91a8` passed 213 backend tests, Ruff, mypy, SDK typecheck,
 all 23 SDK tests, and CJS/ESM/declaration builds. Phase 4.3 ConversationStore is
 now implemented locally with focused Node checks passing. Phase 4.4's headless
 Chatbot client is also implemented locally, connecting transport, store, and
-events. Vitest, typecheck, build, and the consolidated Docker acceptance flow
-remain pending for these changes. The existing CI run predates 4.3 and 4.4.
+events. Both sub-phases are now committed and pushed in `51f370e`.
+[CI run 48294617842](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48294617842)
+fails SDK typecheck with TS2352 in `tests/conversation_store.test.ts:189`.
+The deliberately invalid actor fixture is now cast through `unknown` locally;
+SDK verification of that correction remains pending. SDK Tests and Build were
+skipped in the recorded run. The consolidated Docker acceptance flow
+remains pending after passing automated checks.
 
 Commit `98f91a8` adds the
 [implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md), which
@@ -132,14 +138,15 @@ live-verified against Docker PostgreSQL and Redis on 2026-11-29 (IST). Phase
 3.1 through 3.6 are implemented with focused automated verification. The Phase
 3.5 provider-initialization correction is complete; broader route integration
 coverage remains in Phase 7.2. Phase 3.3 was live-verified against local Docker
-PostgreSQL/pgvector on 2026-12-05. The latest hosted CI run on `98f91a8` passes
-both backend and SDK jobs, including the corrected ApiClient tests.
+PostgreSQL/pgvector on 2026-12-05. The latest hosted CI run on `51f370e` passes
+backend checks but fails SDK typecheck with TS2352 in a ConversationStore test;
+SDK Tests and Build were skipped.
 No consolidated Docker/live-database Phase 3 test was run, per the user's
 latest direction. Phase 4.1 API client and Phase 4.2 EventEmitter implementation
 are present with passing focused tests, typecheck, and build. The 12 findings in
 the implementation audit remain open, including `AUDIT-010` for SDK token
-acquisition timeouts. Phase 4.3 and 4.4 are implemented locally with
-Vitest/typecheck/build verification pending. The user authorized both
+acquisition timeouts. Phase 4.3 and 4.4 are implemented and committed with
+SDK verification pending after the local negative-test cast correction. The user authorized both
 sub-phases. Complete Phase 4 automated checks before its consolidated Docker
 acceptance flow; Phase 5 and audit reprioritization require user direction.
 
@@ -1987,14 +1994,14 @@ Verification:
   on `1683d03` passed explicit SDK typecheck and all five EventEmitter tests.
   The SDK job failed two ApiClient tests and skipped Build; those failures are
   tracked under `P4.1-SDK-API-CLIENT-001`.
-- Current [CI run 48094664874](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48094664874)
+- Earlier [CI run 48094664874](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48094664874)
   on `98f91a8` passes SDK typecheck, all 23 tests including the five EventEmitter
   tests, and build. The earlier overall SDK job failure is resolved.
 
 Remaining work for Phase 4.2:
 
-- None for Phase 4.2 implementation or focused verification. Full SDK tests
-  and build also pass on the current commit.
+- None for the original Phase 4.2 implementation or focused verification.
+  Full SDK tests and build passed on the earlier `98f91a8` commit.
 - The new lifecycle cleanup regression is pending with the Phase 4.4
   Vitest/typecheck/build run; the existing green CI run predates it.
 
@@ -2005,7 +2012,7 @@ the previous Phase 4.1 SDK CI failure is resolved.
 
 ### P4.3-SDK-CONVERSATION-STORE-001 — Implement SDK conversation store
 
-Status: Implemented; Vitest/typecheck/build verification pending
+Status: Implemented; negative-test cast corrected locally; SDK verification pending
 
 Phase: 4.3 Conversation store
 
@@ -2035,6 +2042,9 @@ Completed work:
 - Added focused Vitest cases for persistence isolation, explicit IDs, anonymous
   state, clearing, browser/storage failures, history changes, notifications,
   input/output mutation protection, and invalid actor scopes.
+- Corrected the invalid-actor negative-test fixture to use
+  `as unknown as ConversationStoreOptions`, explicitly marking the intentionally
+  invalid input while preserving the production type and runtime validation.
 
 Files changed:
 
@@ -2059,20 +2069,33 @@ Verification:
   `vitest` is unavailable; no Vitest cases ran. Typecheck and build could not
   be run without SDK dependencies. Node checks do not replace those checks.
 - `git diff --check`: passed. No external APIs or live services were called.
+- Hosted [CI run 48294617842](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48294617842)
+  on current commit `51f370e31277614022ec42f8f273904d54dedf36` (2026-12-09)
+  passed backend checks and SDK dependency installation. SDK typecheck failed
+  with TS2352 at `tests/conversation_store.test.ts:189`: the deliberately mixed/
+  missing actor fixture cannot be cast directly to `ConversationStoreOptions`.
+  The fixture needs an explicit `unknown` intermediate cast. SDK Tests and
+  Build were skipped; this is not an observed runtime failure of the store.
+- After the cast correction, Node strip-types syntax checking and all three
+  invalid-actor runtime checks passed, as did `git diff --check`.
+  `npm run typecheck` could not start locally because `tsc` is unavailable
+  without SDK dependencies; the corrected Vitest/typecheck/build still need
+  observed results. The hosted failure above predates this correction.
 
 Remaining work for Phase 4.3:
 
+- Rerun SDK typecheck on the corrected negative-test fixture.
 - Run the new focused Vitest suite, full SDK suite, SDK typecheck, and build
   when dependencies are available; resolve failures before marking 4.3 complete.
 - Verify the preservation option and its Phase 4.4 integration alongside the
   existing store behavior.
 
-Blockers: SDK dependencies are absent and npm installation fails with
-`ECONNRESET` outside the sandbox. Earlier Windows Application Control limits
-may also affect Vitest/build once dependencies are available.
+Blockers: The latest hosted run predates the local cast correction. SDK
+dependencies are absent and npm installation fails with `ECONNRESET` outside
+the sandbox; earlier Windows Application Control limits also apply.
 
-Next action: Obtain passing Vitest/typecheck/build results for this change.
-Phase 4.4 is now separately approved and implemented locally. Consolidated
+Next action: Obtain passing SDK typecheck/tests/
+build results. Phase 4.4 is separately approved and committed. Consolidated
 Docker verification remains pending after automated Phase 4 checks; no commit
 or push is authorized.
 
@@ -2143,6 +2166,10 @@ Verification:
   the earlier online install failed with `ECONNRESET` outside the sandbox.
 - `git diff --check`: passed. API responses and host token providers were
   mocked; no live AI-provider calls or Docker acceptance run occurred.
+- Hosted [CI run 48294617842](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48294617842)
+  on `51f370e` includes this client implementation but fails SDK typecheck on
+  the ConversationStore negative-test cast tracked under Phase 4.3. SDK Tests
+  and Build were skipped, so the client Vitest suite has not yet run in CI.
 
 Remaining work for Phase 4.4:
 
@@ -2154,9 +2181,9 @@ Remaining work for Phase 4.4:
   part of this implementation. End/destroy prevent late callback results from
   changing local state but do not impose a callback deadline.
 
-Blockers: SDK dependencies remain absent after npm `ECONNRESET`; hosted CI on
-`98f91a8` predates these local changes. Earlier local Application Control
-restrictions may also affect Vitest/build once dependencies are installed.
+Blockers: The Phase 4.3 fixture cast is corrected locally but awaits hosted
+verification. Local SDK dependencies remain absent after npm `ECONNRESET`;
+earlier local Application Control restrictions may also affect Vitest/build.
 
 Next action: Obtain passing SDK Vitest/typecheck/build results, then complete
 the consolidated Phase 4 Docker acceptance flow. No commit, push, Phase 5

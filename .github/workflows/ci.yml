@@ -41,9 +41,13 @@ jobs:
           node-version: 24
       - name: Install SDK dependencies
         run: npm install
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
       - name: Typecheck
         run: npm run typecheck
       - name: Tests
         run: npm test -- --passWithNoTests
+      - name: Widget browser tests
+        run: npm run test:widget
       - name: Build
         run: npm run build

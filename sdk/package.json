@@ -18,6 +18,7 @@
   "scripts": {
     "build": "tsup",
     "test": "vitest run",
+    "test:widget": "playwright test",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

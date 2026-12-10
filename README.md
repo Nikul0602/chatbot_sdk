@@ -7,8 +7,8 @@ application account.
 
 - [`backend/`](backend/) contains the FastAPI app, Alembic migrations, knowledge
   base CLI, and Python tests.
-- [`sdk/`](sdk/) contains the headless TypeScript client, transport, conversation
-  state, events, and tests.
+- [`sdk/`](sdk/) contains the headless TypeScript client, widget shell,
+  transport, conversation state, events, and tests.
 - [`docker-compose.yml`](docker-compose.yml) runs local PostgreSQL 16 with
   pgvector and Redis 7. Run FastAPI separately with Python.
 - [`demo/`](demo/) contains the package scaffold for the Phase 6 demo.
@@ -26,8 +26,9 @@ groups passed. The live run used real HTTP, PostgreSQL with pgvector, and Redis,
 with test doubles for generation and embeddings. Type checking, lint, and SDK
 builds also passed. See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md).
 
-The Phase 5 widget and Phase 6 demo and package-root `Chatbot` export are
-upcoming. The SDK is currently a private workspace package.
+Phases 5.1 and 5.2 add the `<chatbot-widget>` shell and a scrollable message list
+connected to the headless client. Phase 5.3 adds message input. The demo and
+package-root `Chatbot` export are in Phase 6.
 
 ## Run the backend locally
 
@@ -92,6 +93,10 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+Run `npm run test:widget` from `sdk/` for the focused browser checks. Install
+the Playwright browser with `npm exec playwright install chromium`, or set
+`PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome browser.
 
 For the combined backend and headless SDK test against real local services,
 follow the [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).

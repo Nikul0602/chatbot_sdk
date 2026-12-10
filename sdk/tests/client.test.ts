@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Chatbot } from "../src/client";
+import {
+  getClientUiOptions,
+  isClientBusy,
+  isValidMessageContent,
+  subscribeToClientMessages,
+} from "../src/client_bridge";
 import { ConversationStore } from "../src/conversation_store";
 import type { ChatbotOptions, Message } from "../src/types";
 
@@ -141,6 +147,45 @@ describe("Chatbot initialization and messages", () => {
     expect(bot.messages).toEqual([userMessage]);
   });
 
+  it("preserves send order when a busy observer starts another send", async () => {
+    let finishSecondResponse!: (response: Response) => void;
+    const secondResponse = new Promise<Response>((resolve) => { finishSecondResponse = resolve; });
+    const fetchMock = initialFetch()
+      .mockImplementationOnce(async () => json(200, pair))
+      .mockReturnValueOnce(secondResponse);
+    vi.stubGlobal("fetch", fetchMock);
+    const bot = makeBot();
+    await bot.initialize();
+
+    const busyStates: boolean[] = [];
+    let followUp: ReturnType<Chatbot["send_message"]> | undefined;
+    const unsubscribe = subscribeToClientMessages(bot, {
+      render: vi.fn(),
+      announce: vi.fn(),
+      onBusyChange: (busy) => {
+        busyStates.push(busy);
+        if (busy && !followUp) {
+          followUp = bot.send_message("second");
+        }
+      },
+    });
+
+    const first = bot.send_message("first");
+    try {
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+      const sent = fetchMock.mock.calls.slice(2).map(([, request]) => request?.body);
+      expect(sent).toEqual([JSON.stringify({ content: "first" }), JSON.stringify({ content: "second" })]);
+      expect(isClientBusy(bot)).toBe(true);
+      expect(busyStates).toEqual([true]);
+    } finally {
+      finishSecondResponse(json(200, pair));
+      await Promise.all([first, followUp]);
+      unsubscribe();
+    }
+    expect(isClientBusy(bot)).toBe(false);
+    expect(busyStates).toEqual([true, false]);
+  });
+
   it("empties local messages on reset even if the returned ID is unchanged", async () => {
     vi.stubGlobal("fetch", initialFetch([userMessage])
       .mockImplementationOnce(async () => json(201, { conversation_id: conversationId })));
@@ -172,6 +217,73 @@ describe("Chatbot initialization and messages", () => {
     await expect(bot.send_message("Hello")).resolves.toEqual(pair);
     expect(observer).toHaveBeenCalledTimes(2);
     expect(bot.messages).toEqual([userMessage, assistantMessage]);
+  });
+
+  it("publishes complete transcript snapshots and announces live assistant replies only", async () => {
+    const history = { ...assistantMessage, id: "earlier-reply" };
+    vi.stubGlobal("fetch", initialFetch([history]).mockImplementationOnce(async () => json(200, pair)));
+    const theme = { primary_color: "#2563eb" };
+    const bot = makeBot({
+      initially_open: true,
+      welcome_message: "Welcome!",
+      placeholder: "Ask anything...",
+      theme,
+    });
+    expect("subscribeToMessages" in bot).toBe(false);
+    const uiOptions = getClientUiOptions(bot);
+    expect(uiOptions).toEqual({
+      initially_open: true,
+      welcome_message: "Welcome!",
+      placeholder: "Ask anything...",
+      theme: { primary_color: "#2563eb" },
+    });
+    theme.primary_color = "#000000";
+    expect(getClientUiOptions(bot)?.theme).toEqual({ primary_color: "#2563eb" });
+
+    const render = vi.fn<(messages: readonly Message[]) => void>();
+    const announce = vi.fn();
+    const onError = vi.fn();
+    const busyStates: boolean[] = [];
+    subscribeToClientMessages(bot, {
+      render: () => { throw new Error("renderer failed"); },
+      announce: vi.fn(),
+    });
+    const unsubscribe = subscribeToClientMessages(bot, {
+      render,
+      announce,
+      onError,
+      onBusyChange: (busy) => { busyStates.push(busy); },
+    });
+
+    const init = bot.initialize();
+    expect(isClientBusy(bot)).toBe(true);
+    await init;
+    expect(isClientBusy(bot)).toBe(false);
+    expect(render).toHaveBeenLastCalledWith([history]);
+    expect(announce).not.toHaveBeenCalled();
+    render.mockClear();
+
+    await bot.send_message("Hello");
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledWith([history, userMessage, assistantMessage]);
+    expect(announce.mock.calls).toEqual([[assistantMessage]]);
+    expect(busyStates).toEqual([true, false, true, false]);
+
+    await expect(bot.send_message(" ")).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "INVALID_MESSAGE" }));
+
+    expect(isValidMessageContent("😀".repeat(4000))).toBe(true);
+    expect(isValidMessageContent("😀".repeat(4001))).toBe(false);
+    expect(isValidMessageContent(" \n ")).toBe(false);
+
+    unsubscribe();
+    bot.destroy();
+    const afterDestroy = subscribeToClientMessages(bot, { render, announce, onError });
+    afterDestroy();
+    expect(getClientUiOptions(bot)).toBeUndefined();
+    expect(isClientBusy(bot)).toBe(false);
+    expect(render).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -101,7 +101,13 @@ export class ConversationStore {
   }
 
   addMessage(message: Message): void {
-    this.currentMessages.push({ ...message });
+    this.addMessages([message]);
+  }
+
+  addMessages(messages: readonly Message[]): void {
+    for (const message of messages) {
+      this.currentMessages.push({ ...message });
+    }
     this.notify();
   }
 
@@ -123,6 +129,10 @@ export class ConversationStore {
     const listener = (state: ConversationState) => handler(state);
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  clearSubscribers(): void {
+    this.listeners.clear();
   }
 
   private persistConversationId(): void {

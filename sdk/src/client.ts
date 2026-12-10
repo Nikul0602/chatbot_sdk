@@ -1,3 +1,9 @@
+import {
+  isValidMessageContent,
+  MAX_MESSAGE_LENGTH,
+  registerClientBridge,
+  unregisterClientBridge,
+} from "./client_bridge";
 import { ConversationStore } from "./conversation_store";
 import { EventEmitter } from "./event_emitter";
 import { ApiClient, decodeTokenClaims } from "./transport";
@@ -17,10 +23,12 @@ export class Chatbot {
   private readonly store: ConversationStore;
   private readonly events = new EventEmitter();
   private readonly hints: SessionHints;
+  private readonly busyListeners = new Set<(busy: boolean) => void>();
   private queue: Promise<void> = Promise.resolve();
   private endTask: Promise<void> | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
+  private pendingOperations = 0;
   private initialized = false;
   private ended = false;
   private destroyed = false;
@@ -58,6 +66,62 @@ export class Chatbot {
         return token;
       } : undefined,
     });
+    registerClientBridge(this, {
+      uiOptions: {
+        initially_open: options.initially_open,
+        welcome_message: options.welcome_message,
+        placeholder: options.placeholder,
+        theme: options.theme ? { ...options.theme } : undefined,
+      },
+      isBusy: () => !this.destroyed && this.pendingOperations > 0,
+      subscribe: ({ render, announce, onError, onBusyChange }) => {
+        if (this.destroyed) {
+          return () => {};
+        }
+        let subscribed = true;
+        const unsubscribeState = this.store.subscribe(({ messages }) => {
+          if (!subscribed) {
+            return;
+          }
+          try {
+            render(messages);
+          } catch {
+            // A rendering failure must not interrupt the conversation lifecycle.
+          }
+        });
+        const unsubscribeReply = this.on("message", (message) => {
+          if (subscribed && message.role === "assistant") {
+            announce(message);
+          }
+        });
+        const unsubscribeError = onError
+          ? this.on("error", (error) => {
+            if (subscribed) {
+              onError(error);
+            }
+          })
+          : () => {};
+        const busyListener = (busy: boolean) => {
+          if (subscribed) {
+            try {
+              onBusyChange?.(busy);
+            } catch {
+              // UI state observer failures must not break client operations.
+            }
+          }
+        };
+        if (onBusyChange) {
+          this.busyListeners.add(busyListener);
+        }
+        return () => {
+          subscribed = false;
+          unsubscribeError();
+          unsubscribeReply();
+          unsubscribeState();
+          this.busyListeners.delete(busyListener);
+        };
+      },
+    });
   }
 
   get conversation_id(): string | undefined {
@@ -89,15 +153,15 @@ export class Chatbot {
 
   send_message(content: string): Promise<SendMessageResponse> {
     return this.run(async (generation) => {
-      if (typeof content !== "string" || !content.trim() || Array.from(content).length > 4000) {
-        throw clientError("INVALID_MESSAGE", "Messages must contain between 1 and 4000 characters.");
+      if (!isValidMessageContent(content)) {
+        throw clientError("INVALID_MESSAGE", `Messages must contain between 1 and ${MAX_MESSAGE_LENGTH} characters.`);
       }
       await this.initializeConversation(generation);
       this.assertActive(generation);
       const response = await this.api.sendMessage(this.store.conversationId!, content);
       this.assertActive(generation);
-      this.store.addMessage(response.user_message);
-      this.store.addMessage(response.assistant_message);
+      this.store.addMessages([response.user_message, response.assistant_message]);
+      this.assertActive(generation);
       this.events.emit("message", { ...response.user_message });
       if (!this.ended && !this.destroyed) {
         this.events.emit("message", { ...response.assistant_message });
@@ -155,6 +219,10 @@ export class Chatbot {
     this.clearExpiryTimer();
     this.events.removeAllListeners();
     this.store.clearSession({ preserveConversation: this.hints.kind === "authenticated" });
+    this.store.clearSubscribers();
+    this.busyListeners.clear();
+    this.pendingOperations = 0;
+    unregisterClientBridge(this);
   }
 
   private async initializeConversation(generation: number): Promise<void> {
@@ -195,9 +263,24 @@ export class Chatbot {
         }
         throw failure;
       }
+    }).finally(() => {
+      this.updatePending(-1);
     });
     this.queue = task.then(() => undefined, () => undefined);
+    // A busy listener can start another operation synchronously.
+    this.updatePending(1);
     return task;
+  }
+
+  private updatePending(delta: 1 | -1): void {
+    const wasBusy = this.pendingOperations > 0;
+    this.pendingOperations = Math.max(0, this.pendingOperations + delta);
+    const isBusy = this.pendingOperations > 0;
+    if (!this.destroyed && wasBusy !== isBusy) {
+      for (const listener of [...this.busyListeners]) {
+        listener(isBusy);
+      }
+    }
   }
 
   private assertActive(generation = this.generation): void {

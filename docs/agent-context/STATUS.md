@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-09 (IST)
+Last updated: 2026-12-10 (IST)
 
 ## Implementation state
 
@@ -24,17 +24,20 @@ persisted chat/history, validation and exact 64 KiB/CORS boundaries, session
 refresh/resumption/revocation/cleanup, concurrent Redis limits, and SDK
 state/events/lifecycle. Evidence and reproducible commands are in the
 [Phase 1–4 verification report](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md).
-The headless client is exercised from SDK source; package-root exports remain
-scheduled for Phase 6. Phase 5 and later implementation are not authorized by
-this verification request.
+The headless client is exercised from SDK source. Package-root exports remain
+scheduled for Phase 6. Phase 5.1 is implemented and verified. The widget root
+renders a Shadow DOM launcher and panel and initializes the assigned headless
+client when opened. Phase 5.2 adds a scrollable message list, automatic
+scrolling, and live regions for new assistant replies. The updated SDK passed
+81 Vitest tests, 12 Chrome tests with mocked API calls, typecheck, and build
+on 2026-12-10.
 
 Phase 7.1/7.2 mocked integration hardening and Phase 7.5 body-limiter
 generalization remain scheduled work. The live boundary/CORS assertions now
 pass, but do not replace the separately planned `test_main.py` coverage.
 
-Commit `98f91a8` adds the
-[implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md), which
-records 12 open findings and proposed remedies; it implements no remediation.
+The [implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+tracks 24 outstanding findings and follow-ups, including planned work.
 These include the SDK token-provider callback timeout gap (`AUDIT-010`). The
 passing CI run does not close those findings. Audit remediation has not been
 approved or substituted for the master-plan phase order. Local SDK dependencies
@@ -124,11 +127,8 @@ Backend dependency installation:
 ## Current stop condition
 
 Phase 1–4 automated and consolidated Docker/live-service verification passed on
-2026-12-09. All temporary acceptance resources were removed; regular PostgreSQL
-and Redis remain healthy. Wait for user direction before Phase 5 or audit
-remediation. Phase 7 hardening remains scheduled, and the 12 implementation-audit
-findings, including `AUDIT-010`, remain open. No commit, push, or deployment is
-authorized by the verification request.
+2026-12-09. Phases 5.1 and 5.2 are complete. Phase 5.3 onward,
+audit remediation, and deployment require separate authorization.
 
 ## Tracked work items
 
@@ -2201,6 +2201,138 @@ maintenance finding; no collation remediation was performed.
 
 Next action: Await the next approved task. No commit, push, Phase 5
 implementation, or audit remediation is authorized by this increment.
+
+### P5.1-SDK-WIDGET-ROOT-001 — Implement the widget custom element
+
+Status: Complete
+
+Phase: 5.1 Web Component root
+
+Last updated: 2026-12-10 (IST)
+
+Completed work:
+
+- Confirmed user approval and reviewed the headless client and widget-root criteria.
+- Added the `<chatbot-widget>` element, Shadow DOM, launcher, and collapsible
+  panel. The assigned `Chatbot` initializes on open. Collapsing the panel
+  preserves the session, and repeated opens while initialization is pending
+  share the pending work.
+- Preserved host `[hidden]` visibility rules alongside `:host` layout CSS and
+  added pre-upgrade `.client` property promotion so assignments before
+  `registerChatWidget()` take effect on upgrade.
+- Added focused browser checks using the installed Playwright dependency,
+  sharing the fixture bundle per worker, and wired `test:widget` with Chromium
+  setup into `.github/workflows/ci.yml`.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `.github/workflows/ci.yml`
+- `README.md`, `MASTER_IMPLEMENTATION_PLAN.md`
+- `sdk/src/ui/chat_widget.ts`
+- `sdk/package.json`, `sdk/playwright.config.mjs`
+- `sdk/tests/browser/chat_widget.pw.ts`, `sdk/tests/browser/fixtures/chat_widget.ts`
+
+Verification:
+
+- `npm run test:widget -- --workers=1` and `npm run test:widget` with
+  `PLAYWRIGHT_CHANNEL=chrome` passed all six focused browser tests with mocked
+  API calls. The tests exercise real custom element registration and Shadow DOM,
+  host `hidden` attribute handling, keyboard and click toggling, history
+  loading through the real headless client, pre-upgrade `.client` assignment,
+  session preservation, duplicate-open handling, and retry after initialization
+  failure.
+- `npm run typecheck`, `npm test` (79 Vitest tests), and `npm run build`
+  passed. The package build produced CJS, ESM, and declarations. The widget
+  source also bundled once per worker for the browser tests.
+- Python YAML parsing succeeded for `.github/workflows/ci.yml`; end-to-end
+  hosted workflow execution awaits a GitHub Actions run.
+- `git diff --check` passed.
+
+Remaining work:
+
+- None for Phase 5.1. The message list is Phase 5.2. The consolidated Phase 5
+  live acceptance run follows completion of Phases 5.2–5.7.
+
+Blockers: None for Phase 5.1.
+
+Next action: See the Phase 5.2 entry for message-list implementation and verification.
+
+### P5.2-SDK-MESSAGE-LIST-001 — Render the widget conversation history
+
+Status: Complete
+
+Phase: 5.2 Message list
+
+Last updated: 2026-12-10 (IST)
+
+Completed work:
+
+- User approved Phase 5.2. Reviewed the existing widget, conversation store, and
+  headless client lifecycle. Preserved the working-tree Phase 5.1 fixes.
+- Added a scrollable list of plain-text message bubbles and a separate polite
+  live region. Bound the widget to conversation snapshots for history,
+  appends, resets, session cleanup, and reconnects.
+- Rendered the user and assistant on opposite sides, preserving line breaks
+  and wrapping long text. Scrolling is confined to the transcript.
+- Batched each user/assistant pair into one store update. Widget subscriptions
+  release on detach or client replacement and suppress replies from a client
+  that was removed during a notification.
+- Encapsulated the widget subscription, UI options (`placeholder`,
+  `welcome_message`, `initially_open`, `theme`), pending/error callbacks, and
+  shared Unicode code-point message validation inside a leaf `WeakMap` module
+  (`sdk/src/client_bridge.ts`) so `Chatbot` exposes no internal methods and
+  avoids circular imports ahead of Phase 5.7.
+- Scoped launcher, panel, and title styles to classes (`.chat-launcher`,
+  `.chat-panel`, `.chat-title`) and updated `.chat-panel` / `.chat-transcript`
+  to a flex column layout while preserving `[hidden]` precedence.
+- Observed the host `hidden` attribute on `<chatbot-widget>` to clear
+  announcements when hidden and scroll to the latest message when unhidden
+  while open.
+- Added `tabindex="0"` to the transcript only when messages exist and
+  constrained `:host`, panel, and transcript widths for narrow containers.
+- Added store, client-bridge, validation, layout, and Chrome regression tests
+  using mocked API responses.
+- Identified a queue-order regression when a busy listener synchronously
+  starts a second operation. The user approved the fix and regression test.
+- Queued each operation before notifying busy listeners so a synchronously
+  submitted follow-up waits its turn.
+
+Files changed:
+
+- `docs/agent-context/STATUS.md`
+- `README.md`, `MASTER_IMPLEMENTATION_PLAN.md`
+- `sdk/src/ui/message_list.ts`, `sdk/src/ui/chat_widget.ts`
+- `sdk/src/client_bridge.ts`, `sdk/src/client.ts`, `sdk/src/conversation_store.ts`
+- `sdk/tests/client.test.ts`, `sdk/tests/conversation_store.test.ts`
+- `sdk/tests/browser/chat_widget.pw.ts`
+
+Verification:
+
+- The focused regression reproduced reversed requests before the fix. It now
+  verifies that requests follow submission order and the client stays busy
+  until both sends finish.
+- `npm test`: all 81 SDK tests passed, including coverage for complete transcript
+  snapshots, live replies, `client_bridge` UI options, busy/error callbacks,
+  code-point validation, batched store updates, and subscriber cleanup.
+  `npm run typecheck` and `npm run build` passed.
+- `PLAYWRIGHT_CHANNEL=chrome` with `npm run test:widget -- --fully-parallel
+  --workers=2`: all 12 checks passed with mocked API calls. The checks verified
+  scoped launcher/panel classes and flex layout, bubble alignment (including
+  centered system messages), plain-text rendering, narrow-container wrapping,
+  dynamic transcript `tabindex`, history and live replies, ARIA live region
+  updates, scroll position (including host `hidden` toggling), reset and end
+  cleanup, clean resubscription, and client removal during a send.
+- `git diff --check` passed.
+
+Remaining work:
+
+- None for Phase 5.2. Phases 5.3–5.7 and the consolidated Phase 5 live run
+  remain scheduled.
+
+Blockers: None for Phase 5.2.
+
+Next action: Await approval for Phase 5.3, message input.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

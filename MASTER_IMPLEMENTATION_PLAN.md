@@ -13,7 +13,8 @@ SDK type checking and builds, and migrations through `20261203_03` also passed.
 See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
 and [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
 
-Phase 5 is the next planned implementation phase. Phase 6 covers the public
+The widget shell and message list (Phases 5.1 and 5.2) are implemented and
+verified. Phase 5.3, message input, is next. Phase 6 covers the public
 SDK entry point and demo, Phase 7 covers additional testing and hardening, and
 Phase 8 covers deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks outstanding findings, verification gaps, and planned work. Detailed
@@ -62,9 +63,9 @@ pgvector. Redis holds active session state and request limits.
 
 | Layer | Technology |
 |---|---|
-| Client SDK | Headless TypeScript client. Web Components and Shadow DOM in Phase 5 |
+| Client SDK | Headless TypeScript client and a Web Component shell with Shadow DOM |
 | SDK bundler | `tsup` |
-| SDK tests | Vitest and an opt-in Node live acceptance runner. Playwright browser coverage in Phase 7 |
+| SDK tests | Vitest, focused Playwright widget tests, and an opt-in Node live runner. Broader browser coverage in Phase 7 |
 | Backend | Python 3.12+, FastAPI, Uvicorn |
 | Validation | Pydantic v2, pydantic-settings |
 | ORM | SQLAlchemy 2.x (async) |
@@ -121,8 +122,9 @@ Key files in the current checkout:
 │   │   ├── event_emitter.ts
 │   │   ├── conversation_store.ts
 │   │   ├── client.ts                      # Headless Chatbot
+│   │   ├── ui/                            # Shadow DOM shell and message list
 │   │   └── index.ts                       # ApiClient and public types
-│   └── tests/                            # Vitest suites and live/phase_4.mjs
+│   └── tests/                            # Vitest, browser, and live suites
 ├── demo/package.json                      # Demo scaffold
 ├── docs/
 ├── docker-compose.yml                     # PostgreSQL/pgvector and Redis
@@ -131,7 +133,7 @@ Key files in the current checkout:
 └── .github/workflows/ci.yml
 ```
 
-Phase 5 adds `sdk/src/ui/`. Phase 6 adds the demo application source and
+Phase 5 expands the widget in `sdk/src/ui/`. Phase 6 adds the demo application source and
 exports `Chatbot` from the SDK package root. Phase 8 adds the production
 backend Dockerfile and deployment configuration.
 
@@ -780,16 +782,20 @@ state and events, token renewal, authenticated history, and session shutdown.
 **Goal:** Fully interactive embeddable widget using Web Components + Shadow DOM.
 
 #### 5.1 Web Component root (`chat_widget.ts`)
-- [ ] Define `<chatbot-widget>` custom element
-- [ ] Attach Shadow DOM
-- [ ] Render widget shell: launcher button + collapsible panel
-- [ ] Wire to `Chatbot` client instance passed in via property
+- [x] Define `<chatbot-widget>` and provide explicit, idempotent registration.
+- [x] Attach Shadow DOM.
+- [x] Render a launcher button and collapsible panel.
+- [x] Wire the `client` property to the headless `Chatbot`. Opening initializes
+  the client and closing preserves its conversation.
 
 #### 5.2 Message list (`message_list.ts`)
-- [ ] Scrollable message list inside Shadow DOM
-- [ ] User bubble (right-aligned) and assistant bubble (left-aligned)
-- [ ] Auto-scroll to latest message
-- [ ] ARIA live region for new assistant messages
+- [x] Render a scrollable message list inside the Shadow DOM. Reflect loaded
+  history, new messages, resets, and ended sessions from the headless client.
+- [x] Render plain-text user bubbles on the right and assistant bubbles on the
+  left in left-to-right layouts.
+- [x] Scroll to the latest message on history load, new messages, and reopen.
+- [x] Use a polite ARIA live region for new assistant messages while the
+  widget is open. Loading history does not replay notifications.
 
 #### 5.3 Message input (`message_input.ts`)
 - [ ] Textarea with `Enter` to send, `Shift+Enter` for newline

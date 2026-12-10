@@ -210,9 +210,14 @@ describe("ConversationStore messages and notifications", () => {
     expect(listener).toHaveBeenLastCalledWith({ conversation_id: "conversation-1", messages: [message, reply] });
     state.loadHistory([reply]);
     expect(state.messages).toEqual([reply]);
+    state.addMessages([message, reply]);
+    expect(state.messages).toEqual([reply, message, reply]);
     state.clearSession();
     expect(listener).toHaveBeenLastCalledWith({ conversation_id: undefined, messages: [] });
-    expect(listener).toHaveBeenCalledTimes(5);
+    expect(listener).toHaveBeenCalledTimes(6);
+    state.clearSubscribers();
+    state.addMessage(message);
+    expect(listener).toHaveBeenCalledTimes(6);
   });
 
   it("clears old messages when switching conversation and preserves them for the same ID", () => {

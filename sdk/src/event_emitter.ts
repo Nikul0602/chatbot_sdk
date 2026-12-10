@@ -29,7 +29,7 @@ export class EventEmitter {
       subscribed = false;
 
       eventListeners.delete(listener);
-      if (eventListeners.size === 0) {
+      if (eventListeners.size === 0 && this.listeners.get(event) === eventListeners) {
         this.listeners.delete(event);
       }
     };
@@ -44,5 +44,9 @@ export class EventEmitter {
     for (const listener of [...eventListeners]) {
       listener(payload);
     }
+  }
+
+  removeAllListeners(): void {
+    this.listeners.clear();
   }
 }

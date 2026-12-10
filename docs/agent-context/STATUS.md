@@ -4,49 +4,47 @@ Last updated: 2026-12-10 (IST)
 
 ## Implementation state
 
-Phases 1–4 of `MASTER_IMPLEMENTATION_PLAN.md` are implemented and verified
-through the headless SDK deliverable. On 2026-12-09 (IST), the user authorized
-the previously deferred consolidated Docker/live-service acceptance run. It
-passed all ten backend and six SDK acceptance groups against a real HTTP
-backend, PostgreSQL/pgvector, and Redis. LLM and embedding provider boundaries
-used deterministic test doubles; no live AI-provider calls occurred.
-
-Current application baseline: `082b511822abcac8d8f2db26d50ac08524ff55c3`.
-Observed automated results: 213 backend tests, 81 SDK tests, 12 widget browser
-tests, SDK typecheck,
-CJS/ESM/declaration builds, backend Ruff, mypy (56 source files), and dependency
-consistency checks all pass. Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
-passed both jobs for this baseline on 2026-12-10 (IST); dependency consistency
-was checked separately during local verification. Existing application PostgreSQL is at
-`20261203_03 (head)`, with pgvector `0.8.7` and all seven expected tables.
-
-The consolidated acceptance gate verifies operator/default-bot bootstrap,
-authorization and isolation, knowledge management and real vector retrieval,
-persisted chat/history, validation and exact 64 KiB/CORS boundaries, session
-refresh/resumption/revocation/cleanup, concurrent Redis limits, and SDK
-state/events/lifecycle. Evidence and reproducible commands are in the
-[Phase 1–4 verification report](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md).
-The headless client is exercised from SDK source. Package-root exports remain
-scheduled for Phase 6. Phase 5.1 is implemented and verified. The widget root
-renders a Shadow DOM launcher and panel and initializes the assigned headless
-client when opened. Phase 5.2 adds a scrollable message list, automatic
-scrolling, and live regions for new assistant replies. The updated SDK passed
-81 Vitest tests, 12 Chrome tests with mocked API calls, typecheck, and build
-on 2026-12-10.
-
-Phase 7.1/7.2 mocked integration hardening and Phase 7.5 body-limiter
-generalization remain scheduled work. The live boundary/CORS assertions now
-pass, but do not replace the separately planned `test_main.py` coverage.
-
-The [implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
-tracks 24 outstanding findings and follow-ups, including planned work.
-These include the SDK token-provider callback timeout gap (`AUDIT-010`). The
-passing CI run does not close those findings. Audit remediation has not been
-approved or substituted for the master-plan phase order. Local SDK dependencies
-are available and pass. Native Windows Psycopg is blocked by Application
-Control; the full backend suite and live backend pass in a temporary Linux
-container. Existing PostgreSQL has an observed collation-version warning
-(`2.41` stored versus `2.36` available); its metadata/indexes were not altered.
+The repository has implemented and live-verified Phase 2 (`2.1`–`2.13`) of
+`MASTER_IMPLEMENTATION_PLAN.md`.
+Phase 2.11 adds single-operator bootstrap, installation-key authentication, and
+identity-scoped conversation routes; Phase 2.12 adds Redis-backed session and
+installation request limits; Phase 2.13 adds SDK session renewal, authenticated
+platform-user and host-identity conversation resumption, authenticated session
+revocation, and automatic cleanup for expired anonymous sessions. The Phase 2.3
+and Phase 2.9 migrations are applied to live PostgreSQL (`20261116_02 (head)`),
+and non-reload Windows startup (`python -m app`), PostgreSQL/Redis health,
+login, session token issuance/resumption/refresh/revocation, anonymous expiry
+cleanup, Redis Lua rate limiting, and `REDIS_URL=redis://localhost:6379/0`
+dual-stack fallback were verified against local Docker services on 2026-11-29
+(IST).
+SDK install/build checks from Phase 1 remain deferred until implementation is
+complete, per the user's direction. The live PostgreSQL/Redis readiness gate
+for Phase 2.11 passed on 2026-11-22.
+The MVP deployment model is a single operator per installation, with bootstrap
+and installation-key rotation implemented. Phase 3.1 and 3.2 are complete. The
+MVP knowledge-base
+scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
+pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
+`.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
+`DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
+migration/retrieval verification are complete. Its GitHub-hosted backend CI job
+passed on `a2c83cb`; the latest `1683d03` workflow passes backend checks and SDK
+typecheck, but fails two SDK tests. Phase 3.4 chat orchestration, Phase 3.5 route
+integration, and Phase
+3.6 message validation/body-size controls are implemented and locally verified.
+The Phase 3.5 provider-initialization fix and its 404/429 regression tests are
+complete. Broader route integration coverage and exact 64 KiB/CORS-on-413
+assertions remain recorded for Phase 7.2, and generalizing the body-size
+middleware into a path-aware limiter for non-upload JSON routes is scheduled
+under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
+Per the user's latest direction, no consolidated Docker/live-database test was
+run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
+verification remains pending. The latest GitHub Actions run on commit
+`3e9d8f5` passed backend checks and all 5 EventEmitter tests, but the overall
+SDK test step failed on an unhandled rejection in the `ApiClient` timeout test;
+the SDK build was skipped. The timeout test has a local correction awaiting
+automated verification. Local npm registry requests still fail with
+`ECONNRESET`.
 
 ### Observed Phase 1 progress
 
@@ -1824,24 +1822,6 @@ Completed work:
   TypeScript check.
 - Moved the timeout test's rejection assertion before advancing fake timers so
   its rejection handler is attached before the abort fires.
-- Added reason-specific SDK authentication responses: `TOKEN_EXPIRED` for an
-  expired signed token and `SESSION_INACTIVE` for a revoked or expired Redis
-  session; invalid credentials remain `UNAUTHORIZED`.
-- Added one bounded host-token-provider replacement and request retry for an
-  authenticated `TOKEN_EXPIRED` response, including expiry detected during
-  refresh. Missing or nonnumeric `exp` now triggers replacement only for a
-  decoded authenticated session. Anonymous and inactive sessions do not recover.
-- Added focused backend and SDK cases for the new response codes, retry limit,
-  malformed claims, and concurrent replacement.
-- Phase 4.4 adds an explicit authenticated host-token renewal method, a
-  read-only current-expiry accessor, and internal access to decoded session
-  hints for client/store integration. No browser-side signature validation or
-  authorization is inferred from these hints.
-- Scoped `conversation_id` context per request in `ApiClient` so failed
-  `createConversation()`, `sendMessage()`, and `getMessages()` calls do not
-  clear or overwrite `this.conversationId`, and added a regression test.
-- Corrected the missing-exp and one-retry-limit tests to construct a fresh
-  Response for each mocked fetch call, preventing repeated body consumption.
 
 Files changed:
 
@@ -1885,56 +1865,28 @@ Verification:
   and one unhandled error, so the Tests step failed. The SDK Build step was
   skipped.
 - The timeout test correction has not been run locally: `sdk/node_modules` is
-  absent and npm registry requests fail with `ECONNRESET`.
-- GitHub Actions [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
-  on commit `3d473b8a070b25a3dbcad21d5ea57fb02dce1d7b`
-  (2026-12-08) passed SDK dependency installation, Tests, and Build after the
-  timeout test correction. Its backend job also passed Ruff, mypy, and tests.
-  This run predates the current token-recovery changes.
-- Current backend focused suite: 78 passed. Full backend suite: 213 passed.
-  Ruff and mypy (56 source files) passed.
-- Node v26 native TypeScript-stripping smoke checks passed for early-expiry
-  retry, inactive-session rejection, malformed-exp replacement, and shared
-  concurrent replacement. The SDK test file passed Node's strip-types parse
-  check; this is not a Vitest run or TypeScript typecheck.
-- Current SDK Vitest, typecheck, and build were not run locally: `sdk/node_modules` is
-  absent and local npm registry requests fail with `ECONNRESET`.
-- GitHub Actions [CI run 48062135186](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48062135186)
-  on pushed commit `1683d031d190b81eb4e0bc443aa117e5a586b8a6`
-  (2026-12-08) passed backend checks, SDK dependency installation, and SDK
-  typecheck. Vitest reported 21 passed and 2 failed; SDK Build was skipped.
-  The failures are the missing-exp replacement and one-retry-limit cases in
-  `sdk/tests/transport.test.ts`, whose repeated fetch calls reuse a single
-  Response object and attempt to consume its JSON body twice.
-- A local Node smoke reproduction confirmed both CI failures with reused
-  responses and the expected outcomes with a fresh Response per fetch call.
-- After correcting both test mocks, Node smoke checks passed for missing and
-  nonnumeric exp and for exactly one replacement plus one retry preserving
-  `TOKEN_EXPIRED`. The changed test file passed Node's strip-types syntax check.
-- `npm test -- tests/transport.test.ts`: could not start because `vitest` is
-  unavailable without `sdk/node_modules`; no local Vitest cases ran.
-  `git diff --check` passed.
-- GitHub Actions [CI run 48094664874](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48094664874)
-  on `98f91a87340d643fcadd482edd7898fd328c9afc` completed successfully on
-  2026-12-08 (observed 2026-12-09 IST). SDK typecheck, all 23 tests (18 transport
-  and 5 EventEmitter), and CJS/ESM/declaration builds passed. The run includes
-  the two mock corrections committed in `c4b8eed`. Backend Ruff, mypy, and all
-  213 backend tests also passed. The earlier SDK CI blocker is resolved.
+  absent and npm registry requests fail with `ECONNRESET`. The CI run above
+  predates this change.
 
 Remaining work for Phase 4.1:
 
-- No remaining checks for the implemented token-recovery/mock correction;
-  hosted typecheck, tests, and build now pass.
-- `AUDIT-010` in the implementation audit remains open: host token-provider
-  callbacks can wait indefinitely because the timeout bounds HTTP requests
-  only. Remediation scope and its regression tests require user approval.
+- Find an allowed way to execute the mocked Vitest suite and SDK build, then
+  resolve any failures before completing Phase 4.1.
+- Verify that the timeout test correction removes the unhandled rejection in
+  focused Vitest and the full SDK CI suite; the SDK build is still pending.
+- Review/harden two observed `ApiClient` (`sdk/src/transport.ts`) edge cases if
+  needed in Phase 4/7: (1) an authenticated `401` before client-decoded `exp`
+  (clock skew or early server revocation) does not fall back to `tokenProvider`
+  or retry, and (2) tokens lacking a numeric `exp` claim return early in
+  `ensureFreshToken()` without consulting `tokenProvider`.
 
 Blockers: None for verification; local SDK dependencies and all checks pass.
 `AUDIT-010` remains an open implementation finding.
 
-Next action: Address `AUDIT-010` when its remediation is approved. Phase 4
-automated and consolidated live verification passed on 2026-12-09. Any new
-commit or push remains separately authorized.
+Next action: Run the focused timeout test, SDK suite, typecheck, and build when
+dependencies are available, then confirm the correction in a new CI run after
+the change is committed and pushed under separate authorization. Phase 4.1
+remains incomplete until its verification passes.
 
 ### P4.2-SDK-EVENT-EMITTER-001 — Implement typed SDK event emitter
 
@@ -1975,27 +1927,18 @@ Verification:
   on commit `3e9d8f5` ran the EventEmitter suite: all 5 EventEmitter tests
   passed. The overall SDK Tests step failed due to the unhandled timeout
   rejection in `tests/transport.test.ts`; the SDK Build step was skipped.
-- The later [CI run 47997087433](https://github.com/Nikul0602/chatbot_sdk/actions/runs/47997087433)
-  on commit `3d473b8` passed the entire SDK Tests step and Build, including
-  the focused EventEmitter tests.
 - Locally, Vitest and TypeScript typecheck were not run because SDK dependencies
   are absent and npm registry access fails with `ECONNRESET`.
-- GitHub Actions [CI run 48062135186](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48062135186)
-  on `1683d03` passed explicit SDK typecheck and all five EventEmitter tests.
-  The SDK job failed two ApiClient tests and skipped Build; those failures are
-  tracked under `P4.1-SDK-API-CLIENT-001`.
-- Earlier [CI run 48094664874](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48094664874)
-  on `98f91a8` passes SDK typecheck, all 23 tests including the five EventEmitter
-  tests, and build. The earlier overall SDK job failure is resolved.
 
 Remaining work for Phase 4.2:
 
-- None for the original Phase 4.2 implementation or focused verification.
-  Full SDK tests and build passed on the earlier `98f91a8` commit.
-- The lifecycle cleanup regression passed in the local Phase 4.4 run on
-  2026-12-09, including all six emitter tests and the full 79-test SDK suite.
+- Run the focused Vitest suite and SDK typecheck when npm dependencies are
+  available; resolve the transport timeout unhandled rejection and rerun CI so
+  the whole SDK suite and build complete successfully.
 
-Blockers: None for Phase 4.2; hosted focused tests and typecheck passed.
+Blockers: npm registry requests fail locally with `ECONNRESET`, preventing
+local SDK dependency installation and focused automated checks. The remote
+CI run exposed an unhandled timeout rejection in the existing transport test.
 
 Next action: Await the next approved task; Phase 4 automated/live checks pass.
 

@@ -11,11 +11,13 @@ passed all ten backend and six SDK acceptance groups against a real HTTP
 backend, PostgreSQL/pgvector, and Redis. LLM and embedding provider boundaries
 used deterministic test doubles; no live AI-provider calls occurred.
 
-Current application baseline: `92e62d43bf5454da7f5ae4085ee877d25549ae02`.
-Observed automated results: 213 backend tests, 79 SDK tests, SDK typecheck,
+Current application baseline: `082b511822abcac8d8f2db26d50ac08524ff55c3`.
+Observed automated results: 213 backend tests, 81 SDK tests, 12 widget browser
+tests, SDK typecheck,
 CJS/ESM/declaration builds, backend Ruff, mypy (56 source files), and dependency
-consistency checks all pass. The earlier hosted SDK fixture-cast failure
-predates these passing local checks. Existing application PostgreSQL is at
+consistency checks all pass. Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
+passed both jobs for this baseline on 2026-12-10 (IST); dependency consistency
+was checked separately during local verification. Existing application PostgreSQL is at
 `20261203_03 (head)`, with pgvector `0.8.7` and all seven expected tables.
 
 The consolidated acceptance gate verifies operator/default-bot bootstrap,
@@ -78,8 +80,13 @@ container. Existing PostgreSQL has an observed collation-version warning
 
 Completed checks:
 
+- Latest hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
+  on `feature` at `082b511`: both jobs and every step passed. Backend Ruff,
+  mypy (56 source files), and 213 pytest tests (6.44s) passed. SDK typecheck,
+  81 Vitest tests, 12 Chromium widget tests, and CJS/ESM/declaration builds
+  passed. The run completed on 2026-12-10 at 23:12:54 IST.
 - Python source compilation for the backend package
-- Latest full backend suite: 213 passed in 14.46s in the temporary Python Linux
+- Local full backend suite: 213 passed in 14.46s in the temporary Python Linux
   container on 2026-12-09. The Windows attempt had 212 passes and one Psycopg
   DLL failure; the elevated rerun additionally had two pytest temp-directory
   errors. The Linux run resolves the verification gate, while the Windows
@@ -2245,8 +2252,10 @@ Verification:
 - `npm run typecheck`, `npm test` (79 Vitest tests), and `npm run build`
   passed. The package build produced CJS, ESM, and declarations. The widget
   source also bundled once per worker for the browser tests.
-- Python YAML parsing succeeded for `.github/workflows/ci.yml`; end-to-end
-  hosted workflow execution awaits a GitHub Actions run.
+- Python YAML parsing succeeded for `.github/workflows/ci.yml`.
+- Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
+  passed on `082b511` on 2026-12-10 (IST), including Chromium installation,
+  SDK typecheck, 81 Vitest tests, all 12 widget browser tests, and package builds.
 - `git diff --check` passed.
 
 Remaining work:
@@ -2323,6 +2332,10 @@ Verification:
   dynamic transcript `tabindex`, history and live replies, ARIA live region
   updates, scroll position (including host `hidden` toggling), reset and end
   cleanup, clean resubscription, and client removal during a send.
+- Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
+  passed on `082b511` on 2026-12-10 (IST). All 81 SDK tests, 12 Chromium widget
+  tests, typecheck, and package builds passed; the backend job also passed Ruff,
+  mypy, and all 213 tests. Every workflow step completed successfully.
 - `git diff --check` passed.
 
 Remaining work:

@@ -4,6 +4,7 @@ export interface ChatbotOptions {
   token: string;
   conversation_id?: string;
   token_provider?: SessionTokenProvider;
+  /** Timeout for each HTTP request and each host token acquisition. */
   request_timeout_ms?: number;
   external_user_id?: string;
   initially_open?: boolean;
@@ -47,6 +48,8 @@ export type ChatbotErrorCode =
   | "SESSION_INACTIVE"
   | "FORBIDDEN"
   | "CONVERSATION_NOT_FOUND"
+  | "MESSAGE_IN_PROGRESS"
+  | "IDEMPOTENCY_CONFLICT"
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
   | "SERVER_ERROR";

@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-from uuid import UUID
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from time import time
+from uuid import UUID, uuid4
 
+from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database.repositories.message_repository import MessageRepository
 from app.integrations.ai_provider import (
+    AIProviderError,
     AssistantChatMessage,
     ChatMessage,
     SystemChatMessage,
@@ -14,35 +23,33 @@ from app.integrations.ai_provider import (
 )
 from app.integrations.embedding_provider import EmbeddingProvider
 from app.models.bot import Bot
+from app.models.chat_request import ChatRequest
 from app.models.message import Message
 from app.schemas.auth import SessionClaims
 from app.services.auth_service import SessionInactiveError, is_session_active
 from app.services.conversation_service import (
     ConversationNotFoundError,
-    add_assistant_message,
-    add_user_message,
-    get_messages,
     validate_conversation_access,
 )
 from app.services.knowledge_service import KnowledgeService
 from app.services.llm_service import LLMService
 from app.services.rate_limit_service import enforce_session_request_limits
 
+_GENERATION_TIMEOUT_SECONDS = 120
+_REQUEST_LEASE_SECONDS = 180
+logger = logging.getLogger(__name__)
+
+
+class ChatRequestInProgress(Exception):
+    """Another attempt currently owns this message request."""
+
+
+class ChatRequestConflict(Exception):
+    """The request ID is already associated with different message content."""
+
 
 class ChatService:
-    """Coordinate access checks, retrieval, generation, and message persistence."""
-
-    async def persist_user_message_and_load_history(
-        self,
-        session: AsyncSession,
-        claims: SessionClaims,
-        conversation_id: UUID,
-        content: str,
-    ) -> tuple[Message, list[Message]]:
-        """Persist an identity-scoped user message, then return full conversation history."""
-        user_message = await add_user_message(session, claims, conversation_id, content)
-        history = await get_messages(session, claims, conversation_id)
-        return user_message, history
+    """Coordinate access, retrieval, generation, and atomic message persistence."""
 
     async def send_message(
         self,
@@ -52,39 +59,140 @@ class ChatService:
         content: str,
         llm_service: LLMService,
         embedding_provider: EmbeddingProvider | None = None,
+        *,
+        request_id: UUID | None = None,
     ) -> tuple[Message, Message]:
         """Validate access, charge limits, and return persisted user/assistant messages."""
         if not await is_session_active(claims):
             raise SessionInactiveError
 
-        await validate_conversation_access(session, claims, conversation_id)
+        async with session.begin():
+            await validate_conversation_access(session, claims, conversation_id)
         await enforce_session_request_limits(claims.bot_id, claims.session_id)
 
-        bot = await session.get(Bot, claims.bot_id)
-        if bot is None:
-            raise ConversationNotFoundError
+        key = (conversation_id, request_id or uuid4())
+        lease_id = uuid4()
+        content_hash = sha256(content.encode()).hexdigest()
+        async with session.begin():
+            # Serialize reservations and finalization for a conversation without
+            # holding its lock while AI providers are running.
+            await validate_conversation_access(session, claims, conversation_id, for_update=True)
+            request = await session.get(ChatRequest, key, populate_existing=True)
+            if request is None:
+                request = ChatRequest(
+                    conversation_id=key[0], request_id=key[1], content_sha256=content_hash
+                )
+                session.add(request)
+            else:
+                if request.content_sha256 != content_hash:
+                    raise ChatRequestConflict
+                saved = await _completed_pair(session, request)
+                if saved is not None:
+                    return saved
+                if request.lease_expires_at is not None and request.lease_expires_at > time():
+                    raise ChatRequestInProgress
+            request.lease_id = lease_id
+            request.lease_expires_at = int(time()) + _REQUEST_LEASE_SECONDS
 
-        user_message, history = await self.persist_user_message_and_load_history(
-            session, claims, conversation_id, content
-        )
-        knowledge = await KnowledgeService().retrieve_relevant_context(
-            session,
-            claims.bot_id,
-            content,
-            embedding_provider,
-        )
-        assistant_content = await llm_service.generate_response(
-            _to_chat_messages(history),
-            system_prompt=bot.system_prompt,
-            retrieved_context=knowledge.formatted_context,
-        )
-        assistant_message = await add_assistant_message(
-            session,
-            claims,
-            conversation_id,
-            assistant_content,
-        )
-        return user_message, assistant_message
+        try:
+            assistant_content = await _generate_reply(
+                session, claims.bot_id, conversation_id, content, llm_service, embedding_provider
+            )
+            if not await is_session_active(claims):
+                raise SessionInactiveError
+            async with session.begin():
+                await validate_conversation_access(
+                    session, claims, conversation_id, for_update=True
+                )
+                request = await session.get(ChatRequest, key, populate_existing=True)
+                if request is None:
+                    raise ChatRequestInProgress
+                if request.lease_id != lease_id:
+                    saved = await _completed_pair(session, request)
+                    if saved is not None:
+                        return saved
+                    raise ChatRequestInProgress
+                repo = MessageRepository(session)
+                # PostgreSQL's default timestamp is constant within a transaction.
+                # Explicit times keep the user's message ordered before its reply.
+                created_at = datetime.now(UTC)
+                user_message = await repo.create(
+                    conversation_id=conversation_id,
+                    role="user",
+                    content=content,
+                    created_at=created_at,
+                )
+                assistant_message = await repo.create(
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    content=assistant_content,
+                    created_at=created_at + timedelta(microseconds=1),
+                )
+                request.user_message_id = user_message.id
+                request.assistant_message_id = assistant_message.id
+                request.lease_id = None
+                request.lease_expires_at = None
+                return user_message, assistant_message
+        except (Exception, asyncio.CancelledError):
+            # The message transaction has rolled back. Release only this attempt's
+            # lease; if cleanup fails or the process dies, it expires on its own.
+            try:
+                async with session.begin():
+                    await session.execute(
+                        update(ChatRequest)
+                        .where(
+                            ChatRequest.conversation_id == key[0],
+                            ChatRequest.request_id == key[1],
+                            ChatRequest.lease_id == lease_id,
+                        )
+                        .values(lease_id=None, lease_expires_at=None)
+                    )
+            except SQLAlchemyError:
+                logger.warning("Could not release a chat request lease")
+            raise
+
+
+async def _completed_pair(
+    session: AsyncSession,
+    request: ChatRequest,
+) -> tuple[Message, Message] | None:
+    if request.user_message_id is None or request.assistant_message_id is None:
+        return None
+    return (
+        await session.get_one(Message, request.user_message_id),
+        await session.get_one(Message, request.assistant_message_id),
+    )
+
+
+async def _generate_reply(
+    session: AsyncSession,
+    bot_id: UUID,
+    conversation_id: UUID,
+    content: str,
+    llm_service: LLMService,
+    embedding_provider: EmbeddingProvider | None,
+) -> str:
+    deadline = asyncio.timeout(_GENERATION_TIMEOUT_SECONDS)
+    try:
+        async with deadline:
+            async with session.begin():
+                bot = await session.get(Bot, bot_id)
+                if bot is None:
+                    raise ConversationNotFoundError
+                system_prompt = bot.system_prompt
+                history = await MessageRepository(session).list_for_conversation(conversation_id)
+                messages = _to_chat_messages(history)
+                knowledge = await KnowledgeService().retrieve_relevant_context(
+                    session, bot_id, content, embedding_provider
+                )
+            messages.append(UserChatMessage(role="user", content=content))
+            return await llm_service.generate_response(
+                messages, system_prompt=system_prompt, retrieved_context=knowledge.formatted_context
+            )
+    except TimeoutError:
+        if deadline.expired():
+            raise AIProviderError("Chat generation timed out.") from None
+        raise
 
 
 def _to_chat_messages(history: list[Message]) -> list[ChatMessage]:

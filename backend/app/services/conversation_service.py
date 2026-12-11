@@ -36,6 +36,8 @@ async def _get_owned_conversation(
     session: AsyncSession,
     claims: SessionClaims,
     conversation_id: UUID,
+    *,
+    for_update: bool = False,
 ) -> Conversation:
     if claims.conversation_id is not None and claims.conversation_id != conversation_id:
         raise ConversationNotFoundError
@@ -46,6 +48,7 @@ async def _get_owned_conversation(
             conversation_id,
             claims.bot_id,
             external_session_id=claims.session_id,
+            for_update=for_update,
         )
     else:
         user_id, external_user_id = _require_authenticated_actor(claims)
@@ -54,6 +57,7 @@ async def _get_owned_conversation(
             claims.bot_id,
             user_id=user_id,
             external_user_id=external_user_id,
+            for_update=for_update,
         )
     if conversation is None:
         raise ConversationNotFoundError
@@ -64,9 +68,11 @@ async def validate_conversation_access(
     session: AsyncSession,
     claims: SessionClaims,
     conversation_id: UUID,
+    *,
+    for_update: bool = False,
 ) -> Conversation:
     """Require a conversation to belong to the caller's verified token identity."""
-    return await _get_owned_conversation(session, claims, conversation_id)
+    return await _get_owned_conversation(session, claims, conversation_id, for_update=for_update)
 
 
 async def create_conversation(

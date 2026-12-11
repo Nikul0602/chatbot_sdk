@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -25,6 +26,7 @@ class MessageRepository:
         content: str,
         provider_message_id: str | None = None,
         token_count: int = 0,
+        created_at: datetime | None = None,
     ) -> Message:
         """Add a message and flush it without committing the transaction."""
         message = Message(
@@ -34,6 +36,8 @@ class MessageRepository:
             provider_message_id=provider_message_id,
             token_count=token_count,
         )
+        if created_at is not None:
+            message.created_at = created_at
         self._session.add(message)
         await self._session.flush()
         return message

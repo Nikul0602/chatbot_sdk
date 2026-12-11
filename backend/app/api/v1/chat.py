@@ -11,15 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_session_claims
 from app.core.config import get_settings
-from app.core.errors import SDKAuthHTTPException
+from app.core.errors import ChatRequestHTTPException, SDKAuthHTTPException
 from app.database.session import get_session
 from app.integrations.ai_provider import ChatMessage, LLMProvider
 from app.integrations.openai_provider import OpenAIProvider
 from app.schemas.auth import SessionClaims
 from app.schemas.chat import SendMessageRequest, SendMessageResponse
+from app.schemas.common import ErrorResponse
 from app.schemas.message import MessageResponse
 from app.services.auth_service import SessionInactiveError, SessionStoreUnavailable
-from app.services.chat_service import ChatService
+from app.services.chat_service import ChatRequestConflict, ChatRequestInProgress, ChatService
 from app.services.conversation_service import ConversationNotFoundError
 from app.services.llm_service import LLMService
 from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUnavailable
@@ -64,6 +65,7 @@ async def get_llm_service() -> AsyncIterator[LLMService]:
     "/{conversation_id}/messages",
     response_model=SendMessageResponse,
     status_code=status.HTTP_200_OK,
+    responses={409: {"model": ErrorResponse, "description": "Message request conflict"}},
 )
 async def send_conversation_message(
     conversation_id: UUID,
@@ -80,7 +82,12 @@ async def send_conversation_message(
             conversation_id,
             payload.content,
             llm_service,
+            request_id=payload.request_id,
         )
+    except ChatRequestConflict:
+        raise ChatRequestHTTPException("IDEMPOTENCY_CONFLICT") from None
+    except ChatRequestInProgress:
+        raise ChatRequestHTTPException("MESSAGE_IN_PROGRESS") from None
     except ConversationNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

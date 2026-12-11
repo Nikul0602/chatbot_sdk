@@ -59,7 +59,6 @@ export class Chatbot {
         if (
           next.kind !== "authenticated" || next.kind !== hints.kind
           || next.userId !== hints.userId || next.externalUserId !== hints.externalUserId
-          || (next.conversationId !== undefined && next.conversationId !== context.conversation_id)
         ) {
           throw clientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
         }
@@ -151,20 +150,23 @@ export class Chatbot {
     return this.run((generation) => this.initializeConversation(generation));
   }
 
-  send_message(content: string): Promise<SendMessageResponse> {
+  /** Reuse the same request ID when retrying a logical message. */
+  send_message(content: string, request_id?: string): Promise<SendMessageResponse> {
     return this.run(async (generation) => {
       if (!isValidMessageContent(content)) {
         throw clientError("INVALID_MESSAGE", `Messages must contain between 1 and ${MAX_MESSAGE_LENGTH} characters.`);
       }
       await this.initializeConversation(generation);
       this.assertActive(generation);
-      const response = await this.api.sendMessage(this.store.conversationId!, content);
+      const response = await this.api.sendMessage(this.store.conversationId!, content, request_id);
       this.assertActive(generation);
-      this.store.addMessages([response.user_message, response.assistant_message]);
+      const added = this.store.addNewMessages([response.user_message, response.assistant_message]);
       this.assertActive(generation);
-      this.events.emit("message", { ...response.user_message });
-      if (!this.ended && !this.destroyed) {
-        this.events.emit("message", { ...response.assistant_message });
+      for (const message of added) {
+        if (this.ended || this.destroyed) {
+          break;
+        }
+        this.events.emit("message", { ...message });
       }
       return response;
     });

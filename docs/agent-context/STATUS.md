@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-10 (IST)
+Last updated: 2026-12-11 (IST)
 
 ## Implementation state
 
@@ -136,6 +136,88 @@ Phase 1–4 automated and consolidated Docker/live-service verification passed o
 audit remediation, and deployment require separate authorization.
 
 ## Tracked work items
+
+### AUDIT-005 — Make chat sends atomic and safe to retry
+
+Status: Complete
+
+Last updated: 2026-12-11 (IST)
+
+Completed work: Added conversation-scoped request IDs, expiring attempt leases,
+atomic user/assistant writes, completed-result replay, and SDK retry support.
+
+Files changed: Backend chat route, persistence and error handling, migration
+`20261211_04`, SDK client/transport/store contracts, and focused tests.
+
+Verification: Database-backed SQLite tests passed for failed writes, replay,
+conflicts, overlapping attempts, lease expiry, and anonymous cleanup. The same
+regressions and the simultaneous first-attempt test passed on disposable
+PostgreSQL 16. Alembic upgraded from empty, downgraded to `20261203_03`, and
+re-upgraded to `20261211_04`. The full Windows backend suite passed 222 tests
+with the PostgreSQL-only race case skipped. The Linux backend suite passed all
+223 tests with PostgreSQL configured. SDK unit tests, typecheck, widget tests,
+and package builds passed.
+
+Remaining work / next action: None for the remediation. Existing installations
+need migration `20261211_04` before using the updated backend. A process crash
+before the commit can repeat provider work when the request is retried.
+
+Blockers: None for the remediation.
+
+### AUDIT-010 — Bound SDK token-provider waits
+
+Status: Complete
+
+Last updated: 2026-12-11 (IST)
+
+Completed work: Bounded host token acquisition with `request_timeout_ms` and
+added fake-timer regressions for shared waiters, late completion, and SDK recovery.
+
+Files changed: `sdk/src/transport.ts`, `sdk/src/types.ts`, and SDK tests.
+
+Verification: 88 SDK unit tests, 12 headless Chrome widget tests, SDK typecheck,
+and ESM, CJS, and declaration builds passed.
+
+Remaining work / next action: None for AUDIT-010.
+
+Blockers: None.
+
+### AUDIT-011 — Apply CORS to unexpected API errors
+
+Status: Complete
+
+Last updated: 2026-12-11 (IST)
+
+Completed work: Moved request IDs and CORS outside FastAPI's error middleware.
+
+Files changed: `backend/app/main.py` and `backend/tests/integration/test_main.py`.
+
+Verification: Focused HTTP checks passed for permitted, untrusted, and absent
+origins, preflights, and request IDs. Ruff, mypy, and the full Windows backend
+suite passed with one PostgreSQL-only case skipped.
+
+Remaining work / next action: None for AUDIT-011.
+
+Blockers: None for focused tests.
+
+### AUDIT-013 — Require a conversation-bound token when resuming chat
+
+Status: Complete
+
+Last updated: 2026-12-11 (IST)
+
+Completed work: Required a matching token binding for a named conversation and
+kept unbound host tokens available for new conversations.
+
+Files changed: `sdk/src/client.ts`, `sdk/src/transport.ts`, and SDK tests.
+
+Verification: SDK unit tests covered missing and mismatched bindings, correctly
+scoped resumption, and new chat and reset flows. All 88 SDK unit tests, 12 widget
+tests, typecheck, and package builds passed.
+
+Remaining work / next action: None for AUDIT-013.
+
+Blockers: None.
 
 ### CTX-STATUS-001 — Universal implementation-status tracking
 
@@ -1881,7 +1963,7 @@ Remaining work for Phase 4.1:
   `ensureFreshToken()` without consulting `tokenProvider`.
 
 Blockers: None for verification; local SDK dependencies and all checks pass.
-`AUDIT-010` remains an open implementation finding.
+`AUDIT-010` was tracked separately and is now resolved in its audit entry.
 
 Next action: Run the focused timeout test, SDK suite, typecheck, and build when
 dependencies are available, then confirm the correction in a new CI run after
@@ -2140,9 +2222,8 @@ Remaining work for Phase 4.4:
 
 - None for Phase 4.4 implementation, automated checks, or the consolidated
   Phase 1–4 live acceptance gate.
-- `AUDIT-010` (unbounded host token-provider callbacks) remains open; it is not
-  part of this implementation. End/destroy prevent late callback results from
-  changing local state but do not impose a callback deadline.
+- The callback deadline was implemented and verified separately under
+  [AUDIT-010](#audit-010--bound-sdk-token-provider-waits).
 
 Blockers: None for acceptance. Native Windows Psycopg remains blocked by
 Application Control; the documented Linux test-container workflow passes.

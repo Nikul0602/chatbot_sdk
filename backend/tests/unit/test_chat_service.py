@@ -79,10 +79,11 @@ def provider_mocks(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     active = AsyncMock(return_value=True)
     limit = AsyncMock()
     retrieve = AsyncMock(return_value=SimpleNamespace(formatted_context="Order information."))
+    knowledge = SimpleNamespace(retrieve_relevant_context=retrieve)
     llm = SimpleNamespace(generate_response=AsyncMock(return_value="It is on the way."))
     monkeypatch.setattr(chat_service, "is_session_active", active)
     monkeypatch.setattr(chat_service, "enforce_session_request_limits", limit)
-    monkeypatch.setattr(chat_service.KnowledgeService, "retrieve_relevant_context", retrieve)
+    monkeypatch.setattr(chat_service, "KnowledgeService", lambda: knowledge)
     return SimpleNamespace(active=active, limit=limit, retrieve=retrieve, llm=llm)
 
 

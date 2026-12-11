@@ -78,7 +78,7 @@ automated verification. Local npm registry requests still fail with
 
 Completed checks:
 
-- Latest hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
+- Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
   on `feature` at `082b511`: both jobs and every step passed. Backend Ruff,
   mypy (56 source files), and 213 pytest tests (6.44s) passed. SDK typecheck,
   81 Vitest tests, 12 Chromium widget tests, and CJS/ESM/declaration builds
@@ -145,9 +145,12 @@ Last updated: 2026-12-11 (IST)
 
 Completed work: Added conversation-scoped request IDs, expiring attempt leases,
 atomic user/assistant writes, completed-result replay, and SDK retry support.
+The chat test fixture now substitutes the knowledge service before construction
+so the tests run without deployment settings.
 
 Files changed: Backend chat route, persistence and error handling, migration
 `20261211_04`, SDK client/transport/store contracts, and focused tests.
+The CI follow-up updates `backend/tests/unit/test_chat_service.py` and this entry.
 
 Verification: Database-backed SQLite tests passed for failed writes, replay,
 conflicts, overlapping attempts, lease expiry, and anonymous cleanup. The same
@@ -158,11 +161,22 @@ with the PostgreSQL-only race case skipped. The Linux backend suite passed all
 223 tests with PostgreSQL configured. SDK unit tests, typecheck, widget tests,
 and package builds passed.
 
-Remaining work / next action: None for the remediation. Existing installations
-need migration `20261211_04` before using the updated backend. A process crash
-before the commit can repeat provider work when the request is retried.
+Hosted [CI #131](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48787803665)
+failed eight chat tests on `ad50d31` because the real knowledge service constructor
+loaded required settings. With deployment variables and dotenv loading disabled,
+the focused suite reproduced all eight failures before the fixture change and
+passed 11 tests afterward with the PostgreSQL-only test skipped. Ruff and mypy
+passed. The broader Windows run had 221 passes, one skip, and one failure because
+Application Control blocked the Psycopg DLL. The run outside the sandbox still
+hit that DLL failure and two pytest temporary-directory permission errors.
 
-Blockers: None for the remediation.
+Remaining work / next action: Verify the fixture change in the next hosted CI
+run. Existing installations need migration `20261211_04` before using the updated
+backend. A process crash before the commit can repeat provider work when the
+request is retried.
+
+Blockers: The Windows environment cannot complete the full backend suite because
+of the Psycopg DLL restriction.
 
 ### AUDIT-010 — Bound SDK token-provider waits
 

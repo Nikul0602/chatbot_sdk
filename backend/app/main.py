@@ -8,6 +8,7 @@ from functools import partial
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp
 
 from app.api.router import router as api_router
 from app.core.config import Settings, get_settings
@@ -16,6 +17,25 @@ from app.core.middleware import ChatRequestBodySizeLimitMiddleware, RequestIDMid
 from app.integrations.redis_client import close_redis_client
 from app.services.auth_service import AnonymousSessionCleanupRunner
 from app.services.startup_service import startup_service
+
+
+class _ChatbotAPI(FastAPI):
+    def __init__(self, allowed_origins: list[str]) -> None:
+        super().__init__(title="Chatbot API")
+        self._allowed_origins = allowed_origins
+
+    def build_middleware_stack(self) -> ASGIApp:
+        # Wrap FastAPI's outer error handler as well as normal route responses.
+        return RequestIDMiddleware(
+            CORSMiddleware(
+                super().build_middleware_stack(),
+                allow_origins=self._allowed_origins,
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+                expose_headers=["X-Request-ID", "Retry-After"],
+            )
+        )
 
 
 def create_event_loop() -> asyncio.AbstractEventLoop:
@@ -31,18 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     configured_settings = settings or get_settings()
     cleanup_runner = AnonymousSessionCleanupRunner()
-    application = FastAPI(title="Chatbot API")
-    # Keep CORS and request IDs outside the size limiter so rejected requests
-    # receive the same browser headers and request ID as normal responses.
+    application = _ChatbotAPI(configured_settings.allowed_origins)
     application.add_middleware(ChatRequestBodySizeLimitMiddleware)
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=configured_settings.allowed_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    application.add_middleware(RequestIDMiddleware)
     application.include_router(api_router)
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))
     application.router.add_event_handler("startup", cleanup_runner.start)

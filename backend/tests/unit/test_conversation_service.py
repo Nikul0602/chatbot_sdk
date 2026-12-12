@@ -157,6 +157,7 @@ async def test_get_messages_scopes_anonymous_identity_to_bot_and_session(
         "conversation_id": conversation_id,
         "bot_id": claims.bot_id,
         "external_session_id": claims.session_id,
+        "for_update": False,
     }
 
 
@@ -308,6 +309,7 @@ async def test_platform_user_claims_scope_create_and_history_by_user_id(
         "bot_id": bot_id,
         "user_id": user_id,
         "external_user_id": None,
+        "for_update": False,
     }
 
 

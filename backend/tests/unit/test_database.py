@@ -12,7 +12,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.database import session as session_module
 from app.database.base import Base
-from app.models import Bot, Conversation, KnowledgeChunk, KnowledgeDocument, Message, User
+from app.models import (
+    Bot,
+    ChatRequest,
+    Conversation,
+    KnowledgeChunk,
+    KnowledgeDocument,
+    Message,
+    User,
+)
 
 
 def test_models_register_required_tables_indexes_and_relationships() -> None:
@@ -21,6 +29,7 @@ def test_models_register_required_tables_indexes_and_relationships() -> None:
         "bots",
         "conversations",
         "messages",
+        "chat_requests",
         "knowledge_documents",
         "knowledge_chunks",
     }
@@ -38,6 +47,10 @@ def test_models_register_required_tables_indexes_and_relationships() -> None:
     assert "conversation" in Message.__mapper__.relationships
     assert {"bot", "chunks"} <= set(KnowledgeDocument.__mapper__.relationships.keys())
     assert "document" in KnowledgeChunk.__mapper__.relationships
+    assert list(ChatRequest.__table__.primary_key.columns.keys()) == [
+        "conversation_id",
+        "request_id",
+    ]
 
     indexes = {
         table: {index.name for index in Base.metadata.tables[table].indexes}

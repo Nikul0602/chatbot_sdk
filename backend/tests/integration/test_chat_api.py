@@ -20,6 +20,7 @@ from app.database.session import get_session
 from app.integrations.ai_provider import AIProviderError
 from app.schemas.auth import SessionClaims
 from app.services.auth_service import SessionInactiveError, SessionStoreUnavailable
+from app.services.chat_service import ChatRequestConflict, ChatRequestInProgress
 from app.services.conversation_service import ConversationNotFoundError
 from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUnavailable
 
@@ -27,6 +28,7 @@ from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUna
 class _FakeChatService:
     def __init__(self) -> None:
         self.error: Exception | None = None
+        self.request_id: UUID | None = None
         self.calls: list[tuple[object, SessionClaims, UUID, str, object]] = []
         now = datetime.now(UTC)
         self.user_message = SimpleNamespace(
@@ -49,8 +51,11 @@ class _FakeChatService:
         conversation_id: UUID,
         content: str,
         llm_service: object,
+        *,
+        request_id: UUID | None = None,
     ) -> tuple[object, object]:
         self.calls.append((session, claims, conversation_id, content, llm_service))
+        self.request_id = request_id
         if self.error is not None:
             raise self.error
         self.user_message.content = content
@@ -87,10 +92,11 @@ def test_send_message_returns_both_messages_and_uses_verified_claims(
 ) -> None:
     client, claims, service, session, llm_service = chat_client
     conversation_id = uuid4()
+    request_id = uuid4()
 
     response = client.post(
         f"/api/v1/conversations/{conversation_id}/messages",
-        json={"content": "Track order 123"},
+        json={"content": "Track order 123", "request_id": str(request_id)},
     )
 
     assert response.status_code == 200
@@ -100,6 +106,7 @@ def test_send_message_returns_both_messages_and_uses_verified_claims(
     assert body["assistant_message"]["role"] == "assistant"
     assert body["assistant_message"]["content"] == "It is on the way."
     assert service.calls == [(session, claims, conversation_id, "Track order 123", llm_service)]
+    assert service.request_id == request_id
 
 
 @pytest.mark.parametrize(
@@ -110,6 +117,7 @@ def test_send_message_returns_both_messages_and_uses_verified_claims(
         {"content": "\t\r\n"},
         {"content": "x" * 4001},
         {"content": "hello", "external_user_id": "browser-selected-identity"},
+        {"content": "hello", "request_id": "not-a-uuid"},
     ],
 )
 def test_send_message_rejects_invalid_payload_without_calling_service(
@@ -149,6 +157,8 @@ def test_send_message_accepts_the_4000_character_boundary(
         (RateLimitExceeded("session", 7), 429, "RATE_LIMITED", "7"),
         (RateLimitStoreUnavailable(), 503, "SERVER_ERROR", None),
         (AIProviderError("private provider detail"), 502, "AI_PROVIDER_ERROR", None),
+        (ChatRequestConflict(), 409, "IDEMPOTENCY_CONFLICT", None),
+        (ChatRequestInProgress(), 409, "MESSAGE_IN_PROGRESS", "1"),
     ],
 )
 def test_send_message_maps_service_errors_to_safe_http_responses(

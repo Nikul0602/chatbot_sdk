@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.message import MessageResponse
@@ -7,6 +9,9 @@ class SendMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: str = Field(min_length=1, max_length=4000)
+    request_id: UUID | None = Field(
+        default=None, description="Reuse this UUID when retrying the same logical message."
+    )
 
     @field_validator("content")
     @classmethod

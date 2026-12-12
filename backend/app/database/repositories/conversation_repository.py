@@ -48,6 +48,7 @@ class ConversationRepository:
         user_id: UUID | None = None,
         external_user_id: str | None = None,
         external_session_id: UUID | None = None,
+        for_update: bool = False,
     ) -> Conversation | None:
         """Find a conversation scoped to its bot and at least one participant identity.
 
@@ -69,6 +70,8 @@ class ConversationRepository:
             Conversation.bot_id == bot_id,
             *identity_filters,
         )
+        if for_update:
+            statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
     async def list_ids_for_anonymous_session(
@@ -76,10 +79,15 @@ class ConversationRepository:
         bot_id: UUID,
         external_session_id: UUID,
     ) -> list[UUID]:
-        """Return conversation IDs for exactly one bot-scoped anonymous session."""
-        statement = select(Conversation.id).where(
-            Conversation.bot_id == bot_id,
-            Conversation.external_session_id == external_session_id,
+        """Lock the session's conversations before deleting them and their messages."""
+        statement = (
+            select(Conversation.id)
+            .where(
+                Conversation.bot_id == bot_id,
+                Conversation.external_session_id == external_session_id,
+            )
+            .order_by(Conversation.id)
+            .with_for_update()
         )
         result = await self._session.scalars(statement)
         return list(result.all())

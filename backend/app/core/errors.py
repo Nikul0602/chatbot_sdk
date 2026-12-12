@@ -29,6 +29,20 @@ class SDKAuthHTTPException(HTTPException):
         self.code = code
 
 
+class ChatRequestHTTPException(HTTPException):
+    """Expose only the two public chat idempotency conflict responses."""
+
+    def __init__(self, code: Literal["MESSAGE_IN_PROGRESS", "IDEMPOTENCY_CONFLICT"]) -> None:
+        self.code = code
+        if code == "MESSAGE_IN_PROGRESS":
+            detail = "This message is still being processed. Retry with the same request ID."
+            headers = {"Retry-After": "1"}
+        else:
+            detail = "This request ID is already associated with a different message."
+            headers = None
+        super().__init__(status_code=409, detail=detail, headers=headers)
+
+
 def _error_response(
     request: Request,
     status_code: int,
@@ -80,6 +94,8 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
     code, message = _http_error(request, exc.status_code)
     if isinstance(exc, SDKAuthHTTPException):
         code = exc.code
+    elif isinstance(exc, ChatRequestHTTPException):
+        code, message = exc.code, str(exc.detail)
     safe_headers = {
         name: value
         for name, value in (exc.headers or {}).items()

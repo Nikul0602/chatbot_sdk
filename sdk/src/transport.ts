@@ -53,6 +53,8 @@ const CHATBOT_ERROR_CODES = new Set<ChatbotErrorCode>([
   "SESSION_INACTIVE",
   "FORBIDDEN",
   "CONVERSATION_NOT_FOUND",
+  "MESSAGE_IN_PROGRESS",
+  "IDEMPOTENCY_CONFLICT",
   "RATE_LIMITED",
   "AI_PROVIDER_ERROR",
   "SERVER_ERROR",
@@ -120,11 +122,12 @@ export class ApiClient {
   async sendMessage(
     conversationId: string,
     content: string,
+    requestId = createMessageRequestId(),
   ): Promise<SendMessageResponse> {
     const response = await this.authorizedRequest<SendMessageResponse>(
       "POST",
       `/conversations/${encodeURIComponent(conversationId)}/messages`,
-      { content },
+      { content, request_id: requestId },
       conversationId,
     );
     this.conversationId = conversationId;
@@ -159,6 +162,9 @@ export class ApiClient {
       throw new ApiClientError("UNAUTHORIZED", "An authenticated SDK session is required.", 401);
     }
     await this.replaceAuthenticatedToken(this.token, claims, conversationId);
+    if ((decodeTokenClaims(this.token)?.conversation_id ?? undefined) !== conversationId) {
+      throw new ApiClientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
+    }
   }
 
   private async authorizedRequest<T>(
@@ -275,7 +281,8 @@ export class ApiClient {
         401,
       );
     }
-    if (!this.tokenProvider) {
+    const provider = this.tokenProvider;
+    if (!provider) {
       throw new ApiClientError(
         "UNAUTHORIZED",
         "The SDK session expired and no token provider is configured.",
@@ -287,9 +294,15 @@ export class ApiClient {
       bot_id: this.botId,
       ...(targetConversationId ? { conversation_id: targetConversationId } : {}),
     };
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let replacementToken: string;
     try {
-      replacementToken = await this.tokenProvider(context);
+      const deadline = new Promise<never>((_resolve, reject) => {
+        timeout = globalThis.setTimeout(() => {
+          reject(new ApiClientError("NETWORK_ERROR", "The host token provider timed out."));
+        }, this.requestTimeoutMs);
+      });
+      replacementToken = await Promise.race([deadline, provider(context)]);
     } catch (error) {
       if (isChatbotError(error)) {
         throw error;
@@ -298,6 +311,8 @@ export class ApiClient {
         "NETWORK_ERROR",
         "The host could not provide a renewed SDK token.",
       );
+    } finally {
+      globalThis.clearTimeout(timeout);
     }
 
     const replacementClaims = decodeTokenClaims(replacementToken);
@@ -314,6 +329,9 @@ export class ApiClient {
         "The host did not provide a fresh SDK token.",
         401,
       );
+    }
+    if ((replacementClaims.conversation_id ?? undefined) !== targetConversationId) {
+      throw new ApiClientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
     }
     this.token = replacementToken;
   }
@@ -383,6 +401,15 @@ export class ApiClient {
       globalThis.clearTimeout(timeout);
     }
   }
+}
+
+function createMessageRequestId(): string {
+  // getRandomValues is also available to SDK consumers on HTTP origins.
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** Decode local hints only; token signatures and authorization belong to the backend. */

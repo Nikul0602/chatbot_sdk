@@ -111,6 +111,15 @@ export class ConversationStore {
     this.notify();
   }
 
+  addNewMessages(messages: readonly Message[]): Message[] {
+    const existingIds = new Set(this.currentMessages.map(({ id }) => id));
+    const added = messages.filter(({ id }) => !existingIds.has(id));
+    if (added.length > 0) {
+      this.addMessages(added);
+    }
+    return added;
+  }
+
   /** Clear memory; preserve an authenticated resumption hint when ending a visit. */
   clearSession(options: { preserveConversation?: boolean } = {}): void {
     this.currentConversationId = undefined;

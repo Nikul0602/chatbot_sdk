@@ -175,7 +175,8 @@ def test_chat_body_limit_does_not_restrict_other_request_bodies(main_module) -> 
     assert response.json() == {"length": 70_000}
 
 
-def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_module) -> None:
+@pytest.mark.parametrize("origin", ["http://localhost:5173", "https://untrusted.example", None])
+def test_unhandled_error_response_has_expected_cors_and_safe_body(main_module, origin) -> None:
     application = main_module.create_app(_settings())
 
     @application.get("/unexpected-error")
@@ -183,10 +184,19 @@ def test_unhandled_error_response_keeps_request_id_and_sanitizes_details(main_mo
         raise RuntimeError("secret-internal-message")
 
     client = TestClient(application, raise_server_exceptions=False)
-    response = client.get("/unexpected-error", headers={"X-Request-ID": "request-500"})
+    headers = {"X-Request-ID": "request-500"}
+    if origin is not None:
+        headers["Origin"] = origin
+    response = client.get("/unexpected-error", headers=headers)
 
     assert response.status_code == 500
     assert response.headers["x-request-id"] == "request-500"
+    assert response.json()["error"]["code"] == "SERVER_ERROR"
+    if origin == "http://localhost:5173":
+        assert response.headers["access-control-allow-origin"] == origin
+        assert "X-Request-ID" in response.headers["access-control-expose-headers"]
+    else:
+        assert "access-control-allow-origin" not in response.headers
     assert "secret-internal-message" not in response.text
     assert "Traceback" not in response.text
 

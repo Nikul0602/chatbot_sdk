@@ -36,6 +36,7 @@ from app.services.llm_service import LLMService
 from app.services.rate_limit_service import enforce_session_request_limits
 
 _GENERATION_TIMEOUT_SECONDS = 120
+_RETRIEVAL_TIMEOUT_SECONDS = 30
 _REQUEST_LEASE_SECONDS = 180
 logger = logging.getLogger(__name__)
 
@@ -173,6 +174,7 @@ async def _generate_reply(
     embedding_provider: EmbeddingProvider | None,
 ) -> str:
     deadline = asyncio.timeout(_GENERATION_TIMEOUT_SECONDS)
+    retrieval_deadline = asyncio.timeout(_RETRIEVAL_TIMEOUT_SECONDS)
     try:
         async with deadline:
             async with session.begin():
@@ -182,6 +184,7 @@ async def _generate_reply(
                 system_prompt = bot.system_prompt
                 history = await MessageRepository(session).list_for_conversation(conversation_id)
                 messages = _to_chat_messages(history)
+            async with retrieval_deadline:
                 knowledge = await KnowledgeService().retrieve_relevant_context(
                     session, bot_id, content, embedding_provider
                 )
@@ -190,7 +193,7 @@ async def _generate_reply(
                 messages, system_prompt=system_prompt, retrieved_context=knowledge.formatted_context
             )
     except TimeoutError:
-        if deadline.expired():
+        if deadline.expired() or retrieval_deadline.expired():
             raise AIProviderError("Chat generation timed out.") from None
         raise
 

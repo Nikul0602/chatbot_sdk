@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 from uuid import UUID
@@ -500,17 +501,24 @@ class KnowledgeService:
         query: str,
         embedding_provider: EmbeddingProvider | None = None,
     ) -> KnowledgeRetrievalResult:
-        """Retrieve bounded bot-scoped knowledge passages for a user query."""
+        """Retrieve passages using separate read transactions around query embedding."""
         normalized_query = query.strip()
         if not normalized_query:
             return KnowledgeRetrievalResult(chunks=[], formatted_context=None)
 
         repo = KnowledgeRepository(session)
-        if not await repo.has_indexed_chunks(bot_id):
-            return KnowledgeRetrievalResult(chunks=[], formatted_context=None)
+        async with session.begin():
+            if not await repo.has_indexed_chunks(bot_id):
+                return KnowledgeRetrievalResult(chunks=[], formatted_context=None)
 
         owns_provider = embedding_provider is None
-        provider = embedding_provider or create_embedding_provider(self._settings)
+        if embedding_provider is not None:
+            provider = embedding_provider
+        elif self._settings.embedding_provider == "qwen3_local":
+            # Model construction is synchronous and may download weights on first use.
+            provider = await asyncio.to_thread(create_embedding_provider, self._settings)
+        else:
+            provider = create_embedding_provider(self._settings)
         try:
             vectors = await provider.embed_texts([normalized_query], task_type="query")
         except AIProviderError:
@@ -524,15 +532,16 @@ class KnowledgeService:
         if len(vectors) != 1:
             raise AIProviderError("Query embedding provider returned no vector.")
 
-        rows = await repo.search_similar_chunks(
-            bot_id,
-            vectors[0],
-            top_k=self._settings.kb_retrieval_top_k,
-            min_similarity=self._settings.kb_retrieval_min_similarity,
-        )
-        matches, formatted = _format_retrieval_context(
-            rows, max_context_chars=self._settings.kb_retrieval_max_context_chars
-        )
+        async with session.begin():
+            rows = await repo.search_similar_chunks(
+                bot_id,
+                vectors[0],
+                top_k=self._settings.kb_retrieval_top_k,
+                min_similarity=self._settings.kb_retrieval_min_similarity,
+            )
+            matches, formatted = _format_retrieval_context(
+                rows, max_context_chars=self._settings.kb_retrieval_max_context_chars
+            )
         return KnowledgeRetrievalResult(chunks=matches, formatted_context=formatted)
 
 

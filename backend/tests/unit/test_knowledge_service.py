@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
+from threading import get_ident
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -63,6 +65,7 @@ def _fake_session(bot_present: bool = True) -> SimpleNamespace:
         scalar=AsyncMock(return_value=SimpleNamespace(id=uuid4()) if bot_present else None),
         rollback=AsyncMock(),
         commit=AsyncMock(),
+        begin=nullcontext,
     )
 
 
@@ -418,6 +421,28 @@ async def test_retrieval_skips_empty_kb_fails_closed_for_indexed_kb_and_bounds_c
     assert bounded.formatted_context is not None
     assert "[Source: handbook.md | Section: Returns | Page: 2]" in bounded.formatted_context
     assert len(bounded.formatted_context) <= 140
+
+
+@pytest.mark.asyncio
+async def test_local_query_provider_initializes_off_the_event_loop(monkeypatch):
+    event_loop_thread = get_ident()
+    provider = FakeEmbeddingProvider()
+    repo = SimpleNamespace(
+        has_indexed_chunks=AsyncMock(return_value=True),
+        search_similar_chunks=AsyncMock(return_value=[]),
+    )
+
+    def create_provider(_settings):
+        assert get_ident() != event_loop_thread
+        return provider
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _session: repo)
+    monkeypatch.setattr(kb_service_module, "create_embedding_provider", create_provider)
+    service = KnowledgeService(_settings(embedding_provider="qwen3_local"))
+
+    await service.retrieve_relevant_context(_fake_session(), uuid4(), "returns")
+
+    assert provider.calls == [(["returns"], "query")]
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,8 @@ from app.integrations.ai_provider import (
     require_provider_config,
 )
 
+_OPENAI_REQUEST_TIMEOUT_SECONDS = 90.0
+
 
 class OpenAIProvider:
     """Generate assistant responses through the asynchronous OpenAI SDK."""
@@ -27,7 +29,9 @@ class OpenAIProvider:
             provider_settings.openai_model,
             "OpenAI",
         )
-        self._client = AsyncOpenAI(api_key=api_key)
+        self._client = AsyncOpenAI(
+            api_key=api_key, timeout=_OPENAI_REQUEST_TIMEOUT_SECONDS, max_retries=0
+        )
 
     async def generate_response(
         self, messages: list[ChatMessage], system_prompt: str | None = None

@@ -178,6 +178,32 @@ request is retried.
 Blockers: The Windows environment cannot complete the full backend suite because
 of the Psycopg DLL restriction.
 
+### AUDIT-006 — Release database connections during chat provider calls
+
+Status: Complete
+
+Last updated: 2026-12-12 (IST)
+
+Completed work: Split the knowledge reads around the embedding call and kept
+generation outside the history transaction. Added a retrieval deadline inside
+the existing chat deadline, set an explicit OpenAI timeout with retries
+disabled, and moved local model initialization for chat queries off the event
+loop.
+
+Files changed: `chat_service.py`, `knowledge_service.py`, `openai_provider.py`,
+their focused tests, the implementation audit, and this status record.
+
+Verification: 52 focused Windows tests passed with one PostgreSQL-only case
+skipped. All 230 backend tests passed on Linux using disposable PostgreSQL 16.
+Pool events confirmed zero checked-out connections while either provider was
+paused and a second chat still completed. Tests covered both timeout paths,
+cancellation, session revocation, and deletion during generation. Ruff, mypy,
+and `git diff --check` passed.
+
+Remaining work / next action: None for AUDIT-006.
+
+Blockers: None.
+
 ### AUDIT-010 — Bound SDK token-provider waits
 
 Status: Complete

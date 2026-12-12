@@ -1,55 +1,89 @@
 # Chatbot Platform
 
-A self-hosted chatbot backend and TypeScript SDK for embedding chat in a host
-application. Each backend installation has one operator who configures and owns
-its bots. Visitors can chat anonymously or through an authenticated host
-application account.
+A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embeddable TypeScript SDK**. Deployers run the backend on their own infrastructure, retain full server-side control over AI-provider keys, bot prompts, and knowledge bases, and embed chat into any host website or application.
 
-- [`backend/`](backend/) contains the FastAPI app, Alembic migrations, knowledge
-  base CLI, and Python tests.
-- [`sdk/`](sdk/) contains the headless TypeScript client, widget shell,
-  transport, conversation state, events, and tests.
-- [`docker-compose.yml`](docker-compose.yml) runs local PostgreSQL 16 with
-  pgvector and Redis 7. Run FastAPI separately with Python.
-- [`demo/`](demo/) contains the package scaffold for the Phase 6 demo.
+![Chatbot Runtime Architecture](chatbot_runtime_architecture.png)
 
-## Current implementation status
+## System Architecture
 
-Phases 1–4 are implemented and verified through the headless SDK. The backend
-provisions the operator and default bot, issues scoped SDK sessions, enforces
-Redis request limits, stores conversations in PostgreSQL, and retrieves
-knowledge for the selected bot before generating replies. The headless SDK
-handles message exchange, events, and authenticated conversation resumption.
+- **Host application & trusted backend:** Keeps `INSTALLATION_API_KEY` on the server and requests short-lived, scoped SDK session tokens (`15 minutes`) for anonymous visitors or authenticated host users.
+- **Browser SDK (`sdk/`):** Receives only short-lived SDK tokens, manages conversation state and token renewal, and communicates over HTTPS with CORS and `X-Request-ID` correlation. No AI-provider credentials or platform secrets ever reach browser code.
+- **FastAPI backend (`backend/`):** Handles operator bootstrap and authentication, session authorization, Redis rate limiting, knowledge retrieval, AI-provider orchestration, and conversation persistence.
+- **PostgreSQL 16 + `pgvector`:** Durable source of truth for operators, bots, conversations, messages, idempotent chat requests, and bot-scoped vector embeddings (`knowledge_documents`, `knowledge_chunks`).
+- **Redis 7:** Stores active SDK session state, anonymous session expiry tracking, and atomic sliding-window and daily request counters.
 
-On December 9, 2026, 213 backend tests, 79 SDK tests, and all 16 live acceptance
-groups passed. The live run used real HTTP, PostgreSQL with pgvector, and Redis,
-with test doubles for generation and embeddings. Type checking, lint, and SDK
-builds also passed. See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md).
+---
 
-Phases 5.1 and 5.2 add the `<chatbot-widget>` shell and a scrollable message list
-connected to the headless client. Phase 5.3 adds message input. The demo and
-package-root `Chatbot` export are in Phase 6.
+## Core Features
 
-## Run the backend locally
+### Single-Operator Isolation & Security
+- **Automatic startup bootstrap:** Provisions the installation operator from `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` and ensures the default bot (`DEFAULT_BOT_NAME`, `DEFAULT_BOT_MODEL`, `DEFAULT_BOT_SYSTEM_PROMPT`) belongs to that operator.
+- **Zero public registration:** Only the configured operator can sign in (`POST /api/v1/auth/login`) to obtain a short-lived (`1 hour`) operator JWT.
+- **Installation key rotation:** Trusted host backends authenticate with `INSTALLATION_API_KEY` and support zero-downtime key rotation via `INSTALLATION_API_KEY_PREVIOUS` using constant-time verification.
 
-Use Docker Compose and Python 3.12 or newer. Activate a Python virtual
-environment. For a fresh checkout, copy [`.env.example`](.env.example) to
-`.env` at the repository root. Set `OPERATOR_EMAIL`, a first-startup
-`OPERATOR_BOOTSTRAP_PASSWORD`, and independent random values for `JWT_SECRET`,
-`SESSION_TOKEN_SECRET`, and `INSTALLATION_API_KEY`. The signing secrets and
-installation key each require at least 32 characters. The example database URLs
-point to the local Compose services. Set `ALLOWED_ORIGINS` to the origins that
-will host the SDK. For bootstrap and key rotation, see the
-[operator setup guide](docs/guides/phase-2.11-operator-setup.md).
+### Flexible Visitor Sessions
+- **Anonymous sessions:** Backed by opaque Redis session IDs with TTL enforcement. Calling `DELETE /api/v1/auth/session` revokes the session and deletes anonymous conversation data immediately, while expired sessions are cleaned up in the background.
+- **Authenticated resumption:** Platform users (`user_id`) and host-authenticated users (`external_user_id`) retain saved conversations across visits and can resume them via scoped tokens and SDK `token_provider` callbacks.
+- **Proactive session renewal:** Active sessions renew tokens prior to expiration without exposing long-lived credentials to the client.
 
-From the repository root, start the databases and wait until both are healthy.
+### Pluggable AI & Embedding Providers
+- **LLM provider adapters:** Normalized `LLMProvider` implementations for **OpenAI**, **Google Gemini**, **Anthropic Claude**, and **OpenRouter** live in [`backend/app/integrations/`](backend/app/integrations/). [`backend/app/api/v1/chat.py`](backend/app/api/v1/chat.py) uses `OpenAIProvider` by default; switch providers by instantiating another adapter at the call site and setting its API key and model environment variables.
+- **Embedding providers (`EMBEDDING_PROVIDER`):** Supports `openai` (`text-embedding-3-small`), `gemini` (`gemini-embedding-001`), `qwen3_local` (in-process `Qwen/Qwen3-Embedding-0.6B` via the optional `[local-embeddings]` extra), and `openai_compatible` (self-hosted Ollama, vLLM, or TEI servers via `EMBEDDING_BASE_URL`), standardized at `1024` dimensions.
+
+### Bot-Scoped Knowledge Base (RAG)
+- **Strict per-bot isolation:** Documents and chunks are indexed in PostgreSQL `pgvector` with a cosine HNSW index and filtered strictly by `bot_id`.
+- **Supported document formats:** `.txt`, `.md`, text-based `.pdf` (via `pypdf`), and structured `.json` (`qa_pairs`, `sections`, or plain document payloads) with structure-aware chunking.
+- **Configurable guardrails:** Default limits cap documents at `5 MiB` / `500,000` characters / `200` PDF pages, `200` documents and `10,000` chunks per bot, and retrieve up to `top_k=5` chunks with cosine similarity `>= 0.30` (max `6,000` context characters).
+- **Grounded prompting:** Retrieved knowledge is passed to the LLM as untrusted reference data to mitigate prompt injection and prevent fabricated facts when no match is found.
+- **Dual management interfaces:** Manage documents via protected operator HTTP routes or the local CLI (`python -m app.kb`).
+
+### Reliability, Rate Limiting & SDK
+- **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
+- **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
+- **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
+- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports the typed `ApiClient` and shared contracts at [`sdk/src/index.ts`](sdk/src/index.ts), with a headless `Chatbot` client ([`sdk/src/client.ts`](sdk/src/client.ts)) and a Shadow DOM `<chatbot-widget>` shell and message list ([`sdk/src/ui/chat_widget.ts`](sdk/src/ui/chat_widget.ts)) in `sdk/src/`. *(Package-root `Chatbot` re-exports, interactive widget input controls, and the `demo/` application are under active development.)*
+
+---
+
+## Quick Start
+
+### Prerequisites
+- **Python 3.12+**
+- **Docker & Docker Compose** (for PostgreSQL 16 with `pgvector` and Redis 7)
+- **Node.js 24+** and **npm** (for building and testing the TypeScript SDK)
+
+### 1. Configure environment variables
+
+Copy [`.env.example`](.env.example) to `.env` at the repository root (the backend loads settings from root `.env` and `backend/.env`):
+
+```sh
+cp .env.example .env
+```
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+Update `.env` with required values:
+- `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` (min 8 chars, max 72 UTF-8 bytes; required on first startup to provision the operator, and removable afterward)
+- Independent random strings (>= 32 characters) for `JWT_SECRET`, `SESSION_TOKEN_SECRET`, and `INSTALLATION_API_KEY` (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
+- `ALLOWED_ORIGINS` matching your frontend origin(s), e.g. `["http://localhost:5173"]`
+- `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
+- `EMBEDDING_PROVIDER` and matching embedding credentials if using bot knowledge bases
+
+### 2. Start PostgreSQL and Redis
+
+From the repository root, start the infrastructure services and wait until both report `healthy`:
 
 ```sh
 docker compose up -d postgres redis
 docker compose ps
 ```
 
-Install the backend, apply migrations, and start FastAPI.
+### 3. Install dependencies, migrate, and start the backend
+
+Create and activate a Python 3.12+ virtual environment, then install the backend package, apply Alembic migrations, and launch Uvicorn:
 
 ```sh
 cd backend
@@ -58,54 +92,159 @@ python -m alembic upgrade head
 python -m app --host 127.0.0.1 --port 8000
 ```
 
-Check `http://127.0.0.1:8000/api/v1/health` for `{"status":"ok"}` and open
-`http://127.0.0.1:8000/docs` for the API reference.
+> **Development tips:**
+> - Append `--reload` to `python -m app` for auto-reload during local development.
+> - `python -m app` automatically selects a Windows-compatible `SelectorEventLoop` so Psycopg works with or without `--reload`.
+> - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra: `python -m pip install -e ".[dev,local-embeddings]"`.
 
-## Chat and knowledge configuration
+Verify the running backend:
+- Health probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond)
+- OpenAPI / Swagger UI: `http://127.0.0.1:8000/docs`
 
-The chat route currently uses OpenAI. Set `OPENAI_API_KEY` and `OPENAI_MODEL`
-in the backend environment for real chat responses. Adapters for Gemini, Claude,
-and OpenRouter are implemented. Switch providers by selecting the adapter at
-the [backend call site](backend/app/api/v1/chat.py) and setting that adapter’s
-key and model in the backend environment.
+### 4. Build the TypeScript SDK
 
-Operators can manage `.txt`, `.md`, text-based `.pdf`, and supported `.json`
-documents through the operator JWT API or `python -m app.kb` from `backend/`.
-Set `EMBEDDING_PROVIDER` for indexing and retrieval. Available choices are
-`openai`, `gemini`, `qwen3_local`, and `openai_compatible`. The in-process Qwen3
-option requires the optional `local-embeddings` extra. See the
-[knowledge base configuration](docs/agent-context/DECISIONS.md#knowledge-base).
-
-A trusted host backend requests short-lived SDK tokens and passes them to the
-client. Keep provider keys, installation credentials, and platform JWTs on the
-server. The [master plan](MASTER_IMPLEMENTATION_PLAN.md#api-contract) lists the
-available endpoints.
-
-## Run checks
-
-From `backend/`, run `python -m pytest -q`. From the repository root, use Node.js
-24, the version used in CI, to run the SDK checks.
+From `sdk/`:
 
 ```sh
 cd sdk
 npm install
-npm run typecheck
-npm test
 npm run build
 ```
 
-Run `npm run test:widget` from `sdk/` for the focused browser checks. Install
-the Playwright browser with `npm exec playwright install chromium`, or set
-`PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome browser.
+This outputs ESM (`dist/index.js`), CommonJS (`dist/index.cjs`), and TypeScript declarations (`dist/index.d.ts`).
 
-For the combined backend and headless SDK test against real local services,
-follow the [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
-It also documents the Linux container used when Windows blocks the native
-Psycopg driver.
+### 5. Stop local services
 
-## Project plan
+When finished developing locally (retains PostgreSQL volume data):
 
-The [master implementation plan](MASTER_IMPLEMENTATION_PLAN.md) defines the
-phase order and deliverables. See [implementation status](docs/agent-context/STATUS.md)
-for phase evidence and the [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
-for outstanding findings and follow-ups.
+```sh
+docker compose stop postgres redis
+```
+
+---
+
+## Using the System
+
+### Knowledge Base CLI (`python -m app.kb`)
+
+Run operator knowledge-base commands from `backend/` against the configured database and embedding provider. On initial startup, the default bot is provisioned with ID `00000000-0000-0000-0000-000000000002`.
+
+```sh
+# List documents indexed for a bot
+python -m app.kb list --bot-id 00000000-0000-0000-0000-000000000002
+
+# Ingest a .txt, .md, .pdf, or .json document (use --replace to overwrite by filename)
+python -m app.kb ingest --bot-id 00000000-0000-0000-0000-000000000002 ./docs.md --metadata '{"topic":"general"}'
+
+# Test bot-scoped retrieval directly
+python -m app.kb query --bot-id 00000000-0000-0000-0000-000000000002 "How do I configure rate limits?"
+
+# Re-chunk and re-embed all stored documents for a bot
+python -m app.kb reindex --bot-id 00000000-0000-0000-0000-000000000002
+
+# Delete a document and cascade its chunks
+python -m app.kb delete --bot-id 00000000-0000-0000-0000-000000000002 --document-id <DOCUMENT_UUID>
+```
+
+### API Endpoints Overview
+
+All application endpoints live under `/api/v1` and return normalized `{"error":{"code":"...","message":"..."}}` payloads on failure.
+
+| Area | Method & Path | Auth | Purpose |
+|---|---|---|---|
+| **Health** | `GET /api/v1/health` | Public | Verify PostgreSQL and Redis connectivity |
+| **Operator Auth** | `POST /api/v1/auth/login` | Operator credentials | Issue a 1-hour operator platform JWT |
+| **SDK Sessions** | `POST /api/v1/auth/session_token` | `INSTALLATION_API_KEY` or operator JWT | Issue a 15-minute bot- and actor-scoped SDK token |
+| | `POST /api/v1/auth/session_token/refresh` | SDK token | Renew an active session token |
+| | `DELETE /api/v1/auth/session` | SDK token | Revoke session (deletes anonymous chat history; preserves authenticated history) |
+| **Conversations & Chat** | `POST /api/v1/conversations` | SDK token | Create a new conversation (`201`) |
+| | `GET /api/v1/conversations/{id}/messages` | SDK token | Fetch authorized conversation message history |
+| | `POST /api/v1/conversations/{id}/messages` | SDK token | Send a message (supports `request_id` idempotency) and get `{user_message, assistant_message}` |
+| **Knowledge Management** | `GET \| POST /api/v1/bots/{bot_id}/knowledge/documents` | Operator JWT | List or upload `.txt`/`.md`/`.pdf`/`.json` documents |
+| | `GET \| PUT \| DELETE /api/v1/bots/{bot_id}/knowledge/documents/{document_id}` | Operator JWT | Inspect, replace, or delete a document |
+| | `POST /api/v1/bots/{bot_id}/knowledge/reindex` | Operator JWT | Reindex all stored documents for a bot |
+
+### Host Backend & SDK Integration Flow
+
+1. **Server-side token minting:** Your trusted host backend requests a short-lived SDK token for a visitor (omit `external_user_id` for anonymous visitors, or include a server-verified `external_user_id` and optional `conversation_id` to resume an authenticated chat):
+
+```sh
+curl -X POST http://127.0.0.1:8000/api/v1/auth/session_token \
+  -H "Authorization: Bearer $INSTALLATION_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"bot_id":"00000000-0000-0000-0000-000000000002"}'
+```
+
+2. **Browser client usage:** Pass the returned `session_token` to the browser client (`ApiClient` from `@chatbot-platform/sdk`, or `Chatbot` from [`sdk/src/client.ts`](sdk/src/client.ts)):
+
+```ts
+import { ApiClient } from "@chatbot-platform/sdk";
+
+const client = new ApiClient({
+  endpoint: "http://127.0.0.1:8000",
+  bot_id: "00000000-0000-0000-0000-000000000002",
+  token: sessionToken,
+});
+
+const { conversation_id } = await client.createConversation();
+const reply = await client.sendMessage(conversation_id, "Hello!");
+console.log(reply.assistant_message.content);
+```
+
+---
+
+## Testing & Verification
+
+### Backend checks (`backend/`)
+
+```sh
+cd backend
+python -m ruff check app tests
+python -m mypy app
+python -m pytest -q
+```
+
+### SDK checks (`sdk/`)
+
+```sh
+cd sdk
+npm run typecheck
+npm test
+npm run build
+
+# Focused Playwright widget browser tests
+npm exec playwright install chromium   # or set PLAYWRIGHT_CHANNEL=chrome
+npm run test:widget
+```
+
+### Live-stack acceptance suite
+
+To run the full HTTP + PostgreSQL/`pgvector` + Redis live acceptance checks (using deterministic test doubles at LLM/embedding boundaries), see the [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
+
+---
+
+## Repository Layout & Documentation
+
+```text
+.
+├── backend/                # FastAPI app, Alembic migrations, KB CLI, and Python tests
+├── sdk/                    # TypeScript SDK (@chatbot-platform/sdk), widget UI, and tests
+├── demo/                   # Host demonstration app package scaffold
+├── docs/
+│   ├── guides/             # Setup, operator configuration, rate limits, and troubleshooting
+│   ├── agent-context/      # Architectural decisions, workflow rules, and live status
+│   ├── planning/           # Historical planning inputs
+│   └── reports/            # Verification and audit reports
+├── docker-compose.yml      # Local PostgreSQL 16 (pgvector) and Redis 7 services
+├── .env.example            # Environment configuration template
+├── requirements.txt        # Synchronized Python dependencies
+└── MASTER_IMPLEMENTATION_PLAN.md
+```
+
+### Further Reading
+- [Docker PostgreSQL & Redis setup](docs/guides/postgresql-redis-docker-setup.md)
+- [Operator setup & key rotation guide](docs/guides/phase-2.11-operator-setup.md)
+- [Rate limiting reference](docs/guides/phase-2.12-rate-limiting.md)
+- [Knowledge base architecture & retrieval design](docs/guides/phase-3.3-knowledge-base-design.md)
+- [Windows Uvicorn & Redis troubleshooting](docs/guides/windows-uvicorn-redis-troubleshooting.md)
+- [Architectural decisions](docs/agent-context/DECISIONS.md) | [Master plan](MASTER_IMPLEMENTATION_PLAN.md) | [Implementation status](docs/agent-context/STATUS.md)

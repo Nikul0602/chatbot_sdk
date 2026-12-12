@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import JSON, MetaData, event, select, update
+from sqlalchemy import JSON, MetaData, event, literal, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -18,7 +18,7 @@ from app.database.repositories.message_repository import MessageRepository
 from app.integrations.ai_provider import AIProviderError
 from app.models import Bot, ChatRequest, Conversation, Message, User
 from app.schemas.auth import SessionClaims
-from app.services import chat_service
+from app.services import chat_service, knowledge_service
 from app.services.auth_service import SessionInactiveError
 from app.services.chat_service import ChatRequestConflict, ChatRequestInProgress, ChatService
 from app.services.conversation_service import (
@@ -328,14 +328,24 @@ async def test_access_and_rate_checks_precede_reservation_and_provider_calls(
 
 
 @pytest.mark.asyncio
-async def test_generation_deadline_releases_request(chat_database, provider_mocks, monkeypatch):
+@pytest.mark.parametrize("stage", ["retrieval", "generation"])
+async def test_provider_deadlines_release_request(
+    chat_database,
+    provider_mocks,
+    monkeypatch,
+    stage,
+):
     sessions, claims, conversation_id = chat_database
 
-    async def stalled_generation(*_args, **_kwargs):
+    async def stalled_provider(*_args, **_kwargs):
         await asyncio.Event().wait()
 
-    provider_mocks.llm.generate_response.side_effect = stalled_generation
-    monkeypatch.setattr(chat_service, "_GENERATION_TIMEOUT_SECONDS", 0.1)
+    if stage == "retrieval":
+        provider_mocks.retrieve.side_effect = stalled_provider
+        monkeypatch.setattr(chat_service, "_RETRIEVAL_TIMEOUT_SECONDS", 0.1)
+    else:
+        provider_mocks.llm.generate_response.side_effect = stalled_provider
+        monkeypatch.setattr(chat_service, "_GENERATION_TIMEOUT_SECONDS", 0.1)
     async with sessions() as session:
         with pytest.raises(AIProviderError, match="timed out"):
             await ChatService().send_message(
@@ -344,6 +354,144 @@ async def test_generation_deadline_releases_request(chat_database, provider_mock
         records = select(ChatRequest).where(ChatRequest.conversation_id == conversation_id)
         request = (await session.scalars(records)).one()
         assert request.lease_id is request.user_message_id is request.assistant_message_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["embedding", "generation"])
+async def test_other_chat_can_use_database_while_provider_is_paused(
+    chat_database,
+    provider_mocks,
+    monkeypatch,
+    stage,
+):
+    sessions, claims, conversation_id = chat_database
+    started, resume = asyncio.Event(), asyncio.Event()
+    checked_out = set()
+    async with sessions() as session:
+        engine = session.get_bind()
+
+    @event.listens_for(engine, "checkout")
+    def record_checkout(_connection, record, _proxy):
+        checked_out.add(record)
+
+    @event.listens_for(engine, "checkin")
+    def record_checkin(_connection, record):
+        checked_out.discard(record)
+
+    class QueryRepository:
+        def __init__(self, session: AsyncSession) -> None:
+            self.session = session
+
+        async def has_indexed_chunks(self, bot_id):
+            assert bot_id == claims.bot_id
+            return await self.session.scalar(select(literal(True)))
+
+        async def search_similar_chunks(self, bot_id, _vector, **_options):
+            assert bot_id == claims.bot_id
+            await self.session.execute(select(literal(1)))
+            return []
+
+    async def embed(texts, *, task_type):
+        assert task_type == "query"
+        if stage == "embedding" and texts == ["slow"]:
+            started.set()
+            await resume.wait()
+        return [[0.25] * 1024]
+
+    async def generate(messages, **_kwargs):
+        if stage == "generation" and messages[-1]["content"] == "slow":
+            started.set()
+            await resume.wait()
+        return "Reply"
+
+    monkeypatch.setattr(knowledge_service, "KnowledgeRepository", QueryRepository)
+    retrieval = knowledge_service.KnowledgeService(
+        SimpleNamespace(
+            kb_retrieval_top_k=5,
+            kb_retrieval_min_similarity=0.30,
+            kb_retrieval_max_context_chars=6000,
+        )
+    )
+    monkeypatch.setattr(chat_service, "KnowledgeService", lambda: retrieval)
+    provider_mocks.llm.generate_response.side_effect = generate
+    embedding = SimpleNamespace(embed_texts=embed)
+
+    async def send(content):
+        async with sessions() as session:
+            return await ChatService().send_message(
+                session, claims, conversation_id, content, provider_mocks.llm, embedding
+            )
+
+    async with asyncio.timeout(5):
+        pending = asyncio.create_task(send("slow"))
+        try:
+            await started.wait()
+            assert not checked_out
+            other_user, other_reply = await send("fast")
+            assert (other_user.content, other_reply.content) == ("fast", "Reply")
+            assert not checked_out
+        finally:
+            resume.set()
+            await pending
+    assert not checked_out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupt", ["cancel", "revoke", "delete"])
+async def test_interrupted_generation_cannot_write_messages(
+    chat_database,
+    provider_mocks,
+    interrupt,
+):
+    sessions, claims, conversation_id = chat_database
+    started, resume = asyncio.Event(), asyncio.Event()
+
+    async def generate(*_args, **_kwargs):
+        started.set()
+        await resume.wait()
+        return "Discard this reply"
+
+    provider_mocks.llm.generate_response.side_effect = generate
+
+    async def send():
+        async with sessions() as session:
+            return await ChatService().send_message(
+                session, claims, conversation_id, "Hello", provider_mocks.llm
+            )
+
+    async with asyncio.timeout(5):
+        pending = asyncio.create_task(send())
+        try:
+            await started.wait()
+            if interrupt == "cancel":
+                expected = asyncio.CancelledError
+                pending.cancel()
+            elif interrupt == "revoke":
+                expected = SessionInactiveError
+                provider_mocks.active.return_value = False
+            else:
+                expected = ConversationNotFoundError
+                async with sessions() as session:
+                    await delete_anonymous_session_conversations(
+                        session, claims.bot_id, claims.session_id
+                    )
+            resume.set()
+            with pytest.raises(expected):
+                await pending
+        finally:
+            resume.set()
+            await asyncio.gather(pending, return_exceptions=True)
+
+    async with sessions() as session:
+        assert await MessageRepository(session).list_for_conversation(conversation_id) == []
+        records = select(ChatRequest).where(ChatRequest.conversation_id == conversation_id)
+        request = (await session.scalars(records)).one_or_none()
+        if interrupt == "delete":
+            assert request is None
+        else:
+            assert request is not None
+            assert request.lease_id is None
+            assert request.user_message_id is request.assistant_message_id is None
 
 
 @pytest.mark.asyncio

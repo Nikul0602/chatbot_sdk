@@ -7,9 +7,9 @@ Follow-up review: 2026-12-10 (IST), commit `5a321cb191cb440939a4192d80fb73a7617c
 covering the Phase 1–4 implementation, live-test guide, and remaining items from
 the technical documentation review.
 
-Remediation status was updated on 2026-12-11. See the
+Remediation status was updated on 2026-12-12. See the
 [status record](../agent-context/STATUS.md#tracked-work-items) for verification
-of AUDIT-005, AUDIT-010, AUDIT-011, and AUDIT-013.
+of AUDIT-005, AUDIT-006, AUDIT-010, AUDIT-011, and AUDIT-013.
 
 This note records the findings from the implementation review, their observed
 or likely impact, and possible solutions. The solutions are proposals, not
@@ -239,7 +239,21 @@ repeated request IDs with different content, and recovery of abandoned work.
 
 ## AUDIT-006 — Database connections stay held during AI calls
 
-**Severity:** High under load. **Status:** Open.
+**Severity:** High under load. **Status:** Fixed on 2026-12-12.
+
+Chat reads history and searches the knowledge base in short transactions.
+Query embedding and reply generation run after the relevant connection is
+returned to the pool. Before saving the message pair, chat rechecks session
+activity, conversation access, and the request lease.
+
+After reserving a request, chat has a 120-second budget for loading context and
+generating the reply. Knowledge retrieval has a 30-second limit within that
+budget. The OpenAI generation adapter sets a 90-second HTTP timeout and zero
+SDK retries. Any retries inside other adapters count toward the chat deadline.
+The application makes one generation attempt per lease, so a client that times
+out can retry using the same request ID. A local Qwen operation already running
+in a worker thread may finish after the request times out, with no database
+connection held.
 
 **Evidence and cause:** After committing the user message, `session.refresh()`
 and history reads start another transaction. Embedding and LLM calls run before

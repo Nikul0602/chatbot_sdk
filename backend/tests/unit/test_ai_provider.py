@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pydantic import SecretStr
@@ -65,8 +65,11 @@ async def test_openai_provider_passes_normalized_messages_and_system_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _completion_client()
-    monkeypatch.setattr(openai_provider, "AsyncOpenAI", lambda **_kwargs: client)
+    constructor = Mock(return_value=client)
+    monkeypatch.setattr(openai_provider, "AsyncOpenAI", constructor)
     provider = OpenAIProvider(_settings())
+    assert constructor.call_args.kwargs["timeout"] == 90.0
+    assert constructor.call_args.kwargs["max_retries"] == 0
 
     result = await provider.generate_response(
         [

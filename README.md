@@ -41,7 +41,7 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 - **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
 - **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
 - **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
-- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports the typed `ApiClient` and shared contracts at [`sdk/src/index.ts`](sdk/src/index.ts), with a headless `Chatbot` client ([`sdk/src/client.ts`](sdk/src/client.ts)) and a Shadow DOM `<chatbot-widget>` shell and message list ([`sdk/src/ui/chat_widget.ts`](sdk/src/ui/chat_widget.ts)) in `sdk/src/`. *(Package-root `Chatbot` re-exports, interactive widget input controls, and the `demo/` application are under active development.)*
+- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports the typed `ApiClient` and shared contracts at [`sdk/src/index.ts`](sdk/src/index.ts). The headless [`Chatbot`](sdk/src/client.ts) and Shadow DOM [`<chatbot-widget>`](sdk/src/ui/chat_widget.ts) support conversation history and message input. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. Package-root `Chatbot` exports and the `demo/` application are planned.
 
 ---
 
@@ -191,6 +191,52 @@ const reply = await client.sendMessage(conversation_id, "Hello!");
 console.log(reply.assistant_message.content);
 ```
 
+### Mounting the widget
+
+Create a `Chatbot` from [`sdk/src/client.ts`](sdk/src/client.ts) with the
+short-lived session token issued by your host backend. Call `mount("#chatbot")`
+after the target is in the document, or pass an `HTMLElement` directly.
+
+```html
+<div id="chatbot"></div>
+```
+
+```ts
+const bot = new Chatbot({
+  endpoint: "http://127.0.0.1:8000",
+  bot_id: botId,
+  token: sessionToken,
+  welcome_message: "Hi! How can I help?",
+});
+bot.mount("#chatbot");
+bot.open();
+```
+
+The widget starts collapsed unless you set `initially_open: true`. Use
+`open()`, `close()`, or `toggle()` to control the panel. Closing it preserves
+the conversation. Use `destroy()` when removing the widget to release SDK
+listeners. To end the session, use the widget's **End chat** button or await
+`bot.end_session()`.
+
+### Widget theme
+
+Set `theme` in `ChatbotOptions` to customize `primary_color`, `background_color`,
+`text_color`, `border_radius`, `width`, and `height`. The widget defaults to
+inline placement. Set `position` to `bottom_left` or `bottom_right` to dock it
+in a viewport corner. You can also set `--chatbot-*` custom properties on
+`<chatbot-widget>` from the host page.
+
+Check custom palettes for at least 4.5:1 contrast for regular text and 3:1 for
+control boundaries and focus indicators. See the W3C guidance on
+[text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+and [control contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html).
+
+### Widget keyboard controls
+
+Use Tab and Shift+Tab to move through the widget and back to the host page.
+Enter or Space activates a focused button. Escape from inside the open widget
+closes the panel and returns focus to the launcher.
+
 ---
 
 ## Testing & Verification
@@ -219,7 +265,9 @@ npm run test:widget
 
 ### Live-stack acceptance suite
 
-To run the full HTTP + PostgreSQL/`pgvector` + Redis live acceptance checks (using deterministic test doubles at LLM/embedding boundaries), see the [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
+The live acceptance guide covers the HTTP and headless SDK suites and the
+Phase 5 browser suite. All run against PostgreSQL/`pgvector` and Redis with
+deterministic generation and embedding providers. [Live acceptance guide](docs/guides/phase-1-to-4-live-tests.md)
 
 ---
 

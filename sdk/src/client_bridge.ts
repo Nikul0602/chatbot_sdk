@@ -15,11 +15,15 @@ export interface ClientMessageCallbacks {
   announce: (reply: Message) => void;
   onError?: (error: ChatbotError) => void;
   onBusyChange?: (busy: boolean) => void;
+  onInitializingChange?: (initializing: boolean) => void;
 }
 
 export interface ClientBridge {
   uiOptions: ClientUiOptions;
+  isActive: () => boolean;
   isBusy: () => boolean;
+  isInitializing: () => boolean;
+  visibilityChanged: (open: boolean) => void;
   subscribe: (callbacks: ClientMessageCallbacks) => () => void;
 }
 
@@ -52,6 +56,18 @@ export function getClientUiOptions(client: Chatbot): ClientUiOptions | undefined
 
 export function isClientBusy(client: Chatbot): boolean {
   return clientBridges.get(client)?.isBusy() ?? false;
+}
+
+export function isClientInitializing(client: Chatbot): boolean {
+  return clientBridges.get(client)?.isInitializing() ?? false;
+}
+
+export function isClientActive(client: Chatbot): boolean {
+  return clientBridges.get(client)?.isActive() ?? false;
+}
+
+export function notifyClientVisibility(client: Chatbot, open: boolean): void {
+  clientBridges.get(client)?.visibilityChanged(open);
 }
 
 export function subscribeToClientMessages(

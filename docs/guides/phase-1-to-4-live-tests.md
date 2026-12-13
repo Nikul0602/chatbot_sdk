@@ -106,3 +106,38 @@ docker compose ps
 The existing PostgreSQL volume may report a collation-version mismatch after an
 image/library change. Record it separately; these commands do not rebuild or
 modify the existing database's collation metadata.
+
+## Phase 5 browser acceptance
+
+For Phase 5, prepare a fresh disposable stack with the same commands through
+the HTTP health check. Then run the widget test in Chrome. Playwright starts
+the host fixture on port 3000. The test mounts the widget, sends messages over
+HTTP to FastAPI on port 18080, checks that a provider
+failure preserves the draft, ends the anonymous session, and restores the
+authenticated transcript in a new widget. The backend still uses the fake
+generation and embedding providers.
+
+If port 18080 is already in use, publish the test container on another
+loopback port and set `CHATBOT_LIVE_PORT` to that host port before running
+Playwright. The server still listens on container port 18080.
+
+```powershell
+Push-Location sdk
+$env:CHATBOT_LIVE_TESTS = '1'
+$env:PLAYWRIGHT_CHANNEL = 'chrome'
+try {
+  & ../venv/Scripts/node.exe node_modules/@playwright/test/cli.js test --config playwright.live.config.mjs
+  if ($LASTEXITCODE -ne 0) { throw 'Phase 5 browser acceptance failed.' }
+} finally {
+  Remove-Item Env:CHATBOT_LIVE_TESTS, Env:PLAYWRIGHT_CHANNEL
+  Pop-Location
+}
+```
+
+Verify persistence in PostgreSQL before running the cleanup commands above.
+The expected result `0|1|2|1` represents zero anonymous conversations, one
+saved authenticated conversation, two messages, and one chat request.
+
+```powershell
+docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d $liveTestDatabase -Atc "SELECT (SELECT count(*) FROM conversations WHERE external_session_id IS NOT NULL), (SELECT count(*) FROM conversations WHERE external_user_id = 'phase-5-visitor'), (SELECT count(*) FROM messages), (SELECT count(*) FROM chat_requests);"
+```

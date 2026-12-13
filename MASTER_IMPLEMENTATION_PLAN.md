@@ -13,10 +13,11 @@ SDK type checking and builds, and migrations through `20261203_03` also passed.
 See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
 and [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
 
-The widget shell and message list (Phases 5.1 and 5.2) are implemented and
-verified. Phase 5.3, message input, is next. Phase 6 covers the public
-SDK entry point and demo, Phase 7 covers additional testing and hardening, and
-Phase 8 covers deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+The widget (Phases 5.1–5.7) is implemented, including mounting and lifecycle
+controls. The December 13, 2026 acceptance run verified the widget in Chrome
+against FastAPI, PostgreSQL/pgvector, and Redis with fake AI providers.
+Phase 6 covers the public SDK entry point and demo, Phase 7 covers additional
+testing and hardening, and Phase 8 covers deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks outstanding findings, verification gaps, and planned work. Detailed
 phase evidence lives in [the status record](docs/agent-context/STATUS.md).
 
@@ -121,8 +122,13 @@ Key files in the current checkout:
 │   │   ├── transport.ts
 │   │   ├── event_emitter.ts
 │   │   ├── conversation_store.ts
-│   │   ├── client.ts                      # Headless Chatbot
-│   │   ├── ui/                            # Shadow DOM shell and message list
+│   │   ├── client.ts                      # Chatbot lifecycle and widget mounting
+│   │   ├── client_bridge.ts               # Internal client-to-widget state
+│   │   ├── ui/
+│   │   │   ├── chat_widget.ts             # Shadow DOM widget and controls
+│   │   │   ├── message_list.ts            # Chat transcript and announcements
+│   │   │   ├── message_input.ts           # Composer and send/retry behavior
+│   │   │   └── styles.ts                  # Widget themes and layout
 │   │   └── index.ts                       # ApiClient and public types
 │   └── tests/                            # Vitest, browser, and live suites
 ├── demo/package.json                      # Demo scaffold
@@ -133,7 +139,7 @@ Key files in the current checkout:
 └── .github/workflows/ci.yml
 ```
 
-Phase 5 expands the widget in `sdk/src/ui/`. Phase 6 adds the demo application source and
+The Phase 5 widget lives in `sdk/src/ui/`. Phase 6 adds the demo application source and
 exports `Chatbot` from the SDK package root. Phase 8 adds the production
 backend Dockerfile and deployment configuration.
 
@@ -379,11 +385,11 @@ clients use an asynchronous `token_provider` to obtain a fresh token for the
 saved conversation, which the backend authorizes again before returning
 history. The stored hint contains only the conversation ID.
 
-### Planned widget API
+### Widget API
 
-Phase 5 adds `mount()`, `open()`, `close()`, and `toggle()`. Phase 6 exposes
-the widget-ready `Chatbot` at the package root. This example shows the planned
-browser API using a token and bot UUID supplied by the host application.
+The `Chatbot` source class exposes `mount()`, `open()`, `close()`, `toggle()`,
+and `destroy()`. Phase 6 exposes `Chatbot` at the package root. The browser
+example uses a token and bot UUID supplied by the host application.
 
 ```ts
 const bot = new Chatbot({
@@ -798,21 +804,21 @@ state and events, token renewal, authenticated history, and session shutdown.
   widget is open. Loading history does not replay notifications.
 
 #### 5.3 Message input (`message_input.ts`)
-- [ ] Textarea with `Enter` to send, `Shift+Enter` for newline
-- [ ] Send button (disabled when empty or loading)
-- [ ] Disabled + loading spinner state while awaiting response
+- [x] Textarea with `Enter` to send, `Shift+Enter` for newline
+- [x] Send button (disabled when empty, invalid, or loading)
+- [x] Disable input and show a spinner while awaiting a send response
 
 #### 5.4 Loading & error states
-- [ ] Loading indicator (animated dots or spinner)
-- [ ] Error message banner with retry button
-- [ ] Emit `error` event on failure; preserve failed user message in input
-- [ ] Provide an explicit End chat control for anonymous sessions that calls
-  `end_session()` and deletes the anonymous conversation; closing or
-  collapsing the widget alone must not be treated as reliable session
-  revocation. Ending an authenticated visit must preserve its saved conversation.
+- [x] Show progress while loading history, sending a message, or ending a chat.
+- [x] Show an error banner with Retry for recoverable widget operations.
+- [x] Emit the client `error` event on failure. Preserve the draft and reuse its
+  request ID when retrying an unchanged message from an active session.
+- [x] Call `end_session()` from the explicit End chat control. The backend
+  revokes the session, deletes anonymous history, and preserves authenticated
+  history. Collapsing the widget preserves the active session.
 
 #### 5.5 Theming (`styles.ts`)
-- [ ] CSS custom properties inside `:host`:
+- [x] CSS custom properties inside `:host`:
   ```css
   --chatbot-primary-color: #2563eb;
   --chatbot-background-color: #ffffff;
@@ -821,23 +827,31 @@ state and events, token renewal, authenticated history, and session shutdown.
   --chatbot-width: 360px;
   --chatbot-height: 560px;
   ```
-- [ ] Apply theme values from `ChatbotOptions.theme` to custom properties
+- [x] Apply `ChatbotOptions.theme` to each widget instance and restore defaults
+  when the attached client changes or is removed.
+- [x] Support explicit bottom-left and bottom-right placement. Keep inline
+  placement by default and constrain the panel to fit narrow viewports.
 
 #### 5.6 Accessibility
-- [ ] Semantic `<button>` elements with `aria-label`
-- [ ] Visible focus indicators
-- [ ] Keyboard navigation for all interactive elements
-- [ ] Announce loading + error states to screen readers
-- [ ] Sufficient color contrast ratios
+- [x] Use native buttons with accessible names for the launcher, Send, Retry,
+  and End chat.
+- [x] Show keyboard focus indicators, including in forced-colors mode.
+- [x] Support Tab navigation through and out of the widget. Preserve focus
+  during sends and return it to the launcher when Escape closes the panel.
+- [x] Expose progress and error announcements through persistent live regions.
+  Verify their roles and announcement settings in Chrome's accessibility tree.
+- [x] Verify a minimum contrast of 4.5:1 for regular text and 3:1 for control
+  indicators in the default and representative dark themes.
 
 #### 5.7 `mount()` implementation
-- [ ] `bot.mount(target)` — resolves selector or `HTMLElement`, registers custom element, appends `<chatbot-widget>` to target
-- [ ] `open()`, `close()`, `toggle()` — drive the widget panel state
-- [ ] `destroy()` — remove element from DOM, clean up listeners
+- [x] `bot.mount(target)` resolves a selector or `HTMLElement`, registers the
+  custom element, and appends `<chatbot-widget>` to the target.
+- [x] `open()`, `close()`, and `toggle()` drive the widget panel state.
+- [x] `destroy()` removes the element and cleans up listeners.
 
-**Planned deliverable:** A local host page mounts the widget and can
-send and receive messages through the backend. The developer-facing demo app
-is the Phase 6 deliverable.
+The local Playwright fixture page mounts the widget and sends and receives
+messages through the backend. See the [Phase 5 browser acceptance instructions](docs/guides/phase-1-to-4-live-tests.md#phase-5-browser-acceptance).
+The developer-facing demo app is the Phase 6 deliverable.
 
 ---
 

@@ -9,7 +9,7 @@ the technical documentation review.
 
 Remediation status was updated on 2026-12-12. See the
 [status record](../agent-context/STATUS.md#tracked-work-items) for verification
-of AUDIT-005, AUDIT-006, AUDIT-010, AUDIT-011, and AUDIT-013.
+of AUDIT-005, AUDIT-006, AUDIT-010, AUDIT-011, AUDIT-013, and AUDIT-014.
 
 This note records the findings from the implementation review, their observed
 or likely impact, and possible solutions. The solutions are proposals, not
@@ -495,10 +495,16 @@ and that an unbound token can still be used to create or reset a conversation.
 
 ## AUDIT-014 — End chat cannot retry after a transient request failure
 
-**Severity:** Medium. **Status:** Open.
+**Severity:** Medium. **Status:** Fixed in Phase 5.4 on 2026-12-12.
 
-**Evidence and cause.** `end_session()` clears local state and caches the
-promise for the server `DELETE`. The cached promise is retained after rejection.
+`end_session()` now shares an in-flight request and keeps its successful
+result. It clears the cached promise after rejection so the widget can retry
+revocation with the same SDK token and keep the visit ended locally.
+[Phase 5.4 verification](../agent-context/STATUS.md#p54-sdk-widget-feedback-001--add-loading-error-retry-and-end-chat-controls)
+covers both the headless and browser flows.
+
+**Evidence and cause.** The original `end_session()` cleared local state and
+cached the promise for the server `DELETE`, including a rejected promise.
 In a mocked SDK check, the first request failed with a network error. A second
 call returned the same error and made no new HTTP request.
 
@@ -515,7 +521,7 @@ renewal.
 Verify that concurrent calls share one in-flight request, repeated calls after
 success remain idempotent, and retries never reopen the chat or renew the token.
 
-**Sources.** [client.ts](../../sdk/src/client.ts#L125),
+**Sources.** [client.ts](../../sdk/src/client.ts#L192),
 [anonymous session lifecycle](../../MASTER_IMPLEMENTATION_PLAN.md#L262).
 
 ## AUDIT-015 — The live-test guide can continue after a prerequisite or check fails

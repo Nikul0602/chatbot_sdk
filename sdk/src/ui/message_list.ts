@@ -13,10 +13,8 @@ export const messageListStyles = `
     flex-direction: column;
     flex: 1 1 auto;
     gap: 0.625rem;
-    inline-size: min(20rem, calc(100vw - 3rem));
-    max-inline-size: 100%;
+    inline-size: 100%;
     min-block-size: 0;
-    max-block-size: 17rem;
     overflow-y: auto;
     margin: 0;
     padding: 0.25rem;
@@ -27,27 +25,17 @@ export const messageListStyles = `
     box-sizing: border-box;
     max-inline-size: 85%;
     padding: 0.5rem 0.75rem;
-    border-radius: 0.75rem;
-    color: #1f2937;
-    background: #f1f3f5;
+    border-radius: var(--chatbot-border-radius);
+    background-color: color-mix(in srgb, var(--chatbot-text-color) 8%, var(--chatbot-background-color));
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .chat-message[data-message-role="user"] {
     align-self: flex-end;
-    color: #162a4b;
-    background: #e0eaff;
+    background-color: color-mix(in srgb, var(--chatbot-primary-color) 14%, var(--chatbot-background-color));
   }
   .chat-message[data-message-role="system"] { align-self: center; }
   .chat-message-author { display: block; font-size: 0.75rem; font-weight: 600; }
-  .chat-announcement {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 `;
 
 export class MessageList {

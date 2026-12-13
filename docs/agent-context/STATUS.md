@@ -1,139 +1,48 @@
 # Current Repository Status
 
-Last updated: 2026-12-11 (IST)
+Last updated: 2026-12-13 (IST)
 
 ## Implementation state
 
-The repository has implemented and live-verified Phase 2 (`2.1`–`2.13`) of
-`MASTER_IMPLEMENTATION_PLAN.md`.
-Phase 2.11 adds single-operator bootstrap, installation-key authentication, and
-identity-scoped conversation routes; Phase 2.12 adds Redis-backed session and
-installation request limits; Phase 2.13 adds SDK session renewal, authenticated
-platform-user and host-identity conversation resumption, authenticated session
-revocation, and automatic cleanup for expired anonymous sessions. The Phase 2.3
-and Phase 2.9 migrations are applied to live PostgreSQL (`20261116_02 (head)`),
-and non-reload Windows startup (`python -m app`), PostgreSQL/Redis health,
-login, session token issuance/resumption/refresh/revocation, anonymous expiry
-cleanup, Redis Lua rate limiting, and `REDIS_URL=redis://localhost:6379/0`
-dual-stack fallback were verified against local Docker services on 2026-11-29
-(IST).
-SDK install/build checks from Phase 1 remain deferred until implementation is
-complete, per the user's direction. The live PostgreSQL/Redis readiness gate
-for Phase 2.11 passed on 2026-11-22.
-The MVP deployment model is a single operator per installation, with bootstrap
-and installation-key rotation implemented. Phase 3.1 and 3.2 are complete. The
-MVP knowledge-base
-scope and Phase 3.3 technical design (`operator API + local CLI`, `PostgreSQL
-pgvector`, `OpenAI / Gemini / Qwen3-Embedding-0.6B` at `1024` dims,
-`.txt/.md/.pdf/.json`, and no-match LLM grounding) are decided and recorded in
-`DECISIONS.md`. Phase 3.3 implementation, automated checks, and live PostgreSQL
-migration/retrieval verification are complete. Its GitHub-hosted backend CI job
-passed on `a2c83cb`; the latest `1683d03` workflow passes backend checks and SDK
-typecheck, but fails two SDK tests. Phase 3.4 chat orchestration, Phase 3.5 route
-integration, and Phase
-3.6 message validation/body-size controls are implemented and locally verified.
-The Phase 3.5 provider-initialization fix and its 404/429 regression tests are
-complete. Broader route integration coverage and exact 64 KiB/CORS-on-413
-assertions remain recorded for Phase 7.2, and generalizing the body-size
-middleware into a path-aware limiter for non-upload JSON routes is scheduled
-under Phase 7.5. Phase 3.6 implementation and focused verification are complete.
-Per the user's latest direction, no consolidated Docker/live-database test was
-run; automated TestClient checks remained in-process. Phase 4.1 SDK API client
-verification remains pending. The latest GitHub Actions run on commit
-`3e9d8f5` passed backend checks and all 5 EventEmitter tests, but the overall
-SDK test step failed on an unhandled rejection in the `ApiClient` timeout test;
-the SDK build was skipped. The timeout test has a local correction awaiting
-automated verification. Local npm registry requests still fail with
-`ECONNRESET`.
+Phases 1–5 are implemented and have passed their consolidated live
+acceptance flows. The platform includes operator bootstrap and authentication,
+scoped SDK sessions, Redis rate limits, bot-scoped knowledge ingestion and
+retrieval, and chat send and history routes. The SDK includes the headless
+client and a browser widget with a transcript, composer, status and error
+feedback, themes, accessibility controls, and a mount and teardown API.
 
-### Observed Phase 1 progress
-
-- **1.1 Monorepo scaffold:** implemented. The repository already had Git; no new
-  Git initialization was needed.
-- **1.2 Docker Compose:** PostgreSQL 16 and Redis 7 services are defined with
-  loopback-bound ports, a named PostgreSQL volume, and health checks. Docker
-  Desktop was started on 2026-11-22; both services became healthy and passed
-  live connection checks. See `INFRA-READY-001`.
-- **1.3 Backend project configuration:** `backend/pyproject.toml` and root
-  `requirements.txt` define runtime, development, validation, provider, and
-  testing-helper dependency ranges. The repository root `venv` has all declared
-  dependencies installed and verified against their version ranges. `pip check`,
-  Ruff, and mypy pass. Psycopg imports are now blocked by Windows Application
-  Control; Linux container dependency imports and tests pass.
-- **1.4 SDK project configuration:** the SDK package manifest, TypeScript
-  configuration, tsup configuration, and demo package manifest satisfy the
-  planned configuration checks. SDK dependency installation, typecheck, tests,
-  and build pass in hosted CI on `98f91a8`. Node.js/npm remain available in the
-  root `venv`; local typecheck, all 79 tests, and builds also passed on
-  2026-12-09 using the existing `sdk/node_modules`.
-- **1.5 Contracts:** the SDK public types and backend Pydantic schemas are
-  defined and reviewed. Auth email fields use `EmailStr`, and backend error
-  codes match the SDK's declared union. These are contracts, not evidence of a
-  running API.
-- **1.6 CI skeleton:** the GitHub Actions workflow runs backend linting,
-  type-checking and available tests, plus SDK typecheck, tests, and build. Empty
-  test suites are handled explicitly. Both jobs pass in hosted CI on `98f91a8`.
+The current migration head is `20261211_04`, which adds conversation-scoped
+chat request idempotency. The public `Chatbot` package entry point and demo
+application are Phase 6 work.
 
 ## Verification evidence
 
-Completed checks:
-
-- Hosted [CI #124](https://github.com/Nikul0602/chatbot_sdk/actions/runs/48607247774)
-  on `feature` at `082b511`: both jobs and every step passed. Backend Ruff,
-  mypy (56 source files), and 213 pytest tests (6.44s) passed. SDK typecheck,
-  81 Vitest tests, 12 Chromium widget tests, and CJS/ESM/declaration builds
-  passed. The run completed on 2026-12-10 at 23:12:54 IST.
-- Python source compilation for the backend package
-- Local full backend suite: 213 passed in 14.46s in the temporary Python Linux
-  container on 2026-12-09. The Windows attempt had 212 passes and one Psycopg
-  DLL failure; the elevated rerun additionally had two pytest temp-directory
-  errors. The Linux run resolves the verification gate, while the Windows
-  tooling issues remain recorded.
-- Live Docker PostgreSQL 16 and Redis 7 verification of Phase 2.12/2.13 and
-  non-reload Windows startup via `python -m app` on 2026-11-29 (IST)
-- JSON, TOML, and YAML syntax checks for package and workflow configuration
-- Static assertions for Phase 1.2 Compose service definitions, Phase 1.4 SDK
-  configuration, and CI commands
-- `git diff --check`
-- Hosted SDK typecheck, 23 tests (18 ApiClient and 5 EventEmitter), and
-  CJS/ESM/declaration builds passed in CI run `48094664874` on `98f91a8`.
-- Current local SDK typecheck, 79 Vitest tests (18 transport, 6 emitter,
-  26 store, 29 client), and CJS/ESM/declaration builds pass.
-- Consolidated Phase 1–4 acceptance: ten backend and six SDK groups passed
-  against real HTTP/PostgreSQL/pgvector/Redis, with AI boundaries mocked.
-- Fresh-database migration from empty to `20261203_03 (head)` passed.
-- Linux and Windows backend Ruff, mypy, and `pip check` passed.
-
-Unavailable or blocked in the working environment:
-
-- Native Windows Psycopg loading is blocked by Application Control. Use the
-  documented temporary Linux container for live verification. SDK tests/build
-  are now available locally and pass; previous npm/Rollup issues are historical.
-
-Timing:
-
-- The deferred consolidated Docker acceptance gate passed on 2026-12-09,
-  following the full automated backend and SDK checks.
-- Live PostgreSQL/Redis readiness and Phase 2.11–2.13 API flows were verified;
-  see `INFRA-READY-001`, `P2.11`, `P2.12`, and `P2.13` below.
-- Phase 3.3 migration and bot-scoped HNSW retrieval were live-verified on
-  2026-12-05; see `PLAN-KB-MVP-001` below.
-
-Backend dependency installation:
-
-- Repository root virtual environment (Python 3.13.12): all 26 declared runtime and development dependencies
-  are installed and satisfy the ranges in `backend/pyproject.toml`.
-- Virtual environment `pip check`: passed (`No broken requirements found`).
-- Earlier import verification succeeded for all 26 declared modules. Native
-  Psycopg is now blocked by Windows policy; current Linux imports/tests pass.
-- Ruff 0.17.3 and mypy 1.20.2 run successfully against `backend/app`.
-- pytest 8.4.2 and pre-commit 4.7.0 version commands succeeded.
+- **Backend:** The recorded Linux suite passed 223 tests with PostgreSQL.
+  Alembic upgraded from an empty database to `20261211_04`. See `AUDIT-005`
+  for the idempotency regression and hosted CI follow-up.
+- **SDK:** All 89 unit tests and 29 Chrome widget tests passed after the
+  Phase 5 feedback follow-up. TypeScript checking and ESM, CommonJS, and
+  declaration builds passed.
+- **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
+  against FastAPI, PostgreSQL/pgvector, and Redis with AI provider test doubles.
+- **Phase 5:** The 2026-12-13 Chrome live flow and follow-up passed against FastAPI,
+  PostgreSQL/pgvector, and Redis with AI provider test doubles. It covered
+  widget sends and retry, anonymous revocation, and authenticated resumption.
+  See `P5.7-SDK-WIDGET-MOUNT-001` for the database checks.
+- **Accessibility:** Automated Chrome checks covered keyboard focus, live
+  region properties in the accessibility tree, forced-colors focus, and
+  measured contrast. The user heard Windows Narrator announce send progress
+  and the provider error during a manual test. Other speech checks remain
+  pending in `P5.6-SDK-WIDGET-ACCESSIBILITY-001`.
+- **Local tooling:** Windows Application Control blocks Psycopg's bundled
+  DLL. The Linux Docker verification path passes.
 
 ## Current stop condition
 
 Phase 1–4 automated and consolidated Docker/live-service verification passed on
-2026-12-09. Phases 5.1 and 5.2 are complete. Phase 5.3 onward,
-audit remediation, and deployment require separate authorization.
+2026-12-09. Phase 5 browser and consolidated Docker verification passed on
+2026-12-13. Phase 6 onward, further audit remediation, and deployment require
+separate authorization.
 
 ## Tracked work items
 
@@ -2409,7 +2318,194 @@ Remaining work:
 
 Blockers: None for Phase 5.2.
 
-Next action: Await approval for Phase 5.3, message input.
+Next action: See the Phase 5.3 entry for message input.
+
+### P5.3-SDK-MESSAGE-INPUT-001 — Add the widget message composer
+
+Status: Complete
+
+Phase: 5.3 Message input
+
+Last updated: 2026-12-12 (IST)
+
+Completed work: Added the textarea and Send button. Enter sends, Shift+Enter
+inserts a newline, and composition keystrokes stay with the input method.
+The composer validates message length in Unicode code points, uses the client's
+placeholder, and disables both controls with a spinner while a send is pending.
+Successful sends clear the draft. A failed send in an active session keeps the
+draft and request ID for resubmission. The widget clears the draft when its
+client changes or ends. A late reply from the old client cannot clear a new draft.
+
+Files changed: `sdk/src/ui/message_input.ts`, `sdk/src/ui/chat_widget.ts`,
+`sdk/src/client_bridge.ts`, `sdk/src/client.ts`, `sdk/src/transport.ts`,
+`sdk/tests/browser/chat_widget.pw.ts`, `README.md`,
+`MASTER_IMPLEMENTATION_PLAN.md`, and `docs/agent-context/STATUS.md`.
+
+Verification: Four focused Chrome tests passed with mocked API responses.
+The full Playwright suite passed all 16 tests with two workers. All 88 Vitest
+tests passed, along with SDK typecheck and ESM, CommonJS, and declaration builds.
+`git diff --check` passed.
+
+Remaining work: None for Phase 5.3. Phases 5.4–5.7 and the consolidated
+Phase 5 live acceptance run remain scheduled.
+
+Blockers: None.
+
+Next action: See the Phase 5.4 entry for widget loading and error states.
+
+### P5.4-SDK-WIDGET-FEEDBACK-001 — Add loading, error, retry, and End chat controls
+
+Status: Complete
+
+Phase: 5.4 Loading and error states
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Added progress for loading history, sending, and ending a
+chat, plus an error banner that retries the failed operation. The SDK emits
+its existing error event and reuses the draft's request ID on a send retry.
+Added End chat for anonymous and authenticated visitors. The control clears
+the local visit and calls the session revocation endpoint. Collapsing the
+widget preserves the session. Fixed AUDIT-014 by releasing a rejected End
+chat promise so revocation can be retried without renewing the token or
+restoring local state.
+Host-initiated history loading now updates the visible status and live region,
+and a busy composer uses a tinted background with full-opacity text and focus.
+
+Files changed: `sdk/src/client.ts`, `sdk/src/ui/chat_widget.ts`,
+`sdk/src/ui/message_input.ts`, `sdk/tests/client.test.ts`,
+`sdk/src/client_bridge.ts`, `sdk/src/ui/styles.ts`,
+`sdk/tests/browser/chat_widget.pw.ts`, `README.md`,
+`MASTER_IMPLEMENTATION_PLAN.md`, the implementation audit, and this record.
+
+Verification: All 19 Chrome widget tests with mocked API responses and all
+88 SDK unit tests passed. The browser checks covered retrying history and
+sends, preserving drafts and request IDs, retrying a failed revocation,
+ignoring replies and queued loads after End chat, and authenticated resumption.
+SDK typecheck and ESM, CommonJS, and declaration builds passed. All 19 tests
+in the backend auth API and conversation-service suites passed.
+`git diff --check` passed.
+The follow-up passed five focused Chrome tests, the full 29-test Chrome suite,
+all 89 SDK unit tests, type checking, and ESM, CommonJS, and declaration builds.
+The consolidated Phase 5 rerun passed on isolated Docker services.
+
+Remaining work: None for Phase 5.4 or the feedback follow-up.
+
+Blockers: None.
+
+Next action: See Phase 5.6 for the remaining manual accessibility check.
+
+### P5.5-SDK-WIDGET-THEME-001 — Apply the widget theme
+
+Status: Complete
+
+Phase: 5.5 Theming
+
+Last updated: 2026-12-12 (IST)
+
+Completed work: Added the six theme defaults and applied client options to
+the widget instance. Connected the theme to the panel, controls, and message
+bubbles. Supported explicit corner placement while keeping inline placement
+as the default. Bounded the panel to the viewport and container width. Client
+replacement clears its previous theme overrides. The host page can override
+the CSS custom properties independently.
+
+Files changed: `sdk/src/ui/styles.ts`, `sdk/src/ui/chat_widget.ts`,
+`sdk/src/ui/message_list.ts`, `sdk/tests/browser/chat_widget.pw.ts`,
+`README.md`, `MASTER_IMPLEMENTATION_PLAN.md`, and this record.
+
+Verification: All 22 Chrome widget tests with mocked API responses and all 88
+SDK unit tests passed. Browser checks covered rendered defaults and overrides,
+cross-widget isolation, invalid values, client replacement and reconnects,
+host CSS overrides, and viewport and container sizing. SDK typecheck,
+ESM/CommonJS/declaration builds, and `git diff --check` passed.
+
+Remaining work: None for Phase 5.5. Phases 5.6–5.7 and the consolidated Phase 5
+live acceptance run remain scheduled.
+
+Blockers: None.
+
+Next action: See the Phase 5.6 entry for widget accessibility.
+
+### P5.6-SDK-WIDGET-ACCESSIBILITY-001 — Improve widget accessibility
+
+Status: Complete
+
+Phase: 5.6 Accessibility
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Added accessible control names, Escape handling, visible focus
+rings, and focus retention during sends. The composer becomes read-only while
+busy to keep the visitor's place. Progress and errors use persistent live
+regions that stay quiet while the panel is collapsed or the host is hidden.
+Placeholders and focus indicators follow the theme colors.
+
+Files changed: `sdk/src/ui/chat_widget.ts`, `sdk/src/ui/message_input.ts`,
+`sdk/src/ui/message_list.ts`, `sdk/src/ui/styles.ts`,
+`sdk/tests/browser/chat_widget.pw.ts`, `README.md`,
+`MASTER_IMPLEMENTATION_PLAN.md`, and this record.
+
+Verification: All 25 Chrome widget tests with mocked API responses passed,
+including three focused accessibility tests. They covered keyboard navigation,
+focus on retries and End chat, progress and error roles in Chrome's
+accessibility tree, forced-colors focus, and measured contrast in the default
+and representative dark themes. The evaluated text met 4.5:1 and evaluated
+control indicators met 3:1. All 88 SDK unit tests, TypeScript checking, and
+ESM, CommonJS, and declaration builds passed. On 2026-12-13, the user reported
+that Windows Narrator spoke the send status and provider error after a failed
+send, and announced that the message input was enabled again.
+
+Remaining work: Verify spoken loading, successful assistant replies, and
+End chat confirmation. Check that replies stay quiet while collapsed.
+
+Blockers: None.
+
+Next action: Send a successful message with Narrator on and check that the
+new assistant reply is announced once.
+
+### P5.7-SDK-WIDGET-MOUNT-001 — Mount and manage the browser widget
+
+Status: Complete
+
+Phase: 5.7 Mounting and widget lifecycle
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Added synchronous mounting by selector or HTMLElement,
+visibility controls and events, initial widget options, and widget teardown.
+Mounting reuses the widget within a document and registers it in the target
+document for iframe mounts. Importing the client still works in Node. Added
+a loopback host fixture and a separate opt-in Phase 5 acceptance test using
+the existing fake provider server and live backend services.
+
+Files changed: `sdk/src/client.ts`, `sdk/src/client_bridge.ts`,
+`sdk/src/ui/chat_widget.ts`, `sdk/src/ui/styles.ts`, SDK browser and client
+tests, `sdk/playwright.live.config.mjs`, `sdk/tests/live/phase_5.pw.ts`,
+`sdk/tests/live/phase_5_host.mjs`,
+`README.md`, the live acceptance guide, the master plan, and this record.
+
+Verification: All 89 SDK unit tests and 28 Chrome widget tests passed, as did
+TypeScript checking and the ESM, CJS, and declaration builds. The consolidated
+Chrome flow passed against disposable Docker services with real PostgreSQL and
+Redis after migration to `20261211_04` and a successful HTTP CORS preflight.
+It verified anonymous sends, provider failure and retry, panel state, session
+revocation, and authenticated resumption. PostgreSQL confirmed zero anonymous
+conversations, one saved authenticated conversation, two messages, and one
+idempotency record. The first run used an intercepted host page that Chrome
+classified outside loopback. Serving the page over loopback resolved the error.
+All disposable containers and their network were removed.
+
+The follow-up reran the Chrome flow and PostgreSQL checks on 2026-12-13 after
+the widget feedback changes. The default API port was occupied, so the runner
+used an alternate loopback port through `CHATBOT_LIVE_PORT`. All checks passed
+at migration `20261211_04`. The rerun removed its disposable Docker resources.
+
+Remaining work: None for Phase 5.7 or the consolidated Phase 5 flow.
+
+Blockers: None.
+
+Next action: Start the public SDK entry point and demo after Phase 6 approval.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

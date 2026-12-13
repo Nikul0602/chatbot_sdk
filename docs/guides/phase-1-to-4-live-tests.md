@@ -13,75 +13,108 @@ point these scripts at application data. The Python runner rejects database name
 without the `chatbot_live_test_` prefix and Redis URLs without the dedicated
 container name.
 
-Run the following from the repository root in PowerShell with Docker running.
-Commands assume the default Compose project/network name `sdk` and the existing
-repository virtual environment with Node in `venv/Scripts`.
+Run the following from the repository root in PowerShell 7.4 or later with
+Docker running. Activate the repository virtual environment with
+`.\venv\Scripts\Activate.ps1` so Node and npm are on `PATH`. The commands assume
+the default Compose project/network name `sdk`.
+Run each block as a unit. A failed command stops its block. If setup or a check
+fails, use the cleanup block before starting a new run.
+
+## Prepare a disposable stack
 
 ```powershell
-docker compose up -d postgres redis
-docker compose ps
-docker compose exec -T postgres pg_isready -U postgres -d chatbot
-docker compose exec -T redis redis-cli ping
-docker pull python:3.12-slim
+$liveTestId = [guid]::NewGuid().ToString('N')
+$liveTestDatabase = "chatbot_live_test_$liveTestId"
+$liveTestPython = "sdk-live-test-python-$liveTestId"
+$liveTestRedis = "sdk-live-test-redis-$liveTestId"
+$liveTestPort = 18080 # Choose another free loopback port if needed.
 
-# Use a new name for each acceptance run. Save it for the cleanup command.
-$liveTestDatabase = 'chatbot_live_test_' + [guid]::NewGuid().ToString('N')
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE DATABASE $liveTestDatabase TEMPLATE template0;"
-docker run --detach --rm --name sdk-live-test-redis --network sdk_default redis:7
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
 
-# Every credential below is a fake test fixture, separate from deployment secrets.
-$liveTestDockerArgs = @(
-  'run', '--detach', '--name', 'sdk-live-test-python',
-  '--network', 'sdk_default', '--publish', '127.0.0.1:18080:18080',
-  '--volume', "${PWD}:/workspace", '--workdir', '/workspace/backend',
-  '--env', 'CHATBOT_LIVE_TESTS=1',
-  '--env', "DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/$liveTestDatabase",
-  '--env', 'REDIS_URL=redis://sdk-live-test-redis:6379/0',
-  '--env', 'OPERATOR_EMAIL=live-test@example.com',
-  '--env', 'OPERATOR_BOOTSTRAP_PASSWORD=live-test-password-only',
-  '--env', 'INSTALLATION_API_KEY=live-test-installation-key-0000000000000000',
-  '--env', 'JWT_SECRET=live-test-platform-secret-0000000000000000',
-  '--env', 'SESSION_TOKEN_SECRET=live-test-session-secret-00000000000000000',
-  '--env', 'ALLOWED_ORIGINS=["http://localhost:3000"]',
-  '--env', 'RATE_LIMIT_SESSION_REQUESTS=30',
-  '--env', 'INSTALLATION_DAILY_REQUEST_LIMIT=1000',
-  '--env', 'OPENAI_API_KEY=fake-live-test-key',
-  '--env', 'GEMINI_API_KEY=fake-live-test-key',
-  '--env', 'ANTHROPIC_API_KEY=fake-live-test-key',
-  '--env', 'OPENROUTER_API_KEY=fake-live-test-key',
-  'python:3.12-slim', 'tail', '-f', '/dev/null'
-)
-docker @liveTestDockerArgs
-docker exec sdk-live-test-python python -m pip install --disable-pip-version-check '/workspace/backend[dev]'
+  docker compose up -d --wait postgres redis
+  docker compose ps
+  docker compose exec -T postgres pg_isready -U postgres -d chatbot
+  docker compose exec -T redis redis-cli ping
+  docker pull python:3.12-slim
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE DATABASE $liveTestDatabase TEMPLATE template0;"
+  docker run --detach --rm --name $liveTestRedis --network sdk_default redis:7
 
-# Mocked automated checks; these do not issue provider calls.
-docker exec sdk-live-test-python python -m pytest -p no:cacheprovider --basetemp /tmp/chatbot-pytest -q
-docker exec sdk-live-test-python python -m ruff check app tests
-docker exec sdk-live-test-python python -m mypy --no-incremental --config-file pyproject.toml app
-docker exec sdk-live-test-python python -m pip check
+  # The runner uses fake credentials and deterministic providers.
+  $liveTestDockerArgs = @(
+    'run', '--detach', '--name', $liveTestPython,
+    '--network', 'sdk_default', '--publish', "127.0.0.1:${liveTestPort}:18080",
+    '--volume', "${PWD}:/workspace", '--workdir', '/workspace/backend',
+    '--env', 'CHATBOT_LIVE_TESTS=1',
+    '--env', "DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/$liveTestDatabase",
+    '--env', "REDIS_URL=redis://${liveTestRedis}:6379/0",
+    '--env', 'OPERATOR_EMAIL=live-test@example.com',
+    '--env', 'OPERATOR_BOOTSTRAP_PASSWORD=live-test-password-only',
+    '--env', 'INSTALLATION_API_KEY=live-test-installation-key-0000000000000000',
+    '--env', 'JWT_SECRET=live-test-platform-secret-0000000000000000',
+    '--env', 'SESSION_TOKEN_SECRET=live-test-session-secret-00000000000000000',
+    '--env', 'ALLOWED_ORIGINS=["http://localhost:3000"]',
+    '--env', 'RATE_LIMIT_SESSION_REQUESTS=30',
+    '--env', 'INSTALLATION_DAILY_REQUEST_LIMIT=1000',
+    '--env', 'OPENAI_API_KEY=fake-live-test-key',
+    '--env', 'GEMINI_API_KEY=fake-live-test-key',
+    '--env', 'ANTHROPIC_API_KEY=fake-live-test-key',
+    '--env', 'OPENROUTER_API_KEY=fake-live-test-key',
+    'python:3.12-slim', 'tail', '-f', '/dev/null'
+  )
+  docker @liveTestDockerArgs
+  docker exec $liveTestPython python -m pip install --disable-pip-version-check -c constraints.txt '/workspace/backend[dev]'
+  docker exec $liveTestPython python -m alembic upgrade head
+  docker exec $liveTestPython python -m alembic current
+  docker exec --detach $liveTestPython python tests/live/phase_1_to_4.py serve
 
-docker exec sdk-live-test-python python -m alembic upgrade head
-docker exec sdk-live-test-python python -m alembic current
-docker exec --detach sdk-live-test-python python tests/live/phase_1_to_4.py serve
-
-# Wait for HTTP 200 before running the acceptance checks.
-Invoke-RestMethod http://127.0.0.1:18080/api/v1/health
-docker exec sdk-live-test-python python tests/live/phase_1_to_4.py check
-
-Push-Location sdk
-& ../venv/Scripts/node.exe node_modules/typescript/bin/tsc --noEmit
-& ../venv/Scripts/node.exe node_modules/vitest/vitest.mjs run
-& ../venv/Scripts/node.exe node_modules/tsup/dist/cli-default.js
-& ../venv/Scripts/node.exe node_modules/esbuild/bin/esbuild tests/live/phase_4.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/phase4-live.mjs
-$env:CHATBOT_LIVE_TESTS = '1'
-try {
-  & ../venv/Scripts/node.exe node_modules/.cache/phase4-live.mjs
-  $liveTestExitCode = $LASTEXITCODE
-} finally {
-  Remove-Item Env:CHATBOT_LIVE_TESTS
-  Pop-Location
+  $liveHealthUrl = "http://127.0.0.1:$liveTestPort/api/v1/health"
+  $liveDeadline = (Get-Date).AddSeconds(30)
+  while ($true) {
+    try {
+      if ((Invoke-RestMethod $liveHealthUrl -TimeoutSec 2).status -eq 'ok') { break }
+    } catch {
+      if ((Get-Date) -ge $liveDeadline) { throw }
+    }
+    if ((Get-Date) -ge $liveDeadline) { throw 'The acceptance API did not become ready.' }
+    Start-Sleep -Seconds 1
+  }
 }
-if ($liveTestExitCode -ne 0) { throw 'SDK live acceptance failed.' }
+```
+
+## Run the Phase 1–4 checks
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
+
+  docker exec $liveTestPython python -m pytest -p no:cacheprovider --basetemp /tmp/chatbot-pytest -q
+  docker exec $liveTestPython python -m ruff check app tests
+  docker exec $liveTestPython python -m mypy --no-incremental --config-file pyproject.toml app
+  docker exec $liveTestPython python -m pip check
+  docker exec $liveTestPython python tests/live/phase_1_to_4.py check
+
+  $previousLiveFlag = $env:CHATBOT_LIVE_TESTS
+  $previousEndpoint = $env:CHATBOT_LIVE_ENDPOINT
+  Push-Location sdk
+  try {
+    & ../venv/Scripts/npm.cmd ci
+    & ../venv/Scripts/npm.cmd run typecheck
+    & ../venv/Scripts/npm.cmd test
+    & ../venv/Scripts/npm.cmd run build
+    & ../venv/Scripts/npm.cmd run test:package
+    & ../venv/Scripts/node.exe node_modules/esbuild/bin/esbuild tests/live/phase_4.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/phase4-live.mjs
+    $env:CHATBOT_LIVE_TESTS = '1'
+    $env:CHATBOT_LIVE_ENDPOINT = "http://127.0.0.1:$liveTestPort"
+    & ../venv/Scripts/node.exe node_modules/.cache/phase4-live.mjs
+  } finally {
+    $env:CHATBOT_LIVE_TESTS = $previousLiveFlag
+    $env:CHATBOT_LIVE_ENDPOINT = $previousEndpoint
+    Pop-Location
+  }
+}
 ```
 
 Run the backend acceptance runner once on the fresh fixture database, then the
@@ -90,54 +123,75 @@ groups. They cover migrations/bootstrap, authorization/isolation, KB management
 and retrieval, chat/history persistence, error sanitization, message/body limits,
 refresh/resumption/revocation/cleanup, atomic rate limits, and SDK state/events.
 
-After capturing results, remove only the resources created by this run. The
-Compose PostgreSQL/Redis services and existing application database stay intact.
-
-```powershell
-docker rm --force sdk-live-test-python
-docker stop sdk-live-test-redis
-if ($liveTestDatabase -notmatch '^chatbot_live_test_[a-f0-9]{32}$') {
-  throw 'Unexpected test database name; inspect it before cleanup.'
-}
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -c "DROP DATABASE $liveTestDatabase;"
-docker compose ps
-```
-
-The existing PostgreSQL volume may report a collation-version mismatch after an
-image/library change. Record it separately; these commands do not rebuild or
-modify the existing database's collation metadata.
-
 ## Phase 5 browser acceptance
 
-For Phase 5, prepare a fresh disposable stack with the same commands through
-the HTTP health check. Then run the widget test in Chrome. Playwright starts
-the host fixture on port 3000. The test mounts the widget, sends messages over
-HTTP to FastAPI on port 18080, checks that a provider
-failure preserves the draft, ends the anonymous session, and restores the
-authenticated transcript in a new widget. The backend still uses the fake
-generation and embedding providers.
-
-If port 18080 is already in use, publish the test container on another
-loopback port and set `CHATBOT_LIVE_PORT` to that host port before running
-Playwright. The server still listens on container port 18080.
+Use the setup block with a fresh database. Playwright starts the host fixture
+on port 3000 and uses `$liveTestPort` for the API. The test mounts the widget,
+sends messages, checks draft preservation after a provider failure, ends the
+anonymous session, and restores the authenticated transcript in a new widget.
 
 ```powershell
-Push-Location sdk
-$env:CHATBOT_LIVE_TESTS = '1'
-$env:PLAYWRIGHT_CHANNEL = 'chrome'
-try {
-  & ../venv/Scripts/node.exe node_modules/@playwright/test/cli.js test --config playwright.live.config.mjs
-  if ($LASTEXITCODE -ne 0) { throw 'Phase 5 browser acceptance failed.' }
-} finally {
-  Remove-Item Env:CHATBOT_LIVE_TESTS, Env:PLAYWRIGHT_CHANNEL
-  Pop-Location
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
+  $previousLiveFlag = $env:CHATBOT_LIVE_TESTS
+  $previousPort = $env:CHATBOT_LIVE_PORT
+  $previousChannel = $env:PLAYWRIGHT_CHANNEL
+  Push-Location sdk
+  try {
+    & ../venv/Scripts/npm.cmd ci
+    $env:CHATBOT_LIVE_TESTS = '1'
+    $env:CHATBOT_LIVE_PORT = [string]$liveTestPort
+    $env:PLAYWRIGHT_CHANNEL = 'chrome'
+    & ../venv/Scripts/node.exe node_modules/@playwright/test/cli.js test --config playwright.live.config.mjs
+  } finally {
+    $env:CHATBOT_LIVE_TESTS = $previousLiveFlag
+    $env:CHATBOT_LIVE_PORT = $previousPort
+    $env:PLAYWRIGHT_CHANNEL = $previousChannel
+    Pop-Location
+  }
 }
 ```
 
-Verify persistence in PostgreSQL before running the cleanup commands above.
+Verify persistence in PostgreSQL before running the cleanup commands below.
 The expected result `0|1|2|1` represents zero anonymous conversations, one
 saved authenticated conversation, two messages, and one chat request.
 
 ```powershell
-docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d $liveTestDatabase -Atc "SELECT (SELECT count(*) FROM conversations WHERE external_session_id IS NOT NULL), (SELECT count(*) FROM conversations WHERE external_user_id = 'phase-5-visitor'), (SELECT count(*) FROM messages), (SELECT count(*) FROM chat_requests);"
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
+  $counts = docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d $liveTestDatabase -Atc "SELECT (SELECT count(*) FROM conversations WHERE external_session_id IS NOT NULL), (SELECT count(*) FROM conversations WHERE external_user_id = 'phase-5-visitor'), (SELECT count(*) FROM messages), (SELECT count(*) FROM chat_requests);"
+  if ($counts -ne '0|1|2|1') { throw "Unexpected PostgreSQL counts: $counts" }
+  $counts
+}
 ```
+
+## Clean up the disposable stack
+
+After capturing results, run this block in the same terminal. It handles a
+partly created stack. The Compose PostgreSQL and Redis services and the
+existing application database stay intact.
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
+  if ($liveTestId -notmatch '^[a-f0-9]{32}$' -or $liveTestDatabase -ne "chatbot_live_test_$liveTestId") {
+    throw 'The disposable test database name is missing or invalid.'
+  }
+  $currentContainers = docker ps -a --format '{{.Names}}'
+  if ("sdk-live-test-python-$liveTestId" -in $currentContainers) {
+    docker rm --force "sdk-live-test-python-$liveTestId"
+  }
+  if ("sdk-live-test-redis-$liveTestId" -in $currentContainers) {
+    docker stop "sdk-live-test-redis-$liveTestId"
+  }
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -c "DROP DATABASE IF EXISTS $liveTestDatabase;"
+  docker compose ps
+}
+```
+
+If setup failed before PostgreSQL started, no test database was created. The
+existing PostgreSQL volume may report a collation-version mismatch after an
+image or library change. Record it separately from acceptance results.

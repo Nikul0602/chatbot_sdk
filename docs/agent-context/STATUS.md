@@ -12,17 +12,18 @@ client and a browser widget with a transcript, composer, status and error
 feedback, themes, accessibility controls, and a mount and teardown API.
 
 The current migration head is `20261211_04`, which adds conversation-scoped
-chat request idempotency. The public `Chatbot` package entry point and demo
-application are Phase 6 work.
+chat request idempotency. Phases 6.1 and 6.2 added and verified the public
+`Chatbot` package entry point. The demo is Phase 6.3 work.
 
 ## Verification evidence
 
-- **Backend:** The recorded Linux suite passed 223 tests with PostgreSQL.
-  Alembic upgraded from an empty database to `20261211_04`. See `AUDIT-005`
-  for the idempotency regression and hosted CI follow-up.
-- **SDK:** All 89 unit tests and 29 Chrome widget tests passed after the
-  Phase 5 feedback follow-up. TypeScript checking and ESM, CommonJS, and
-  declaration builds passed.
+- **Backend:** The constraint-based Python 3.12 Linux run passed 229 tests
+  with one PostgreSQL-only test skipped. A previous run with PostgreSQL passed
+  all 223 tests of its suite, and Alembic upgraded from empty to `20261211_04`.
+  See `AUDIT-005` for the idempotency regression and hosted CI follow-up.
+- **SDK:** A clean lockfile install passed all 89 unit tests, 29 Chrome widget
+  tests, TypeScript checking, and ESM, CommonJS, and declaration builds. A
+  clean consumer installed and verified the Phase 6.1–6.2 SDK package.
 - **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
   against FastAPI, PostgreSQL/pgvector, and Redis with AI provider test doubles.
 - **Phase 5:** The 2026-12-13 Chrome live flow and follow-up passed against FastAPI,
@@ -41,10 +42,91 @@ application are Phase 6 work.
 
 Phase 1–4 automated and consolidated Docker/live-service verification passed on
 2026-12-09. Phase 5 browser and consolidated Docker verification passed on
-2026-12-13. Phase 6 onward, further audit remediation, and deployment require
-separate authorization.
+2026-12-13. The built Phase 6.1–6.2 API passed a clean package-consumer check.
+Phase 6.3 onward, further audit remediation, and deployment require separate
+authorization.
 
 ## Tracked work items
+
+### AUDIT-015 — Make the live acceptance guide fail fast
+
+Status: Complete
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Scoped terminating native and PowerShell errors to each guide
+block. Environment settings and directory changes are restored on failure.
+Unique resource names keep cleanup scoped to the disposable run.
+
+Files changed: `docs/guides/phase-1-to-4-live-tests.md` and this record.
+
+Verification: Ran the guide blocks with stubbed services. Real nonzero native
+exits stopped setup, backend checks, SDK checks, and the browser check at the
+failing command. The checks covered environment and directory restoration,
+partial cleanup, and the simulated success path.
+
+Remaining work: None for failure handling.
+
+Blockers: None.
+
+Next action: Use the updated guide for future acceptance runs.
+
+### AUDIT-020 — Make repository dependency installs reproducible
+
+Status: Complete
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Generated SDK and demo lockfiles from clean manifests and
+universal backend runtime and development constraints. The SDK and backend
+pins use the previously verified toolchain and package versions where
+available. CI consumes the locked dependencies and verifies the demo install.
+
+Files changed: `sdk/package-lock.json`, `demo/package-lock.json`,
+`backend/constraints.txt`, `.github/workflows/ci.yml`, `README.md`, the live
+acceptance guide, and this record.
+
+Verification: Two clean SDK installs and two clean demo installs resolved
+identical dependency trees without rewriting the lockfiles. The clean SDK
+passed 89 unit tests, 29 Chrome widget tests, TypeScript checking, builds, and
+package tests. Two constrained installs matched on Python 3.12 Linux and two
+matched on Python 3.13 Windows. Dependency checks, Ruff, and mypy passed on
+both platforms. The Linux suite passed 229 tests with one expected skip for
+the PostgreSQL-only concurrency test. The Windows suite had 228 passes, the
+same skip, and one failure from the known Psycopg DLL policy restriction.
+
+Remaining work: None for reproducible repository installs.
+
+Blockers: None for the audit. Native Windows Psycopg verification remains
+restricted by Application Control.
+
+Next action: Use the locked SDK and demo installs for Phase 6.3 after approval.
+
+### AUDIT-024 — Expose the SDK package API
+
+Status: Phases 6.1 and 6.2 complete. Phase 8 planned.
+
+Last updated: 2026-12-13 (IST)
+
+Completed work: Exported `Chatbot` with `ApiClient` and the public types.
+ESM and CommonJS each resolve their matching declaration. The package export
+map exposes only the package root.
+
+Files changed: `sdk/src/index.ts`, `sdk/package.json`, `sdk/tsconfig.json`,
+`sdk/tests/package/`, `.github/workflows/ci.yml`, `README.md`, the master plan,
+the implementation audit, and this record.
+
+Verification: ESM, CommonJS, and declaration builds passed. The package smoke
+tests passed both in the repository and after installing the SDK tarball in a
+clean consumer. They checked runtime exports, blocked deep imports, and both
+NodeNext declaration entry points. Chrome also mounted the widget from the
+installed tarball's ESM bundle and loaded mocked history.
+
+Remaining work: Publishing and release documentation are Phase 8 tasks.
+
+Blockers: None.
+
+Next action: Use the verified package entry point in Phase 6.3 after approval.
 
 ### AUDIT-005 — Make chat sends atomic and safe to retry
 
@@ -2505,7 +2587,7 @@ Remaining work: None for Phase 5.7 or the consolidated Phase 5 flow.
 
 Blockers: None.
 
-Next action: Start the public SDK entry point and demo after Phase 6 approval.
+Next action: See `AUDIT-024` for the Phase 6 package entry point and demo handoff.
 
 ### DOC-CLEANUP-001 — Remove superseded standalone decision and review documents
 

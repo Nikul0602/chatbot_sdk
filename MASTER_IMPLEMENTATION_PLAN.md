@@ -16,8 +16,9 @@ and [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
 The widget (Phases 5.1–5.7) is implemented, including mounting and lifecycle
 controls. The December 13, 2026 acceptance run verified the widget in Chrome
 against FastAPI, PostgreSQL/pgvector, and Redis with fake AI providers.
-Phase 6 covers the public SDK entry point and demo, Phase 7 covers additional
-testing and hardening, and Phase 8 covers deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+Phases 6.1 and 6.2 added and verified the SDK package API. Phase 6.3 covers the
+demo, Phase 7 covers additional testing and hardening, and Phase 8 covers
+deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks outstanding findings, verification gaps, and planned work. Detailed
 phase evidence lives in [the status record](docs/agent-context/STATUS.md).
 
@@ -129,7 +130,7 @@ Key files in the current checkout:
 │   │   │   ├── message_list.ts            # Chat transcript and announcements
 │   │   │   ├── message_input.ts           # Composer and send/retry behavior
 │   │   │   └── styles.ts                  # Widget themes and layout
-│   │   └── index.ts                       # ApiClient and public types
+│   │   └── index.ts                       # Chatbot, ApiClient, and public types
 │   └── tests/                            # Vitest, browser, and live suites
 ├── demo/package.json                      # Demo scaffold
 ├── docs/
@@ -139,8 +140,8 @@ Key files in the current checkout:
 └── .github/workflows/ci.yml
 ```
 
-The Phase 5 widget lives in `sdk/src/ui/`. Phase 6 adds the demo application source and
-exports `Chatbot` from the SDK package root. Phase 8 adds the production
+The Phase 5 widget lives in `sdk/src/ui/`. The SDK package root exports `Chatbot`,
+and Phase 6.3 adds the demo application source. Phase 8 adds the production
 backend Dockerfile and deployment configuration.
 
 ---
@@ -357,13 +358,11 @@ The SDK also uses `INVALID_MESSAGE` for local message validation and
 
 ### Current headless API
 
-The SDK package root exports `ApiClient` and public types. The Phase 4
-acceptance runner imports `Chatbot` from `sdk/src/client.ts` and exercises
-it against the backend. For example, this TypeScript code uses an anonymous
-session token previously issued by the trusted host.
+The SDK package root exports `Chatbot`, `ApiClient`, and public types. The
+example uses an anonymous session token issued by the trusted host.
 
 ```ts
-import { Chatbot } from "./sdk/src/client";
+import { Chatbot } from "@chatbot-platform/sdk";
 
 async function runChat(endpoint: string, botId: string, sessionToken: string) {
   const bot = new Chatbot({ endpoint, bot_id: botId, token: sessionToken });
@@ -387,11 +386,12 @@ history. The stored hint contains only the conversation ID.
 
 ### Widget API
 
-The `Chatbot` source class exposes `mount()`, `open()`, `close()`, `toggle()`,
-and `destroy()`. Phase 6 exposes `Chatbot` at the package root. The browser
-example uses a token and bot UUID supplied by the host application.
+`Chatbot` exposes `mount()`, `open()`, `close()`, `toggle()`, and `destroy()`.
+The browser example uses a token and bot UUID supplied by the host application.
 
 ```ts
+import { Chatbot } from "@chatbot-platform/sdk";
+
 const bot = new Chatbot({
   endpoint: "https://api.example.com",
   bot_id: botId,
@@ -859,17 +859,18 @@ The developer-facing demo app is the Phase 6 deliverable.
 **Goal:** Clean, documented public API. Demo app works against local backend.
 
 #### 6.1 Package exports (`index.ts`)
-- [ ] Export `Chatbot` class
+- [x] Export `Chatbot` class
 - [x] Export public contracts including `ChatbotOptions`, `ChatbotTheme`,
   `Message`, `ChatbotErrorCode`, event types, and token provider types.
-- [ ] Finalize the package's public export surface and keep internal
+- [x] Finalize the package's public export surface and keep internal
   implementation details private.
 
 #### 6.2 SDK build
 - [x] Current build uses `tsup.config.ts` and the `package.json` entry fields.
   ESM, CJS, and declarations passed the Phase 1–4 build.
-- [ ] Verify that the built ESM, CJS, and declaration entry points expose the
-  final Phase 6 public API.
+- [x] Verify that the built ESM, CJS, and declaration entry points expose the
+  final Phase 6 public API. `npm run test:package` checks both JavaScript
+  entry points, NodeNext type resolution, and the package export boundary.
 
 #### 6.3 Demo application
 - [ ] `demo/index.html` — minimal page with `<div id="chatbot">`

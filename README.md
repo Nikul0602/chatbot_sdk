@@ -41,7 +41,7 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 - **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
 - **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
 - **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
-- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports the typed `ApiClient` and shared contracts at [`sdk/src/index.ts`](sdk/src/index.ts). The headless [`Chatbot`](sdk/src/client.ts) and Shadow DOM [`<chatbot-widget>`](sdk/src/ui/chat_widget.ts) support conversation history and message input. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. Package-root `Chatbot` exports and the `demo/` application are planned.
+- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. The demo application is planned.
 
 ---
 
@@ -87,7 +87,7 @@ Create and activate a Python 3.12+ virtual environment, then install the backend
 
 ```sh
 cd backend
-python -m pip install -e ".[dev]"
+python -m pip install -c constraints.txt -e ".[dev]"
 python -m alembic upgrade head
 python -m app --host 127.0.0.1 --port 8000
 ```
@@ -95,7 +95,7 @@ python -m app --host 127.0.0.1 --port 8000
 > **Development tips:**
 > - Append `--reload` to `python -m app` for auto-reload during local development.
 > - `python -m app` automatically selects a Windows-compatible `SelectorEventLoop` so Psycopg works with or without `--reload`.
-> - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra: `python -m pip install -e ".[dev,local-embeddings]"`.
+> - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra with `python -m pip install -c constraints.txt -e ".[dev,local-embeddings]"`. Packages exclusive to this extra resolve separately.
 
 Verify the running backend:
 - Health probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond)
@@ -107,11 +107,19 @@ From `sdk/`:
 
 ```sh
 cd sdk
-npm install
+npm ci
 npm run build
 ```
 
-This outputs ESM (`dist/index.js`), CommonJS (`dist/index.cjs`), and TypeScript declarations (`dist/index.d.ts`).
+This outputs ESM (`dist/index.js`), CommonJS (`dist/index.cjs`), and TypeScript
+declarations for both entry points. Use `npm run test:package` after the build
+to verify the package exports.
+
+For dependency updates, refresh the affected `package-lock.json` from a clean
+checkout with `npm install --package-lock-only`. Regenerate the Python runtime
+and development constraints from the repository root with `uv pip compile
+backend/pyproject.toml --universal --extra dev --no-annotate --output-file
+backend/constraints.txt`. Commit the generated files with the manifest changes.
 
 ### 5. Stop local services
 
@@ -175,7 +183,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/auth/session_token \
   -d '{"bot_id":"00000000-0000-0000-0000-000000000002"}'
 ```
 
-2. **Browser client usage:** Pass the returned `session_token` to the browser client (`ApiClient` from `@chatbot-platform/sdk`, or `Chatbot` from [`sdk/src/client.ts`](sdk/src/client.ts)):
+2. **Browser client usage.** Pass the returned `session_token` to `ApiClient` or `Chatbot` from `@chatbot-platform/sdk`.
 
 ```ts
 import { ApiClient } from "@chatbot-platform/sdk";
@@ -193,8 +201,8 @@ console.log(reply.assistant_message.content);
 
 ### Mounting the widget
 
-Create a `Chatbot` from [`sdk/src/client.ts`](sdk/src/client.ts) with the
-short-lived session token issued by your host backend. Call `mount("#chatbot")`
+Create a `Chatbot` from the package root with the short-lived session token
+issued by your host backend. Call `mount("#chatbot")`
 after the target is in the document, or pass an `HTMLElement` directly.
 
 ```html
@@ -202,6 +210,8 @@ after the target is in the document, or pass an `HTMLElement` directly.
 ```
 
 ```ts
+import { Chatbot } from "@chatbot-platform/sdk";
+
 const bot = new Chatbot({
   endpoint: "http://127.0.0.1:8000",
   bot_id: botId,
@@ -257,6 +267,7 @@ cd sdk
 npm run typecheck
 npm test
 npm run build
+npm run test:package
 
 # Focused Playwright widget browser tests
 npm exec playwright install chromium   # or set PLAYWRIGHT_CHANNEL=chrome

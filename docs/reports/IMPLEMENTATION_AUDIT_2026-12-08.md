@@ -526,13 +526,13 @@ success remain idempotent, and retries never reopen the chat or renew the token.
 
 ## AUDIT-015 — The live-test guide can continue after a prerequisite or check fails
 
-**Severity:** Low. **Status:** Open.
+**Severity:** Low. **Status:** Resolved on 2026-12-13.
 
-**Evidence and cause.** The PowerShell guide checks `$LASTEXITCODE` after the
-final SDK runner. It does not check the earlier native commands that install
-dependencies, run pytest and the backend acceptance runner, typecheck the SDK,
-or build and bundle it. Under default PowerShell behavior, a nonzero exit from
-an earlier native command can be overwritten by a later one.
+**Original evidence.** The PowerShell guide checked `$LASTEXITCODE` after the
+final SDK runner. Earlier native commands could fail while installing
+dependencies, running pytest and backend acceptance, or checking and building
+the SDK. Under default PowerShell behavior, a later command could overwrite
+the earlier nonzero exit code.
 
 **Impact.** Following the guide can produce a successful final SDK result even
 if an earlier acceptance step failed. The README also still describes Phase 2,
@@ -548,6 +548,11 @@ recorded implementation and acceptance evidence.
 that exits nonzero. Confirm that later acceptance commands do not run and that
 cleanup can still remove the disposable resources. Confirm the normal sequence
 reports pass only after all required commands succeed.
+
+**Resolution.** Each PowerShell 7.4+ block now stops on a failed native command.
+Failure injection verified that execution stops at failing setup, backend, SDK,
+and browser commands, and that environment, directory, and cleanup handling
+work after partial failures. [Live acceptance guide](../guides/phase-1-to-4-live-tests.md)
 
 **Sources.** [Live-test guide](../guides/phase-1-to-4-live-tests.md#L57),
 [README status](../../README.md#L10),
@@ -637,7 +642,7 @@ origins still receive the expected preflight and response headers.
 
 ## AUDIT-020 — Fresh dependency installs can resolve different versions
 
-**Severity:** Medium. **Status:** Open.
+**Severity:** Medium. **Status:** Resolved on 2026-12-13.
 
 **Evidence and impact.** The backend and SDK have authoritative manifests,
 compatible version ranges, documented working directories, and CI runtime
@@ -652,6 +657,12 @@ package ranges in the published manifests.
 **Verification.** Install twice in clean environments with the same runtime
 versions and compare resolved dependency versions. Run the existing checks
 using the documented install procedure.
+
+**Resolution.** The SDK and demo have npm lockfiles, and the backend has
+universal runtime and development constraints. CI consumes all three. Two
+clean installs matched for each npm package and for the backend on Python 3.12
+Linux and Python 3.13 Windows. See the status record for test outcomes.
+[Dependency verification](../agent-context/STATUS.md#audit-020--make-repository-dependency-installs-reproducible)
 
 **Sources.** [Backend manifest](../../backend/pyproject.toml#L5),
 [SDK manifest](../../sdk/package.json), [CI workflow](../../.github/workflows/ci.yml).
@@ -704,17 +715,15 @@ deployment environment.
 
 ## AUDIT-024 — Package-root API, public release, and installation guide
 
-**Status:** Planned in Phases 6 and 8.
+**Status:** Phases 6.1 and 6.2 complete on 2026-12-13. Phase 8 planned.
 
-`@chatbot-platform/sdk` has a private package manifest and verified local
-builds. The package root still exports `ApiClient`, while the public
-`Chatbot` export is assigned to Phase 6. Phase 8 covers publishing and an
-installation guide with the actual package name and release steps. Verify
-that a clean consuming project can install and import the built package at
-the appropriate release checkpoint.
+`@chatbot-platform/sdk` exports `Chatbot`, `ApiClient`, and the shared types
+from its package root. A clean consumer installed the packed SDK and verified
+ESM and CommonJS imports, NodeNext declarations, and private deep imports.
+Phase 8 covers publishing, installation guidance, and registry verification.
 [Package manifest](../../sdk/package.json), [Package exports](../../sdk/src/index.ts),
-[Phase 6.1](../../MASTER_IMPLEMENTATION_PLAN.md#L757),
-[Phase 8.2](../../MASTER_IMPLEMENTATION_PLAN.md#L878).
+[Phase 6.1](../../MASTER_IMPLEMENTATION_PLAN.md#61-package-exports-indexts),
+[Phase 8.2](../../MASTER_IMPLEMENTATION_PLAN.md#82-sdk-publishing).
 
 ## Verification recorded during the original audit
 

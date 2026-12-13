@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install backend dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -c constraints.txt -e ".[dev]"
       - name: Ruff
         run: ruff check app tests
       - name: Mypy
@@ -40,7 +40,7 @@ jobs:
         with:
           node-version: 24
       - name: Install SDK dependencies
-        run: npm install
+        run: npm ci
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
       - name: Typecheck
@@ -51,3 +51,8 @@ jobs:
         run: npm run test:widget
       - name: Build
         run: npm run build
+      - name: Verify package exports
+        run: npm run test:package
+      - name: Verify the demo lockfile
+        working-directory: demo
+        run: npm ci

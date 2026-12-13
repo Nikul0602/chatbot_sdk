@@ -1,3 +1,4 @@
+export { Chatbot } from "./client";
 export { ApiClient } from "./transport";
 export type { ConversationResponse, SendMessageResponse } from "./transport";
 export type {

@@ -1,4 +1,5 @@
 import {
+  getClientUiOptions,
   isValidMessageContent,
   MAX_MESSAGE_LENGTH,
   registerClientBridge,
@@ -9,6 +10,7 @@ import { EventEmitter } from "./event_emitter";
 import { ApiClient, decodeTokenClaims } from "./transport";
 import type { SendMessageResponse } from "./transport";
 import type { ChatbotError, ChatbotErrorCode, ChatbotEventMap, ChatbotOptions, Message } from "./types";
+import { registerChatWidget, type ChatWidget } from "./ui/chat_widget";
 
 interface SessionHints {
   kind: "anonymous" | "authenticated";
@@ -17,21 +19,25 @@ interface SessionHints {
   conversationId?: string;
 }
 
-/** Headless conversation lifecycle. Decoded token hints never authorize access. */
+type ClientActivity = "busy" | "initializing";
+
+/** Conversation lifecycle with an optional browser widget. */
 export class Chatbot {
   private readonly api: ApiClient;
   private readonly store: ConversationStore;
   private readonly events = new EventEmitter();
   private readonly hints: SessionHints;
-  private readonly busyListeners = new Set<(busy: boolean) => void>();
+  private readonly activityListeners = new Set<(activity: ClientActivity, active: boolean) => void>();
   private queue: Promise<void> = Promise.resolve();
   private endTask: Promise<void> | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private pendingOperations = 0;
   private initialized = false;
+  private initializing = false;
   private ended = false;
   private destroyed = false;
+  private widget: ChatWidget | undefined;
 
   constructor(options: ChatbotOptions) {
     const botId = options.bot_id.trim();
@@ -72,8 +78,11 @@ export class Chatbot {
         placeholder: options.placeholder,
         theme: options.theme ? { ...options.theme } : undefined,
       },
+      isActive: () => !this.ended && !this.destroyed,
       isBusy: () => !this.destroyed && this.pendingOperations > 0,
-      subscribe: ({ render, announce, onError, onBusyChange }) => {
+      isInitializing: () => this.initializing,
+      visibilityChanged: (open) => this.events.emit(open ? "open" : "close", undefined),
+      subscribe: ({ render, announce, onError, onBusyChange, onInitializingChange }) => {
         if (this.destroyed) {
           return () => {};
         }
@@ -100,24 +109,28 @@ export class Chatbot {
             }
           })
           : () => {};
-        const busyListener = (busy: boolean) => {
+        const activityListener = (activity: ClientActivity, active: boolean) => {
           if (subscribed) {
             try {
-              onBusyChange?.(busy);
+              if (activity === "busy") {
+                onBusyChange?.(active);
+              } else {
+                onInitializingChange?.(active);
+              }
             } catch {
               // UI state observer failures must not break client operations.
             }
           }
         };
-        if (onBusyChange) {
-          this.busyListeners.add(busyListener);
+        if (onBusyChange || onInitializingChange) {
+          this.activityListeners.add(activityListener);
         }
         return () => {
           subscribed = false;
           unsubscribeError();
           unsubscribeReply();
           unsubscribeState();
-          this.busyListeners.delete(busyListener);
+          this.activityListeners.delete(activityListener);
         };
       },
     });
@@ -131,10 +144,53 @@ export class Chatbot {
     return this.store.messages;
   }
 
-  on<K extends keyof ChatbotEventMap>(event: K, handler: (payload: ChatbotEventMap[K]) => void): () => void {
-    if (this.destroyed) {
-      throw clientError("INVALID_REQUEST", "The chatbot has been destroyed.");
+  mount(target: string | HTMLElement): void {
+    this.assertNotDestroyed();
+    const container = resolveWidgetTarget(target);
+    const current = this.widget;
+    if (current?.ownerDocument === container.ownerDocument) {
+      if (current.parentElement !== container) {
+        appendWidget(container, current);
+      }
+      current.client = this;
+      return;
     }
+
+    try {
+      registerChatWidget(container.ownerDocument);
+    } catch (error) {
+      throw clientError("INVALID_REQUEST", error instanceof Error ? error.message : "Could not register the chat widget.");
+    }
+    const widget = container.ownerDocument.createElement("chatbot-widget");
+    if (current?.isOpen) {
+      widget.setOpen(true);
+    }
+    widget.client = this;
+    appendWidget(container, widget);
+    this.widget = widget;
+    if (current) {
+      current.client = undefined;
+      current.remove();
+    } else if (getClientUiOptions(this)?.initially_open) {
+      widget.setOpen(true);
+    }
+  }
+
+  open(): void {
+    this.requireWidget().setOpen(true);
+  }
+
+  close(): void {
+    this.requireWidget().setOpen(false);
+  }
+
+  toggle(): void {
+    const widget = this.requireWidget();
+    widget.setOpen(!widget.isOpen);
+  }
+
+  on<K extends keyof ChatbotEventMap>(event: K, handler: (payload: ChatbotEventMap[K]) => void): () => void {
+    this.assertNotDestroyed();
     return this.events.on(event, (payload) => {
       if (!this.destroyed) {
         try {
@@ -195,18 +251,20 @@ export class Chatbot {
     if (this.endTask) {
       return this.endTask;
     }
-    this.ended = true;
-    this.generation++;
-    this.initialized = false;
-    this.clearExpiryTimer();
-    this.store.clearSession({ preserveConversation: this.hints.kind === "authenticated" });
-    this.endTask = this.api.endSession().catch((error: unknown) => {
+    // Publish the task before clearing the store so subscribers can join it.
+    this.endTask = Promise.resolve().then(() => this.api.endSession()).catch((error: unknown) => {
+      this.endTask = undefined;
       const failure = operationError(error);
       if (!this.destroyed) {
         this.events.emit("error", failure);
       }
       throw failure;
     });
+    this.ended = true;
+    this.generation++;
+    this.initialized = false;
+    this.clearExpiryTimer();
+    this.store.clearSession({ preserveConversation: this.hints.kind === "authenticated" });
     return this.endTask;
   }
 
@@ -220,9 +278,15 @@ export class Chatbot {
     this.initialized = false;
     this.clearExpiryTimer();
     this.events.removeAllListeners();
+    const widget = this.widget;
+    this.widget = undefined;
+    if (widget) {
+      widget.client = undefined;
+      widget.remove();
+    }
     this.store.clearSession({ preserveConversation: this.hints.kind === "authenticated" });
     this.store.clearSubscribers();
-    this.busyListeners.clear();
+    this.activityListeners.clear();
     this.pendingOperations = 0;
     unregisterClientBridge(this);
   }
@@ -231,21 +295,30 @@ export class Chatbot {
     if (this.initialized) {
       return;
     }
-    if (this.hints.kind === "authenticated") {
-      await this.api.renewAuthenticatedSession(this.store.conversationId);
+
+    this.initializing = true;
+    try {
+      this.notifyActivity("initializing", true);
       this.assertActive(generation);
+      if (this.hints.kind === "authenticated") {
+        await this.api.renewAuthenticatedSession(this.store.conversationId);
+        this.assertActive(generation);
+      }
+      if (!this.store.conversationId) {
+        const conversation = await this.api.createConversation();
+        this.assertActive(generation);
+        this.store.setConversationId(conversation.conversation_id);
+        this.events.emit("conversation_created", { conversation_id: conversation.conversation_id });
+        this.assertActive(generation);
+      }
+      const messages = await this.api.getMessages(this.store.conversationId!);
+      this.assertActive(generation);
+      this.store.loadHistory(messages);
+      this.initialized = true;
+    } finally {
+      this.initializing = false;
+      this.notifyActivity("initializing", false);
     }
-    if (!this.store.conversationId) {
-      const conversation = await this.api.createConversation();
-      this.assertActive(generation);
-      this.store.setConversationId(conversation.conversation_id);
-      this.events.emit("conversation_created", { conversation_id: conversation.conversation_id });
-      this.assertActive(generation);
-    }
-    const messages = await this.api.getMessages(this.store.conversationId!);
-    this.assertActive(generation);
-    this.store.loadHistory(messages);
-    this.initialized = true;
   }
 
   private run<T>(action: (generation: number) => Promise<T>): Promise<T> {
@@ -278,17 +351,35 @@ export class Chatbot {
     const wasBusy = this.pendingOperations > 0;
     this.pendingOperations = Math.max(0, this.pendingOperations + delta);
     const isBusy = this.pendingOperations > 0;
-    if (!this.destroyed && wasBusy !== isBusy) {
-      for (const listener of [...this.busyListeners]) {
-        listener(isBusy);
+    if (wasBusy !== isBusy) {
+      this.notifyActivity("busy", isBusy);
+    }
+  }
+
+  private notifyActivity(activity: ClientActivity, active: boolean): void {
+    if (!this.destroyed) {
+      for (const listener of [...this.activityListeners]) {
+        listener(activity, active);
       }
     }
   }
 
-  private assertActive(generation = this.generation): void {
+  private requireWidget(): ChatWidget {
+    this.assertNotDestroyed();
+    if (!this.widget) {
+      throw clientError("INVALID_REQUEST", "Mount the chat widget first.");
+    }
+    return this.widget;
+  }
+
+  private assertNotDestroyed(): void {
     if (this.destroyed) {
       throw clientError("INVALID_REQUEST", "The chatbot has been destroyed.");
     }
+  }
+
+  private assertActive(generation = this.generation): void {
+    this.assertNotDestroyed();
     if (this.ended || generation !== this.generation) {
       throw clientError("UNAUTHORIZED", "The SDK session has ended.", 401);
     }
@@ -331,6 +422,37 @@ export class Chatbot {
       globalThis.clearTimeout(this.expiryTimer);
       this.expiryTimer = undefined;
     }
+  }
+}
+
+function resolveWidgetTarget(target: string | HTMLElement): HTMLElement {
+  let element: Element | null = null;
+  if (typeof target === "string") {
+    const document = globalThis.document;
+    if (!document) {
+      throw clientError("INVALID_REQUEST", "Mounting the chat widget requires a browser document.");
+    }
+    try {
+      element = document.querySelector(target);
+    } catch {
+      throw clientError("INVALID_REQUEST", "The chat widget selector is invalid.");
+    }
+  } else {
+    element = target;
+  }
+
+  const ElementType = element?.ownerDocument?.defaultView?.HTMLElement;
+  if (!ElementType || !(element instanceof ElementType)) {
+    throw clientError("INVALID_REQUEST", "The chat widget target must be an HTMLElement in a browser document.");
+  }
+  return element;
+}
+
+function appendWidget(container: HTMLElement, widget: ChatWidget): void {
+  try {
+    container.append(widget);
+  } catch {
+    throw clientError("INVALID_REQUEST", "The chat widget cannot be appended to that target.");
   }
 }
 

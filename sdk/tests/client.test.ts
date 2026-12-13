@@ -65,6 +65,16 @@ afterEach(() => {
 });
 
 describe("Chatbot initialization and messages", () => {
+  it("keeps headless imports usable and reports unavailable widget operations in Node", () => {
+    const bot = makeBot();
+    expect(() => bot.mount("#chatbot")).toThrow("requires a browser document");
+    for (const change of [() => bot.open(), () => bot.close(), () => bot.toggle()]) {
+      expect(change).toThrow("Mount the chat widget first");
+    }
+    bot.destroy();
+    expect(() => bot.mount("#chatbot")).toThrow("destroyed");
+  });
+
   it("rejects malformed tokens and conflicting bot or conversation hints before making requests", () => {
     expect(() => makeBot({ token: "not-a-jwt" })).toThrow("configured bot");
     expect(() => makeBot({ token: token({ bot_id: "another-bot" }) })).toThrow("configured bot");
@@ -478,13 +488,28 @@ describe("Chatbot session lifecycle", () => {
     expect(cache().conversationId).toBe(conversationId);
   });
 
-  it("keeps local state cleared when End chat cannot reach the server", async () => {
-    vi.stubGlobal("fetch", initialFetch([userMessage]).mockRejectedValueOnce(new TypeError("offline")));
-    const bot = makeBot();
+  it("retries a failed End chat without restoring local state or renewing the token", async () => {
+    const fetchMock = initialFetch([userMessage])
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockImplementationOnce(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = vi.fn();
+    const bot = makeBot({ token_provider: provider });
     await bot.initialize();
-    await expect(bot.end_session()).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+    const first = bot.end_session();
+    expect(bot.end_session()).toBe(first);
+    await expect(first).rejects.toMatchObject({ code: "NETWORK_ERROR" });
     expect(bot.messages).toEqual([]);
     await expect(bot.initialize()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    const retry = bot.end_session();
+    expect(retry).not.toBe(first);
+    expect(bot.end_session()).toBe(retry);
+    await expect(retry).resolves.toBeUndefined();
+    expect(bot.end_session()).toBe(retry);
+    expect(bot.messages).toEqual([]);
+    expect(fetchMock.mock.calls.slice(2).map(([, init]) => init?.method)).toEqual(["DELETE", "DELETE"]);
+    expect(provider).not.toHaveBeenCalled();
   });
 
   it("ignores history arriving after destroy and removes all listeners", async () => {

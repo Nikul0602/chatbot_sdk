@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     session_token_secret: SecretStr = Field(min_length=32)
     allowed_origins: list[str]
+    anonymous_max_lifetime_seconds: int = Field(default=86_400, ge=900)
+    login_attempts_per_ip: int = Field(default=10, gt=0)
+    login_attempts_per_email: int = Field(default=5, gt=0)
+    login_attempts_per_installation: int = Field(default=60, gt=0)
     rate_limit_session_requests: int = Field(default=25, gt=0)
     rate_limit_session_window_seconds: int = Field(default=60, gt=0)
     installation_daily_request_limit: int = Field(default=15_000, gt=0)

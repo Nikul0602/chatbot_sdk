@@ -1,12 +1,38 @@
 """Unit tests for atomic Redis-backed rate-limit behavior."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from redis.exceptions import RedisError
 
 from app.services import rate_limit_service
+
+
+@pytest.mark.asyncio
+async def test_login_limits_use_three_private_keys_and_normalize_email(monkeypatch):
+    redis = _FakeRedis(0)
+    monkeypatch.setattr(rate_limit_service, "get_redis_client", lambda: redis)
+    monkeypatch.setattr(
+        rate_limit_service,
+        "get_settings",
+        lambda: SimpleNamespace(
+            login_attempts_per_ip=10, login_attempts_per_email=5, login_attempts_per_installation=60
+        ),
+    )
+    await rate_limit_service.enforce_login_limits("192.0.2.1", " OP@example.com ")
+    first = redis.eval_args
+    assert first[1] == 3 and first[-3:] == ("10", "5", "60")
+    assert "192.0.2.1" not in str(first) and "example.com" not in str(first)
+    redis.result = 18
+    with pytest.raises(rate_limit_service.RateLimitExceeded) as exc:
+        await rate_limit_service.enforce_login_limits("192.0.2.1", "op@example.com")
+    assert exc.value.retry_after == 18
+    assert first == redis.eval_args
+    redis.error = RedisError()
+    with pytest.raises(rate_limit_service.RateLimitStoreUnavailable):
+        await rate_limit_service.enforce_login_limits("192.0.2.1", "op@example.com")
 
 
 class _FakeRedis:

@@ -69,8 +69,7 @@ def test_markdown_preserves_heading_breadcrumbs_and_enforces_chunk_bounds() -> N
         for chunk in parsed.chunks
     )
     assert any(
-        chunk.metadata.get("heading_breadcrumb") == "Handbook > Billing"
-        for chunk in parsed.chunks
+        chunk.metadata.get("heading_breadcrumb") == "Handbook > Billing" for chunk in parsed.chunks
     )
     assert all(len(chunk.content) <= 1_800 for chunk in parsed.chunks)
     assert [c.chunk_index for c in parsed.chunks] == list(range(len(parsed.chunks)))
@@ -111,6 +110,18 @@ def test_pdf_extracts_page_numbers_and_rejects_scanned_or_oversized_pdfs() -> No
             max_chars=500_000,
             max_pdf_pages=1,
         )
+
+
+@pytest.mark.parametrize("answer", ["z" * 4100, "word " * 900])
+def test_long_faq_progresses_without_overlap(answer: str) -> None:
+    payload = json.dumps({"qa_pairs": [{"question": "Why?", "answer": answer}]}).encode()
+    doc = parse_and_chunk_bytes(
+        "faq.json", payload, max_bytes=100_000, max_chars=50_000, max_pdf_pages=10
+    )
+    assert len(doc.chunks) >= 3
+    assert all(0 < len(chunk.content) <= 1800 for chunk in doc.chunks)
+    combined = "".join(chunk.content for chunk in doc.chunks)
+    assert "".join(combined.split()) == "Q:Why?A:" + "".join(answer.split())
 
 
 def test_json_qa_keeps_pairs_intact_and_computes_deterministic_sha256() -> None:

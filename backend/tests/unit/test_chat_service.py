@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -85,6 +86,73 @@ def provider_mocks(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(chat_service, "enforce_session_request_limits", limit)
     monkeypatch.setattr(chat_service, "KnowledgeService", lambda: knowledge)
     return SimpleNamespace(active=active, limit=limit, retrieve=retrieve, llm=llm)
+
+
+@pytest.mark.asyncio
+async def test_message_pages_are_stable_scoped_and_exclusive(chat_database):
+    sessions, claims, conversation_id = chat_database
+    when = datetime.now(UTC)
+    async with sessions.begin() as session:
+        repo = MessageRepository(session)
+        other = Conversation(bot_id=claims.bot_id, external_session_id=uuid4())
+        session.add(other)
+        await session.flush()
+        foreign = await repo.create(
+            conversation_id=other.id, role="user", content="Other", created_at=when
+        )
+        rows = [
+            await repo.create(
+                conversation_id=conversation_id, role="user", content=str(i), created_at=when
+            )
+            for i in range(5)
+        ]
+        expected = sorted(rows, key=lambda row: row.id)
+        latest = await repo.list_for_conversation(conversation_id, limit=2)
+        assert latest == expected[-2:]
+        prior = await repo.list_for_conversation(conversation_id, limit=2, before=latest[0].id)
+        assert prior == expected[1:3]
+        assert await repo.list_for_conversation(conversation_id, before=prior[0].id) == expected[:1]
+        assert await repo.list_for_conversation(conversation_id, before=foreign.id) == []
+        assert await repo.list_for_conversation(conversation_id, before=uuid4()) == []
+
+
+@pytest.mark.asyncio
+async def test_generation_fits_recent_pairs_around_prompt_knowledge_and_reply(
+    chat_database, provider_mocks, monkeypatch
+):
+    sessions, claims, conversation_id = chat_database
+    when = datetime.now(UTC)
+    async with sessions.begin() as session:
+        repo = MessageRepository(session)
+        for i in range(48):
+            await repo.create(
+                conversation_id=conversation_id,
+                role="assistant" if i % 2 else "user",
+                content=str(i),
+                created_at=when + timedelta(seconds=i),
+            )
+    async with sessions() as session:
+
+        async def generate():
+            await chat_service._generate_reply(
+                session, claims.bot_id, conversation_id, "latest", provider_mocks.llm, None
+            )
+            return [
+                item["content"] for item in provider_mocks.llm.generate_response.await_args.args[0]
+            ]
+
+        assert await generate() == [str(i) for i in range(8, 48)] + ["latest"]
+        prompt = chat_service.LLMService.format_system_prompt(
+            "Answer clearly.", "Order information."
+        )
+        monkeypatch.setattr(
+            chat_service,
+            "_CONTEXT_CHARACTERS",
+            len(prompt) + chat_service._REPLY_RESERVE + len("latest") + 6,
+        )
+        assert await generate() == ["46", "47", "latest"]
+        provider_mocks.retrieve.return_value.formatted_context = "longer context" * 200
+        assert await generate() == ["latest"]
 
 
 @pytest.mark.asyncio

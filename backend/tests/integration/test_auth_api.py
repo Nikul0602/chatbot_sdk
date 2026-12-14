@@ -1,6 +1,7 @@
 """API tests for operator login, token issuance/renewal, and session end."""
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -25,7 +26,9 @@ from app.services import auth_service
 
 
 @pytest.fixture
-def auth_client() -> tuple[TestClient, SimpleNamespace]:
+def auth_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, SimpleNamespace]:
+    monkeypatch.setattr(auth_module, "enforce_login_limits", AsyncMock())
+    monkeypatch.setattr(dependencies_module, "enforce_session_request_limits", AsyncMock())
     application = FastAPI()
     application.include_router(router)
     register_exception_handlers(application)
@@ -35,6 +38,37 @@ def auth_client() -> tuple[TestClient, SimpleNamespace]:
     application.dependency_overrides[get_session_claims] = lambda: session_claims
     application.dependency_overrides[get_session_claims_for_end] = lambda: session_claims
     return TestClient(application), SimpleNamespace(app=application, claims=session_claims)
+
+
+@pytest.mark.parametrize("login", [True, False])
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_limits_precede_login_and_refresh(auth_client, monkeypatch, login, unavailable):
+    client, _ = auth_client
+    error = (
+        auth_module.RateLimitStoreUnavailable()
+        if unavailable
+        else auth_module.RateLimitExceeded("login" if login else "session", 12)
+    )
+    limiter = AsyncMock(side_effect=error)
+    operation = AsyncMock()
+    if login:
+        monkeypatch.setattr(auth_module, "enforce_login_limits", limiter)
+        monkeypatch.setattr(auth_module, "login_user", operation)
+        response = client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "192.0.2.1"},
+            json={"email": "op@example.com", "password": "long-password"},
+        )
+        limiter.assert_awaited_once_with("testclient", "op@example.com")
+    else:
+        monkeypatch.setattr(dependencies_module, "enforce_session_request_limits", limiter)
+        monkeypatch.setattr(auth_module, "refresh_session_token", operation)
+        response = client.post("/api/v1/auth/session_token/refresh")
+    operation.assert_not_awaited()
+    assert response.status_code == (503 if unavailable else 429)
+    if not unavailable:
+        assert response.headers["Retry-After"] == "12"
+        assert response.json()["error"]["code"] == "RATE_LIMITED"
 
 
 def test_public_registration_route_is_removed(
@@ -220,9 +254,9 @@ def test_refresh_session_token_renews_active_session_and_rejects_inactive(
 ) -> None:
     client, state = auth_client
 
-    async def refresh_ok(_session: object, claims: SessionClaims) -> str:
+    async def refresh_ok(_session: object, claims: SessionClaims) -> tuple[str, int]:
         assert claims == state.claims
-        return "refreshed-sdk-token"
+        return "refreshed-sdk-token", 900
 
     monkeypatch.setattr(auth_module, "refresh_session_token", refresh_ok)
     ok = client.post("/api/v1/auth/session_token/refresh")

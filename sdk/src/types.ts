@@ -6,7 +6,6 @@ export interface ChatbotOptions {
   token_provider?: SessionTokenProvider;
   /** Timeout for each HTTP request and each host token acquisition. */
   request_timeout_ms?: number;
-  external_user_id?: string;
   initially_open?: boolean;
   welcome_message?: string;
   placeholder?: string;

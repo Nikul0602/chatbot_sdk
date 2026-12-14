@@ -35,6 +35,9 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.llm_service import LLMService
 from app.services.rate_limit_service import enforce_session_request_limits
 
+_HISTORY_TURNS = 20
+_CONTEXT_CHARACTERS = 32_000
+_REPLY_RESERVE = 4_000
 _GENERATION_TIMEOUT_SECONDS = 120
 _RETRIEVAL_TIMEOUT_SECONDS = 30
 _REQUEST_LEASE_SECONDS = 180
@@ -182,20 +185,44 @@ async def _generate_reply(
                 if bot is None:
                     raise ConversationNotFoundError
                 system_prompt = bot.system_prompt
-                history = await MessageRepository(session).list_for_conversation(conversation_id)
+                history = await MessageRepository(session).list_for_conversation(
+                    conversation_id, limit=2 * _HISTORY_TURNS
+                )
                 messages = _to_chat_messages(history)
             async with retrieval_deadline:
                 knowledge = await KnowledgeService().retrieve_relevant_context(
                     session, bot_id, content, embedding_provider
                 )
+            context = knowledge.formatted_context
+            prompt = LLMService.format_system_prompt(system_prompt, context)
+            available = _CONTEXT_CHARACTERS - _REPLY_RESERVE - len(prompt) - len(content)
+            messages = _recent_history(messages, available)
             messages.append(UserChatMessage(role="user", content=content))
             return await llm_service.generate_response(
-                messages, system_prompt=system_prompt, retrieved_context=knowledge.formatted_context
+                messages, system_prompt=system_prompt, retrieved_context=context
             )
     except TimeoutError:
         if deadline.expired() or retrieval_deadline.expired():
             raise AIProviderError("Chat generation timed out.") from None
         raise
+
+
+def _recent_history(messages: list[ChatMessage], available: int) -> list[ChatMessage]:
+    """Keep a contiguous suffix without splitting a stored user/assistant pair."""
+    start = len(messages)
+    while start > 0:
+        index = start - 1
+        if (
+            messages[index]["role"] == "assistant"
+            and index > 0
+            and messages[index - 1]["role"] == "user"
+        ):
+            index -= 1
+        available -= sum(len(message["content"]) for message in messages[index:start])
+        if available < 0:
+            break
+        start = index
+    return messages[start:]
 
 
 def _to_chat_messages(history: list[Message]) -> list[ChatMessage]:

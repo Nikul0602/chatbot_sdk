@@ -94,7 +94,10 @@ def test_get_messages_returns_history_for_authorized_conversation(
     )
     calls: list[tuple[object, object]] = []
 
-    async def get_messages(_session: object, claims: object, requested_id: object) -> list[object]:
+    async def get_messages(
+        _session: object, claims: object, requested_id: object, **kwargs: object
+    ) -> list[object]:
+        assert kwargs == {"limit": 100, "before": None}
         calls.append((claims, requested_id))
         return [message]
 
@@ -111,6 +114,11 @@ def test_get_messages_returns_history_for_authorized_conversation(
         }
     ]
     assert calls == [(claims, conversation_id)]
+    for query in ("limit=0", "limit=201", "before=invalid"):
+        assert (
+            client.get(f"/api/v1/conversations/{conversation_id}/messages?{query}").status_code
+            == 422
+        )
 
 
 def test_get_messages_hides_cross_session_conversation(
@@ -119,7 +127,7 @@ def test_get_messages_hides_cross_session_conversation(
 ) -> None:
     client, _ = conversation_client
 
-    async def forbidden(*_args: object) -> list[object]:
+    async def forbidden(*_args: object, **_kwargs: object) -> list[object]:
         raise conversation_service.ConversationNotFoundError
 
     monkeypatch.setattr(conversations_module, "get_messages", forbidden)

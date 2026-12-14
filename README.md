@@ -166,11 +166,45 @@ All application endpoints live under `/api/v1` and return normalized `{"error":{
 | | `POST /api/v1/auth/session_token/refresh` | SDK token | Renew an active session token |
 | | `DELETE /api/v1/auth/session` | SDK token | Revoke session (deletes anonymous chat history; preserves authenticated history) |
 | **Conversations & Chat** | `POST /api/v1/conversations` | SDK token | Create a new conversation (`201`) |
-| | `GET /api/v1/conversations/{id}/messages` | SDK token | Fetch authorized conversation message history |
+| | `GET /api/v1/conversations/{id}/messages` | SDK token | Fetch one page of authorized history with optional `limit` and `before` |
 | | `POST /api/v1/conversations/{id}/messages` | SDK token | Send a message (supports `request_id` idempotency) and get `{user_message, assistant_message}` |
 | **Knowledge Management** | `GET \| POST /api/v1/bots/{bot_id}/knowledge/documents` | Operator JWT | List or upload `.txt`/`.md`/`.pdf`/`.json` documents |
 | | `GET \| PUT \| DELETE /api/v1/bots/{bot_id}/knowledge/documents/{document_id}` | Operator JWT | Inspect, replace, or delete a document |
 | | `POST /api/v1/bots/{bot_id}/knowledge/reindex` | Operator JWT | Reindex all stored documents for a bot |
+
+### Request limits and history
+
+Operator login counts attempts in separate 60-second Redis windows. The defaults
+are 10 per client IP, 5 per normalized email, and 60 per installation. Configure
+them with `LOGIN_ATTEMPTS_PER_IP`, `LOGIN_ATTEMPTS_PER_EMAIL`, and
+`LOGIN_ATTEMPTS_PER_INSTALLATION`. Only trust forwarded client addresses from
+known reverse proxies. Login and session limits return `429` with `Retry-After`
+or `503` when Redis cannot enforce the limit.
+
+Token refresh consumes the same session and installation allowance as chat.
+`ANONYMOUS_MAX_LIFETIME_SECONDS` defaults to 86,400 seconds (24 hours) and
+must be at least 900. Refresh can shorten the last token to meet this deadline.
+Anonymous sessions created before this change remain valid until their existing
+expiry and cannot renew. Authenticated sessions retain their renewal policy.
+
+Knowledge uploads and replacements require operator authentication before
+multipart parsing. The file limit is `KB_MAX_DOCUMENT_BYTES`. The entire body
+may use up to 64 KiB more for metadata and multipart framing; malformed multipart
+requests or `metadata` parts over 64 KiB return normalized `400 INVALID_REQUEST`.
+
+The widget and headless client initially load the latest 100 messages.
+`ApiClient.getMessages(id, { limit, before })` returns a chronological array.
+Choose 1–200 messages per page and pass the first message ID as `before` to
+read the next older page. An unknown or foreign cursor ID yields an empty page.
+Omit `before` to start with the newest page. Re-mounting within the same document
+preserves UI state; mounting into another `Document` creates a fresh widget
+element preserving `isOpen` and synced store messages without copying an
+unsubmitted textarea draft.
+
+Generation reads at most 20 recent turns and budgets 32,000 characters for
+the formatted instructions, knowledge, latest input, history, and a 4,000-character
+reply reserve. Older turns are dropped from the prompt only. Character counts
+approximate model capacity and cannot guarantee a provider-specific token limit.
 
 ### Host Backend & SDK Integration Flow
 

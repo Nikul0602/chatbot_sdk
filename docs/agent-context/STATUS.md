@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-13 (IST)
+Last updated: 2026-12-14 (IST)
 
 ## Implementation state
 
@@ -47,6 +47,38 @@ Phase 6.3 onward, further audit remediation, and deployment require separate
 authorization.
 
 ## Tracked work items
+
+### PRE-DEMO-001 — Harden auth, knowledge, history and the SDK before Phase 6.3
+
+- Status: All eight requested groups and review follow-up fixes implemented. Live verification pending.
+- Completed: Added refresh limits and a fixed anonymous deadline (using consistent
+  simulated timestamps during expired-session cleanup), login limits and threaded
+  bcrypt, and forward progress for oversized FAQs. Authenticated and bounded
+  knowledge uploads (including negative content-length rejection) before parsing.
+  Deferred provider setup with whitespace model fallback, locked bot writes
+  (including locked rename checks), rechecked quotas, and handled stale documents
+  and filename conflicts. Removed the unused SDK identity option, preserved widget
+  state across same-document moves while recreating cleanly across documents,
+  guarded null `defaultView` on Escape, canceled pending fetches and `token_provider`
+  calls on destroy, paged history, and bounded model input.
+- Files changed: Both example env files, backend config and security, auth,
+  knowledge and conversation routes and services, rate limiter, FAQ chunker,
+  chat and LLM services, message repository, SDK client, transport, types,
+  widget and composer, associated tests, README, implementation audit and this record.
+- Verification: Latest Windows runs passed 252 backend tests with one
+  PostgreSQL-only skip (`tests/unit/test_chat_service.py:327`), Ruff, mypy
+  (57 files), SDK `tsc --noEmit`, 91 Vitest tests, `tsup` build, `test:package`,
+  and 29 Chrome Playwright tests (`PLAYWRIGHT_CHANNEL=chrome`).
+- Remaining: Verify Redis `_LOGIN_SCRIPT` and `_REFRESH_SESSION_SCRIPT`
+  limit windows and renewal deadlines, live PostgreSQL `SELECT ... FOR UPDATE`
+  concurrent ingestion/update/delete/reindex races,
+  `uq_knowledge_documents_bot_filename` constraint translation, `(created_at, id)`
+  cursor pagination, and `tests/unit/test_chat_service.py:327` against
+  disposable services.
+- Blockers: Docker Desktop Linux engine unavailable.
+- Next action: Include those checks in the next consolidated live verification.
+  Phase 6.3 has not started.
+- Last update: 2026-12-14 (IST).
 
 ### AUDIT-015 — Make the live acceptance guide fail fast
 

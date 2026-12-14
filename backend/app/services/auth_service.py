@@ -41,14 +41,21 @@ _ACTIVE_SESSION_VALUE = "active"
 ANONYMOUS_SESSION_CLEANUP_INTERVAL_SECONDS = 60.0
 
 _REFRESH_SESSION_SCRIPT = """
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+local state = redis.call('GET', KEYS[1])
+local now = tonumber(redis.call('TIME')[1])
+local expiry = now + tonumber(ARGV[2])
+if ARGV[3] ~= '' then
+    -- An anonymous key holds its original absolute deadline. Legacy keys
+    -- without a deadline stay usable until their existing TTL, but cannot renew.
+    local deadline = tonumber(state)
+    if not deadline or deadline <= now then return 0 end
+    expiry = math.min(expiry, deadline)
+    redis.call('ZADD', KEYS[2], expiry, ARGV[3])
+elseif state ~= ARGV[1] then
     return 0
 end
-redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
-if ARGV[3] ~= '' then
-    redis.call('ZADD', KEYS[2], tonumber(ARGV[4]), ARGV[3])
-end
-return 1
+redis.call('EXPIREAT', KEYS[1], expiry)
+return expiry
 """
 
 
@@ -144,7 +151,7 @@ async def login_user(session: AsyncSession, email: str, password: str) -> str:
         user is None
         or not user.is_active
         or normalized_email != _normalize_email(str(settings.operator_email))
-        or not verify_password(password, user.hashed_password)
+        or not await asyncio.to_thread(verify_password, password, user.hashed_password)
     ):
         raise InvalidCredentialsError
     return create_platform_jwt(user.id)
@@ -185,7 +192,13 @@ async def create_session_token(
     )
 
     ttl_seconds = int(SESSION_TOKEN_LIFETIME.total_seconds())
-    expires_at = datetime.now(UTC).timestamp() + ttl_seconds
+    now = int(datetime.now(UTC).timestamp())
+    expires_at = now + ttl_seconds
+    state = (
+        str(now + get_settings().anonymous_max_lifetime_seconds)
+        if session_kind == "anonymous"
+        else _ACTIVE_SESSION_VALUE
+    )
     redis = get_redis_client()
     try:
         for _ in range(3):
@@ -193,8 +206,8 @@ async def create_session_token(
             key = session_state_key(session_kind, bot_id, session_id)
             created = await redis.set(
                 key,
-                _ACTIVE_SESSION_VALUE,
-                ex=ttl_seconds,
+                state,
+                exat=expires_at,
                 nx=True,
             )
             if created:
@@ -212,6 +225,7 @@ async def create_session_token(
                     bot_id,
                     str(session_id),
                     session_kind,
+                    max_expires_at=expires_at,
                     user_id=user_id,
                     external_user_id=external_user_id,
                     conversation_id=conversation_id,
@@ -221,7 +235,7 @@ async def create_session_token(
     raise RuntimeError("Could not allocate an SDK session.")
 
 
-async def refresh_session_token(session: AsyncSession, claims: SessionClaims) -> str:
+async def refresh_session_token(session: AsyncSession, claims: SessionClaims) -> tuple[str, int]:
     """Renew an active SDK session with the same bot, actor, and session scope."""
     try:
         await _verify_operator_bot_and_actor(
@@ -235,7 +249,6 @@ async def refresh_session_token(session: AsyncSession, claims: SessionClaims) ->
         raise SessionInactiveError from None
 
     ttl_seconds = int(SESSION_TOKEN_LIFETIME.total_seconds())
-    expires_at = datetime.now(UTC).timestamp() + ttl_seconds
     key = session_state_key(claims.session_kind, claims.bot_id, claims.session_id)
     member = (
         _expiry_member(claims.bot_id, claims.session_id)
@@ -255,7 +268,6 @@ async def refresh_session_token(session: AsyncSession, claims: SessionClaims) ->
                 _ACTIVE_SESSION_VALUE,
                 str(ttl_seconds),
                 member,
-                str(expires_at),
             ),
         )
     except RedisError as exc:
@@ -266,17 +278,20 @@ async def refresh_session_token(session: AsyncSession, claims: SessionClaims) ->
     except (TypeError, ValueError) as exc:
         raise SessionStoreUnavailable from exc
 
-    if renewed != 1:
+    remaining = min(ttl_seconds, renewed - int(datetime.now(UTC).timestamp()))
+    if remaining <= 0:
         raise SessionInactiveError
 
-    return encode_session_token(
+    token = encode_session_token(
         claims.bot_id,
         str(claims.session_id),
         claims.session_kind,
         user_id=claims.user_id,
         external_user_id=claims.external_user_id,
         conversation_id=claims.conversation_id,
+        max_expires_at=renewed,
     )
+    return token, remaining
 
 
 async def is_session_active(claims: SessionClaims) -> bool:
@@ -286,15 +301,26 @@ async def is_session_active(claims: SessionClaims) -> bool:
     )
 
 
-async def is_anonymous_session_active(bot_id: UUID, session_id: UUID) -> bool:
+async def is_anonymous_session_active(
+    bot_id: UUID, session_id: UUID, *, now_ts: float | None = None
+) -> bool:
     """Check whether an anonymous SDK token's server-side session is active."""
-    return await _is_key_active(anonymous_session_key(bot_id, session_id))
+    return await _is_key_active(anonymous_session_key(bot_id, session_id), now_ts=now_ts)
 
 
-async def _is_key_active(key: str) -> bool:
+async def _is_key_active(key: str, *, now_ts: float | None = None) -> bool:
     redis = get_redis_client()
     try:
-        return bool(await redis.get(key) == _ACTIVE_SESSION_VALUE)
+        state = await redis.get(key)
+        if state == _ACTIVE_SESSION_VALUE:
+            return True
+        current_ts = datetime.now(UTC).timestamp() if now_ts is None else now_ts
+        return (
+            key.startswith(f"{_ANONYMOUS_SESSION_KEY_PREFIX}:")
+            and isinstance(state, str)
+            and state.isdecimal()
+            and int(state) > current_ts
+        )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
 
@@ -348,7 +374,7 @@ async def cleanup_expired_anonymous_sessions(
                 continue
 
             processed_sessions.add((bot_id, session_id))
-            if await redis.get(anonymous_session_key(bot_id, session_id)) == _ACTIVE_SESSION_VALUE:
+            if await is_anonymous_session_active(bot_id, session_id, now_ts=now_ts):
                 continue
 
             deleted_conversations += await delete_anonymous_session_conversations(
@@ -365,10 +391,7 @@ async def cleanup_expired_anonymous_sessions(
             for bot_id, session_id in stale_pairs:
                 if (bot_id, session_id) in processed_sessions:
                     continue
-                if (
-                    await redis.get(anonymous_session_key(bot_id, session_id))
-                    == _ACTIVE_SESSION_VALUE
-                ):
+                if await is_anonymous_session_active(bot_id, session_id, now_ts=now_ts):
                     continue
                 deleted_conversations += await delete_anonymous_session_conversations(
                     session, bot_id, session_id

@@ -54,7 +54,7 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
     '--env', 'INSTALLATION_API_KEY=live-test-installation-key-0000000000000000',
     '--env', 'JWT_SECRET=live-test-platform-secret-0000000000000000',
     '--env', 'SESSION_TOKEN_SECRET=live-test-session-secret-00000000000000000',
-    '--env', 'ALLOWED_ORIGINS=["http://localhost:3000"]',
+    '--env', 'ALLOWED_ORIGINS=["http://localhost:3000","http://localhost:5173"]',
     '--env', 'RATE_LIMIT_SESSION_REQUESTS=30',
     '--env', 'INSTALLATION_DAILY_REQUEST_LIMIT=1000',
     '--env', 'OPENAI_API_KEY=fake-live-test-key',
@@ -164,6 +164,46 @@ saved authenticated conversation, two messages, and one chat request.
   $counts = docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d $liveTestDatabase -Atc "SELECT (SELECT count(*) FROM conversations WHERE external_session_id IS NOT NULL), (SELECT count(*) FROM conversations WHERE external_user_id = 'phase-5-visitor'), (SELECT count(*) FROM messages), (SELECT count(*) FROM chat_requests);"
   if ($counts -ne '0|1|2|1') { throw "Unexpected PostgreSQL counts: $counts" }
   $counts
+}
+```
+
+## Phase 6 demo acceptance
+
+Use the setup block with fresh disposable services. Leave localhost port 5173
+free for the demo preview host. This check uses the public SDK build, a real
+host token exchange, the running API and the deterministic provider doubles.
+It exercises recovery from an initial connection error, sending a message,
+mobile layout, End chat and rejection of the revoked session.
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $true
+  $previousLiveFlag = $env:CHATBOT_LIVE_TESTS
+  $previousPort = $env:CHATBOT_LIVE_PORT
+  $previousChannel = $env:PLAYWRIGHT_CHANNEL
+  Push-Location sdk
+  try {
+    npm.cmd ci
+    npm.cmd run build
+    npm.cmd run test:package
+    Set-Location ../demo
+    npm.cmd ci
+    npm.cmd test
+    npm.cmd run build
+    Set-Location ../sdk
+    $env:CHATBOT_LIVE_TESTS = '1'
+    $env:CHATBOT_LIVE_PORT = [string]$liveTestPort
+    $env:PLAYWRIGHT_CHANNEL = 'chrome'
+    node.exe node_modules/@playwright/test/cli.js test --config playwright.demo.config.mjs
+    $counts = docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d $liveTestDatabase -Atc "SELECT (SELECT count(*) FROM conversations), (SELECT count(*) FROM messages), (SELECT count(*) FROM chat_requests)"
+    if ($counts -ne '0|0|0') { throw "Unexpected rows after End chat ($counts)" }
+  } finally {
+    $env:CHATBOT_LIVE_TESTS = $previousLiveFlag
+    $env:CHATBOT_LIVE_PORT = $previousPort
+    $env:PLAYWRIGHT_CHANNEL = $previousChannel
+    Pop-Location
+  }
 }
 ```
 

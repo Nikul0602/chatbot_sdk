@@ -41,7 +41,7 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 - **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
 - **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
 - **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
-- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. The demo application is planned.
+- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. [Try the local demo](#5-run-the-local-demo).
 
 ---
 
@@ -121,7 +121,42 @@ and development constraints from the repository root with `uv pip compile
 backend/pyproject.toml --universal --extra dev --no-annotate --output-file
 backend/constraints.txt`. Commit the generated files with the manifest changes.
 
-### 5. Stop local services
+### 5. Run the local demo
+
+Keep the backend running and build the SDK in step 4 first. In a second
+terminal, run these commands from the repository root with Node.js 24 or newer.
+
+```sh
+cd demo
+npm ci
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) and send a message. Include
+that exact origin in the backend's `ALLOWED_ORIGINS`. Each visit starts an
+anonymous chat. **End chat** deletes its history. Reload to start another.
+Sending a message to a normally configured backend may incur provider charges.
+
+The local Vite host reads these settings from the repository root `.env`.
+Process environment variables take precedence. Restart the demo after changes.
+
+| Setting | Purpose |
+|---|---|
+| `INSTALLATION_API_KEY` | Required. Use the same server-side credential as FastAPI. |
+| `DEMO_API_ENDPOINT` | Optional loopback API origin, default `http://127.0.0.1:8000`, without `/api/v1`. |
+| `DEMO_BOT_ID` | Optional bot UUID. Defaults to the installation's startup bot. |
+
+The [browser entry](demo/src/main.ts) calls `POST /demo/session` on the same
+origin. The [host](demo/server/session.mjs) supplies the configured bot ID
+to FastAPI and returns the public API origin, bot ID and short-lived SDK token.
+Keep the installation key out of `VITE_*` variables and browser code.
+
+In `demo/`, run `npm test` for the host checks, then `npm run build` and
+`npm run preview` to test the built page after stopping the dev server.
+Both modes use localhost port 5173. Serving only the static files omits the
+session route. This host is for local development only.
+
+### 6. Stop local services
 
 When finished developing locally (retains PostgreSQL volume data):
 
@@ -310,9 +345,9 @@ npm run test:widget
 
 ### Live-stack acceptance suite
 
-The live acceptance guide covers the HTTP and headless SDK suites and the
-Phase 5 browser suite. All run against PostgreSQL/`pgvector` and Redis with
-deterministic generation and embedding providers. [Live acceptance guide](docs/guides/phase-1-to-4-live-tests.md)
+The [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md) covers
+the HTTP and headless SDK checks, Phase 5 widget and Phase 6 demo. All use
+PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
 
 ---
 
@@ -322,7 +357,7 @@ deterministic generation and embedding providers. [Live acceptance guide](docs/g
 .
 ├── backend/                # FastAPI app, Alembic migrations, KB CLI, and Python tests
 ├── sdk/                    # TypeScript SDK (@chatbot-platform/sdk), widget UI, and tests
-├── demo/                   # Host demonstration app package scaffold
+├── demo/                   # Local widget demo and server-side token exchange
 ├── docs/
 │   ├── guides/             # Setup, operator configuration, rate limits, and troubleshooting
 │   ├── agent-context/      # Architectural decisions, workflow rules, and live status

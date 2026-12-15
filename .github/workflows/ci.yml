@@ -53,6 +53,9 @@ jobs:
         run: npm run build
       - name: Verify package exports
         run: npm run test:package
-      - name: Verify the demo lockfile
+      - name: Verify the demo host and build
         working-directory: demo
-        run: npm ci
+        run: |
+          npm ci
+          npm test
+          npm run build

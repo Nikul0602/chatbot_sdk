@@ -13,7 +13,9 @@ feedback, themes, accessibility controls, and a mount and teardown API.
 
 The current migration head is `20261211_04`, which adds conversation-scoped
 chat request idempotency. Phases 6.1 and 6.2 added and verified the public
-`Chatbot` package entry point. The demo is Phase 6.3 work.
+`Chatbot` package entry point. Phase 6.3 added the local demo and passed
+live acceptance with the SDK's Vite installation. See `P6.3-DEMO-001`
+for the remaining locked-toolchain check.
 
 ## Verification evidence
 
@@ -35,18 +37,47 @@ chat request idempotency. Phases 6.1 and 6.2 added and verified the public
   measured contrast. The user heard Windows Narrator announce send progress
   and the provider error during a manual test. Other speech checks remain
   pending in `P5.6-SDK-WIDGET-ACCESSIBILITY-001`.
-- **Local tooling:** Windows Application Control blocks Psycopg's bundled
-  DLL. The Linux Docker verification path passes.
+- **Phase 6:** On 2026-12-15 the demo ran in Chrome against local FastAPI,
+  disposable Docker PostgreSQL/pgvector and Redis, and fake AI providers.
+- **Local tooling:** Earlier Windows runs encountered Psycopg DLL restrictions.
+  The Phase 6 Windows run loaded Psycopg and migrated the disposable database.
 
 ## Current stop condition
 
 Phase 1–4 automated and consolidated Docker/live-service verification passed on
 2026-12-09. Phase 5 browser and consolidated Docker verification passed on
 2026-12-13. The built Phase 6.1–6.2 API passed a clean package-consumer check.
-Phase 6.3 onward, further audit remediation, and deployment require separate
-authorization.
+The current scope is Phase 6.3. Phase 7, further audit remediation, and
+deployment require separate authorization.
 
 ## Tracked work items
+
+### P6.3-DEMO-001 — Run the public SDK against a local backend
+
+- Status: Implemented. Live acceptance passed. Locked Vite 6 check pending.
+- Completed: Added a loopback token exchange for dev and preview. The host
+  requests an anonymous session for the configured bot. The page loads
+  the public SDK package and mounts the widget. Added retry, automated
+  checks, setup instructions and demo build verification in CI.
+- Files changed: Demo Vite and TypeScript config, session middleware, package
+  scripts, HTML, browser entry, styles, session tests, SDK Playwright demo
+  config and live test, CI workflow, README, live guide and this record.
+- Verification: Three Node tests, SDK and demo type checks, builds and SDK
+  package checks passed. The demo build contained no test installation key.
+  Chrome verified dev mode at four widths from 320 to 1320 pixels. The preview
+  test passed retry, host issuance, send, reply, End chat and revoked-token
+  rejection. PostgreSQL showed zero conversations, messages and chat requests
+  afterward. Both disposable containers were removed. Local builds and browser
+  checks used Vite 5.4.21 from the SDK with TypeScript 5.9.3. After removing
+  the two temporary dependency links, Chrome also verified the built preview
+  against a mock API at all four widths.
+- Remaining: Verify the demo with its locked Vite 6.4.6 dependencies.
+- Blockers: Vite 6.4.6 was absent from the offline cache. npm returned
+  ECONNRESET and the network gateway redirected mirror requests. The
+  lockfile is unchanged.
+- Next action: Check the demo install, tests and build in the next SDK CI
+  run. Phase 7 has not started.
+- Last update: 2026-12-15 (IST).
 
 ### PRE-DEMO-001 — Harden auth, knowledge, history and the SDK before Phase 6.3
 
@@ -82,8 +113,7 @@ authorization.
 - Remaining: None for `PRE-DEMO-001` (Tier 2 hardening items `AUDIT-027`–`AUDIT-031`
   remain tracked for Phase 7).
 - Blockers: None.
-- Next action: Await user authorization to commit verification doc updates and begin
-  Phase 6.3 (`demo/`).
+- Next action: See `P6.3-DEMO-001` for the approved demo work.
 - Last update: 2026-12-15 (IST).
 
 ### AUDIT-015 — Make the live acceptance guide fail fast

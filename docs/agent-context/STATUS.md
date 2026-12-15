@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-14 (IST)
+Last updated: 2026-12-15 (IST)
 
 ## Implementation state
 
@@ -50,7 +50,8 @@ authorization.
 
 ### PRE-DEMO-001 — Harden auth, knowledge, history and the SDK before Phase 6.3
 
-- Status: All eight requested groups and review follow-up fixes implemented. Live verification pending.
+- Status: Complete. All eight requested groups, follow-up fixes, and live
+  Redis/PostgreSQL verification checks passed.
 - Completed: Added refresh limits and a fixed anonymous deadline (using consistent
   simulated timestamps during expired-session cleanup), login limits and threaded
   bcrypt, and forward progress for oversized FAQs. Authenticated and bounded
@@ -64,21 +65,26 @@ authorization.
 - Files changed: Both example env files, backend config and security, auth,
   knowledge and conversation routes and services, rate limiter, FAQ chunker,
   chat and LLM services, message repository, SDK client, transport, types,
-  widget and composer, associated tests, README, implementation audit and this record.
-- Verification: Latest Windows runs passed 252 backend tests with one
+  widget and composer, associated tests, README, DECISIONS, implementation audit,
+  and this record.
+- Verification: Windows automated runs passed 252 backend tests with one
   PostgreSQL-only skip (`tests/unit/test_chat_service.py:327`), Ruff, mypy
   (57 files), SDK `tsc --noEmit`, 91 Vitest tests, `tsup` build, `test:package`,
-  and 29 Chrome Playwright tests (`PLAYWRIGHT_CHANNEL=chrome`).
-- Remaining: Verify Redis `_LOGIN_SCRIPT` and `_REFRESH_SESSION_SCRIPT`
-  limit windows and renewal deadlines, live PostgreSQL `SELECT ... FOR UPDATE`
-  concurrent ingestion/update/delete/reindex races,
-  `uq_knowledge_documents_bot_filename` constraint translation, `(created_at, id)`
-  cursor pagination, and `tests/unit/test_chat_service.py:327` against
-  disposable services.
-- Blockers: Docker Desktop Linux engine unavailable.
-- Next action: Include those checks in the next consolidated live verification.
-  Phase 6.3 has not started.
-- Last update: 2026-12-14 (IST).
+  and 29 Chrome Playwright tests (`PLAYWRIGHT_CHANNEL=chrome`). Live verification
+  against Docker `redis:7` and a disposable migrated `pgvector/pgvector:pg16`
+  (`chatbot_live_test_*`) database passed all 20 tests in
+  `tests/unit/test_chat_service.py` (`0` skips, including
+  `test_simultaneous_first_attempts_choose_one_postgresql_lease`), live Redis
+  `_LOGIN_SCRIPT` and `_REFRESH_SESSION_SCRIPT` window/deadline checks, live
+  PostgreSQL `SELECT ... FOR UPDATE` concurrent ingestion/update/rename/delete/reindex
+  races, `uq_knowledge_documents_bot_filename` constraint translation, and
+  PostgreSQL `(created_at, id)` cursor pagination.
+- Remaining: None for `PRE-DEMO-001` (Tier 2 hardening items `AUDIT-027`–`AUDIT-031`
+  remain tracked for Phase 7).
+- Blockers: None.
+- Next action: Await user authorization to commit verification doc updates and begin
+  Phase 6.3 (`demo/`).
+- Last update: 2026-12-15 (IST).
 
 ### AUDIT-015 — Make the live acceptance guide fail fast
 

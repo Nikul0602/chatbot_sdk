@@ -7,9 +7,9 @@ Follow-up review: 2026-12-10 (IST), commit `5a321cb191cb440939a4192d80fb73a7617c
 covering the Phase 1–4 implementation, live-test guide, and remaining items from
 the technical documentation review.
 
-Remediation status was updated on 2026-12-14. See the
+Remediation status was updated on 2026-12-15. See the
 [status record](../agent-context/STATUS.md#tracked-work-items) for verification
-of AUDIT-005, AUDIT-006, AUDIT-010, AUDIT-011, AUDIT-013, AUDIT-014, and PRE-DEMO-001.
+of AUDIT-001–007, AUDIT-009–011, AUDIT-013–015, AUDIT-020, and PRE-DEMO-001.
 
 This note records the findings from the implementation review, their observed
 or likely impact, and possible solutions. The solutions are proposals, not
@@ -53,8 +53,8 @@ absence of other defects.
 | AUDIT-022 | Documentation | Historical streaming examples conflict with the v0.2 roadmap | Plan and guide review |
 | AUDIT-023 | Planned, Phase 8 | Production API container, readiness, and service security | Master plan and Compose review |
 | AUDIT-024 | Planned, Phases 6 and 8 | Package-root API, public release, and installation guide | Manifest, exports, and master plan review |
-| AUDIT-025 | High (Impl, PRE-DEMO-001) | Unthrottled session refresh & unbounded anonymous lifetime | Repro & code review; live Redis check pending |
-| AUDIT-026 | Medium (Impl, PRE-DEMO-001) | Concurrent filename conflicts raise unhandled IntegrityError (500) | Mocked concurrency check; PostgreSQL check pending |
+| AUDIT-025 | High (Fixed, PRE-DEMO-001) | Unthrottled session refresh & unbounded anonymous lifetime | Repro & code review; verified against live Redis on 2026-12-15 |
+| AUDIT-026 | Medium (Fixed, PRE-DEMO-001) | Concurrent filename conflicts raise unhandled IntegrityError (500) | Verified against live PostgreSQL on 2026-12-15 |
 | AUDIT-027 | High (Open, Tier 2) | configure_logging() JSON formatting & credential redaction unused at runtime | App init inspection |
 | AUDIT-028 | Medium (Open, Tier 2) | Anonymous session cleanup holds DB transactions open across Redis calls | Cleanup loop transaction inspection |
 | AUDIT-029 | Medium (Open, Tier 2) | Sync pypdf/text extraction blocks event loop; embedding HTTP clients lack timeouts | Code review |
@@ -77,6 +77,135 @@ The following cross-reference covers the remaining items from the
 | 19 — Repeatable installs | AUDIT-020 |
 | 20 — Health and readiness | AUDIT-021 |
 | 21 — Package and release instructions | AUDIT-024 |
+
+## Remediation checklist
+
+Each finding tracks three progressive stages matching [STATUS.md](../agent-context/STATUS.md#tracked-work-items) and the [master implementation plan](../../MASTER_IMPLEMENTATION_PLAN.md) (`Implemented` -> `Verified` via automated/focused checks -> `Live verified` against real services where applicable). Checkboxes summarize recorded status; [STATUS.md](../agent-context/STATUS.md) remains the evidence log.
+
+- **AUDIT-001** — Oversized FAQ entries can hang the API worker *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-002** — Unauthenticated uploads consume resources before rejection *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-003** — Operator login lacks throttling and blocks the event loop during bcrypt *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(Redis `_LOGIN_SCRIPT` verified against `redis:7` on 2026-12-15)*
+- **AUDIT-004** — Reindexing can overwrite a concurrent document update *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(verified against live PostgreSQL `pgvector` races on 2026-12-15)*
+- **AUDIT-005** — Failed chat requests leave partial history; retries duplicate messages *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(verified on disposable PostgreSQL 16 on 2026-12-11 and 2026-12-15)*
+- **AUDIT-006** — Database connections remain held during AI calls *(High under load)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(Linux suite on disposable PostgreSQL 16 on 2026-12-12)*
+- **AUDIT-007** — History and model input grow without bounds *(High for long conversations)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(PostgreSQL `(created_at, id)` cursor SQL verified on 2026-12-15)*
+- **AUDIT-008** — Retrieval can mix incompatible embedding models *(Medium)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-009** — Concurrent ingestion can exceed knowledge-base quotas *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(verified against live PostgreSQL `FOR UPDATE` quota races on 2026-12-15)*
+- **AUDIT-010** — SDK token-provider callbacks can wait indefinitely *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-011** — Unexpected 500 responses lack CORS headers *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-012** — Local Qwen models initialize repeatedly during requests *(Medium)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-013** — Authenticated resumption accepts a token without a conversation binding *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-014** — End chat cannot retry after a transient request failure *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified
+- **AUDIT-015** — The live-test guide can continue after a prerequisite or check fails *(Low)*
+  - [x] Implemented
+  - [x] Verified
+  - [ ] Live verified *(stubbed guide failure checks passed; full live guide run not repeated since edit)*
+- **AUDIT-016** — OpenAPI advertises a different validation error schema from the API *(Medium)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-017** — Conversation metadata and other JSON routes lack dedicated body limits *(Medium, Phase 7.5)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-018** — Bootstrap has no concurrent PostgreSQL acceptance test *(Verification gap)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-019** — CORS settings accept wildcard origins with credentials enabled *(Medium, Phase 7.5)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-020** — Fresh dependency installs can resolve different versions *(Medium)*
+  - [x] Implemented
+  - [x] Verified *(reproducible clean Linux/Windows/SDK/demo installs passed)*
+  - [ ] Live verified *(N/A — install and CI reproducibility task)*
+- **AUDIT-021** — Readiness has no overall deadline or separate liveness probe *(Medium)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-022** — Historical streaming examples conflict with the v0.2 roadmap *(Documentation)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-023** — Production API container, readiness, and service security *(Planned, Phase 8)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-024** — Package-root API, public release, and installation guide *(Phases 6.1–6.2 complete; Phase 8 planned)*
+  - [ ] Implemented *(Phases 6.1–6.2 exported; Phase 8 publishing remaining)*
+  - [x] Verified *(Phases 6.1–6.2 ESM/CJS/NodeNext and clean consumer tarball checks passed)*
+  - [ ] Live verified *(registry release pending Phase 8)*
+- **AUDIT-025** — Unthrottled session refresh & unbounded anonymous lifetime *(High)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(Redis `_REFRESH_SESSION_SCRIPT` verified against `redis:7` on 2026-12-15)*
+- **AUDIT-026** — Concurrent filename conflicts raise unhandled IntegrityError *(Medium)*
+  - [x] Implemented
+  - [x] Verified
+  - [x] Live verified *(verified against live PostgreSQL on 2026-12-15)*
+- **AUDIT-027** — `configure_logging()` JSON formatting & credential redaction unused at runtime *(High, Tier 2)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-028** — Anonymous session cleanup holds DB transactions open across Redis calls *(Medium, Tier 2)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-029** — Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts *(Medium, Tier 2)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-030** — Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows path separators in names *(Low, Tier 2)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
+- **AUDIT-031** — Chat rate limits charged before completed replay or `409` in-progress checks *(Low, Tier 2)*
+  - [ ] Implemented
+  - [ ] Verified
+  - [ ] Live verified
 
 ## AUDIT-001 — Oversized FAQ entries can hang the API worker
 
@@ -141,7 +270,7 @@ body is buffered. Preserve valid uploads and normalized error/CORS responses.
 
 ## AUDIT-003 — Operator login lacks throttling and blocks during bcrypt
 
-**Severity:** High. **Status:** Implemented. Login checks three atomic Redis counters before lookup and runs bcrypt off the event loop. Live Redis verification pending.
+**Severity:** High. **Status:** Fixed on 2026-12-15. Login checks three atomic Redis counters before lookup and runs bcrypt off the event loop; `_LOGIN_SCRIPT` verified against live `redis:7`.
 
 **Evidence and cause:** `/auth/login` does not use a request limiter. The existing
 session-based limiter cannot protect unauthenticated login attempts.
@@ -170,7 +299,7 @@ Check that concurrent password verification does not block the event loop.
 
 ## AUDIT-004 — Reindexing can overwrite a newer document update
 
-**Severity:** High. **Status:** Implemented. Reindex skips changed and deleted snapshots under the bot lock. PostgreSQL concurrency verification pending.
+**Severity:** High. **Status:** Fixed on 2026-12-15. Reindex skips changed and deleted snapshots under the bot lock; verified against concurrent PostgreSQL updates and deletions.
 
 **Evidence and cause:** `reindex_bot()` snapshots document content and metadata,
 computes embeddings, then passes that old snapshot to
@@ -354,7 +483,7 @@ mixed; and test activation and rollback of an index version.
 
 ## AUDIT-009 — Concurrent ingestion can exceed knowledge-base quotas
 
-**Severity:** Medium. **Status:** Implemented. All knowledge writes lock the bot and recheck relevant quotas before mutation. PostgreSQL concurrency verification pending.
+**Severity:** Medium. **Status:** Fixed on 2026-12-15. All knowledge writes lock the bot and recheck relevant quotas before mutation; verified against live PostgreSQL `pgvector` concurrency races.
 
 **Evidence and cause:** Document/chunk counts are checked before embedding.
 The read transaction is then rolled back, and writes proceed without reserving
@@ -790,16 +919,16 @@ is complete, including the PostgreSQL concurrency cases that mocks cannot prove.
 
 ---
 
-## Follow-up gaps still open or pending live verification (2026-12-14)
+## Follow-up gaps identified in pre-Phase 6.3 review (updated 2026-12-15)
 
-A pre-Phase 6.3 pass (`PRE-DEMO-001`) fixed the local Tier 1 code/SDK defects (`AUDIT-001`, `AUDIT-002`, `AUDIT-007` local behavior, lazy embedding setup, widget lifecycle, and `destroy()` cancellation). Only the **Tier 1 items still awaiting live Redis/PostgreSQL verification** and **Tier 2 items deferred to Phase 7** are tracked below.
+A pre-Phase 6.3 pass (`PRE-DEMO-001`) fixed the local Tier 1 code/SDK defects (`AUDIT-001`, `AUDIT-002`, `AUDIT-007`, lazy embedding setup, widget lifecycle, and `destroy()` cancellation) and verified the Redis/PostgreSQL-backed Tier 1 items below against live containers. Only the **Tier 2 items deferred to Phase 7** remain open.
 
-### Unverified Tier 1 Items Pending Live Services (Blocked by Docker Linux Engine)
+### Verified Tier 1 Live-Service Checks (Completed 2026-12-15)
 
-Local Windows automated checks (`252 passed, 1 skipped`, Ruff, mypy, SDK Vitest, `tsup`, `test:package`, and Chrome Playwright) passed on all implemented Tier 1 code. Live execution against Redis and PostgreSQL remains pending for:
-- **AUDIT-025 (Gap 1 — Unthrottled session refresh & anonymous lifetime):** *(High — Implemented in `PRE-DEMO-001`; live Redis verification pending)* — `_REFRESH_SESSION_SCRIPT` (`TIME`, `EXPIREAT`, ZSET deadline enforcement) and rate-limited refresh windows have only been exercised against `_FakeRedis`.
-- **AUDIT-026 (Gap 4 — Concurrent filename `IntegrityError` handling):** *(Medium — Implemented in `PRE-DEMO-001`; live PostgreSQL verification pending)* — `uq_knowledge_documents_bot_filename` constraint translation via `psycopg` `.diag.constraint_name` and locked rename checks need live PostgreSQL concurrency verification.
-- **Residual Tier 1 live checks from existing entries:** Live Redis `_LOGIN_SCRIPT` (`AUDIT-003`), live PostgreSQL `SELECT ... FOR UPDATE` concurrent quota/reindex races (`AUDIT-004`, `AUDIT-009`), PostgreSQL `(created_at, id)` cursor pagination (`AUDIT-007`), and `tests/unit/test_chat_service.py:327`.
+Live verification against disposable `redis:7` and migrated `pgvector/pgvector:pg16` (`chatbot_live_test_*`) containers completed all previously pending Tier 1 checks:
+- **AUDIT-025 (Gap 1 — Unthrottled session refresh & anonymous lifetime):** *(High — Fixed on 2026-12-15)* — `_REFRESH_SESSION_SCRIPT` (`TIME`, `EXPIREAT`, ZSET deadline cap, legacy `"active"` non-renewal, and expired deadline rejection) verified against live `redis:7`.
+- **AUDIT-026 (Gap 4 — Concurrent filename `IntegrityError` handling):** *(Medium — Fixed on 2026-12-15)* — Duplicate create, locked rename conflict, and `uq_knowledge_documents_bot_filename` `IntegrityError` translation verified against live PostgreSQL.
+- **Existing Tier 1 live checks:** `_LOGIN_SCRIPT` (`AUDIT-003`), PostgreSQL `SELECT ... FOR UPDATE` concurrent quota/update/reindex races (`AUDIT-004`, `AUDIT-009`), PostgreSQL `(created_at, id)` cursor pagination (`AUDIT-007`), and `tests/unit/test_chat_service.py` (`20 passed`, `0` skips, including `test_simultaneous_first_attempts_choose_one_postgresql_lease`). No Tier 1 items remain open or unverified.
 
 ### Tier 2 Hardening Gaps (Open — Planned for Phase 7 Before Phase 8)
 

@@ -3,12 +3,14 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import EmailStr, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPOSITORY_ROOT = _BACKEND_DIR.parent
+DEFAULT_BOT_ID = UUID("00000000-0000-0000-0000-000000000002")
 
 
 class Settings(BaseSettings):
@@ -41,6 +43,8 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     session_token_secret: SecretStr = Field(min_length=32)
     allowed_origins: list[str]
+    demo_replies: bool = False
+    demo_bot_id: UUID = DEFAULT_BOT_ID
     anonymous_max_lifetime_seconds: int = Field(default=86_400, ge=900)
     login_attempts_per_ip: int = Field(default=10, gt=0)
     login_attempts_per_email: int = Field(default=5, gt=0)

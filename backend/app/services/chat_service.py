@@ -13,6 +13,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.database.repositories.message_repository import MessageRepository
 from app.integrations.ai_provider import (
     AIProviderError,
@@ -168,6 +169,26 @@ async def _completed_pair(
     )
 
 
+def _demo_reply(content: str) -> str:
+    """Respond locally without echoing arbitrary input or calling providers."""
+    text = " ".join(content.casefold().split()).strip(" ,!.?👋")
+    match text:
+        case "hey" | "heyy" | "hey there":
+            return "Hey! How's it going?"
+        case "hello" | "hello there":
+            return "Hello! How can I help you?"
+        case "hi" | "hii" | "hiii" | "hi there":
+            return "Hi there! Nice to meet you."
+        case "how are you" | "how's it going":
+            return "I'm doing well, thanks! How are you?"
+        case "thanks" | "thank you":
+            return "You're welcome!"
+        case "bye" | "goodbye":
+            return "Bye! Have a great day."
+        case _:
+            return 'I\'m a demo bot. Try saying "hello" or asking "how are you?"'
+
+
 async def _generate_reply(
     session: AsyncSession,
     bot_id: UUID,
@@ -176,6 +197,10 @@ async def _generate_reply(
     llm_service: LLMService,
     embedding_provider: EmbeddingProvider | None,
 ) -> str:
+    settings = get_settings()
+    if settings.demo_replies and settings.demo_bot_id == bot_id:
+        return _demo_reply(content)
+
     deadline = asyncio.timeout(_GENERATION_TIMEOUT_SECONDS)
     retrieval_deadline = asyncio.timeout(_RETRIEVAL_TIMEOUT_SECONDS)
     try:

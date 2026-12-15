@@ -11,10 +11,13 @@ function localEndpoint(value) {
 }
 
 export function sessionMiddleware({
-  key, origin, botId = defaultBot, endpoint = "http://127.0.0.1:8000",
+  key, port, botId = defaultBot, endpoint = "http://127.0.0.1:8000",
+  useComposeApi = false,
 }, request = fetch) {
   const api = localEndpoint(endpoint);
-  const host = new URL(origin).host;
+  // Only the trusted Node host can resolve the internal Compose service.
+  const tokenApi = useComposeApi ? "http://api:8000" : api;
+  const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 
   return async (req, res, next) => {
     if (req.url !== "/demo/session") return next();
@@ -28,7 +31,8 @@ export function sessionMiddleware({
       res.setHeader("Allow", "POST");
       return reply(405, { error: "Use POST." });
     }
-    if (req.headers.host !== host || req.headers.origin !== origin) {
+    const { host, origin } = req.headers;
+    if (!hosts.has(host) || origin !== `http://${host}`) {
       return reply(403, { error: "Local demo requests only." });
     }
     if (!key || key.length < 32) {
@@ -37,7 +41,7 @@ export function sessionMiddleware({
 
     // The host chooses the bot. No client-supplied identity or endpoint is forwarded.
     try {
-      const response = await request(`${api}/api/v1/auth/session_token`, {
+      const response = await request(`${tokenApi}/api/v1/auth/session_token`, {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ bot_id: botId }),

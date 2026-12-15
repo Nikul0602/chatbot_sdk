@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!constraints.txt
+!alembic.ini
+!app/
+!app/**
+**/__pycache__/
+**/*.pyc
+**/.env*

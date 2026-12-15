@@ -48,9 +48,9 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 ## Quick Start
 
 ### Prerequisites
-- **Python 3.12+**
-- **Docker & Docker Compose** (for PostgreSQL 16 with `pgvector` and Redis 7)
-- **Node.js 24+** and **npm** (for building and testing the TypeScript SDK)
+- **Docker & Docker Compose** can run all four local services, including the demo
+- **Python 3.12+** if running the backend directly on the host
+- **Node.js 24+** and **npm** if building, testing or running the SDK demo on the host
 
 ### 1. Configure environment variables
 
@@ -68,20 +68,80 @@ Copy-Item .env.example .env
 Update `.env` with required values:
 - `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` (min 8 chars, max 72 UTF-8 bytes; required on first startup to provision the operator, and removable afterward)
 - Independent random strings (>= 32 characters) for `JWT_SECRET`, `SESSION_TOKEN_SECRET`, and `INSTALLATION_API_KEY` (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
-- `ALLOWED_ORIGINS` matching your frontend origin(s), e.g. `["http://localhost:5173"]`
-- `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
+- `ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]` for both local demo addresses
+- For generated replies, set `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
 - `EMBEDDING_PROVIDER` and matching embedding credentials if using bot knowledge bases
 
-### 2. Start PostgreSQL and Redis
+### Run the whole demo in Docker
+
+For local testing without AI credentials, set `DEMO_REPLIES=true` in the
+root `.env`. The backend answers greetings such as “hey”, “hello” and “hii”
+and returns a sample reply for other messages. This applies to all chats
+with `DEMO_BOT_ID` (the startup bot by default). Sessions, limits and history
+still work. Chat skips knowledge retrieval, embeddings and model calls.
+To switch back, configure the provider, set `DEMO_REPLIES=false` (the default)
+and restart the API with `docker compose up -d --force-recreate --no-deps --wait api`.
+
+After configuring the root `.env`, stop any host Vite process on port 5173
+with Ctrl+C. From the repository root, run one command.
+
+```sh
+docker compose up -d --build --wait demo
+```
+
+Open [http://localhost:5173](http://localhost:5173) or
+[http://127.0.0.1:5173](http://127.0.0.1:5173). This command starts
+PostgreSQL, Redis, FastAPI and the demo. FastAPI applies pending migrations to
+the existing local database. Docker builds the SDK and demo from their lockfiles
+and serves the built page after the API passes its health check. No host npm
+commands are required. Rerun the command after code changes.
+
+Use `docker compose --profile demo ps` to check all four services and
+`docker compose logs -f demo api` to follow requests. After changing the
+root `.env`, run `docker compose up -d --force-recreate --no-deps --wait api demo`.
+To stop all four while retaining the database, run `docker compose --profile demo stop`.
+
+The demo server reads `INSTALLATION_API_KEY` from a Compose secret and
+uses `http://api:8000` to request sessions. The browser receives the
+loopback API address `http://127.0.0.1:8000`. Include both demo origins
+in `ALLOWED_ORIGINS`. Sending a message can incur AI provider charges.
+
+For live editing with Vite on the host, follow steps 2–5 instead.
+
+### 2. Run the local backend
+
+#### Option A — Run FastAPI, PostgreSQL and Redis in Docker
+
+From the repository root, run the following with Docker Desktop or Docker Engine running.
+
+```sh
+docker compose up -d --build --wait api
+docker compose --profile api ps
+```
+
+The `api` service waits for PostgreSQL and Redis, applies pending Alembic
+migrations to the local `chatbot` database and starts FastAPI on
+`http://127.0.0.1:8000`. The existing PostgreSQL volume is reused.
+This route works without a host Python installation or Windows Psycopg DLLs.
+
+The container mounts the repository root `.env` read-only and uses the
+Compose service names `postgres` and `redis` for its connections. Leave the
+host URLs in `.env` unchanged. The image includes the standard backend
+dependencies. For the optional in-process Qwen model, use option B.
+
+After editing backend code, rerun the build command above. After editing
+`.env`, run `docker compose up -d --no-deps --force-recreate --wait api`
+and restart the demo. For startup errors, check `docker compose logs api`.
+Continue to step 3.
+
+#### Option B — Run FastAPI in a Python virtual environment
 
 From the repository root, start the infrastructure services and wait until both report `healthy`:
 
 ```sh
-docker compose up -d postgres redis
+docker compose up -d --wait postgres redis
 docker compose ps
 ```
-
-### 3. Install dependencies, migrate, and start the backend
 
 Create and activate a Python 3.12+ virtual environment, then install the backend package, apply Alembic migrations, and launch Uvicorn:
 
@@ -97,7 +157,7 @@ python -m app --host 127.0.0.1 --port 8000
 > - `python -m app` automatically selects a Windows-compatible `SelectorEventLoop` so Psycopg works with or without `--reload`.
 > - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra with `python -m pip install -c constraints.txt -e ".[dev,local-embeddings]"`. Packages exclusive to this extra resolve separately.
 
-Verify the running backend:
+### 3. Verify the running backend
 - Health probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond)
 - OpenAPI / Swagger UI: `http://127.0.0.1:8000/docs`
 
@@ -132,8 +192,8 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) and send a message. Include
-that exact origin in the backend's `ALLOWED_ORIGINS`. Each visit starts an
+Open [http://localhost:5173](http://localhost:5173) or
+[http://127.0.0.1:5173](http://127.0.0.1:5173) and send a message. Each visit starts an
 anonymous chat. **End chat** deletes its history. Reload to start another.
 Sending a message to a normally configured backend may incur provider charges.
 
@@ -143,7 +203,7 @@ Process environment variables take precedence. Restart the demo after changes.
 | Setting | Purpose |
 |---|---|
 | `INSTALLATION_API_KEY` | Required. Use the same server-side credential as FastAPI. |
-| `DEMO_API_ENDPOINT` | Optional loopback API origin, default `http://127.0.0.1:8000`, without `/api/v1`. |
+| `DEMO_API_ENDPOINT` | Optional for host Vite only. Defaults to `http://127.0.0.1:8000`, without `/api/v1`. |
 | `DEMO_BOT_ID` | Optional bot UUID. Defaults to the installation's startup bot. |
 
 The [browser entry](demo/src/main.ts) calls `POST /demo/session` on the same
@@ -161,7 +221,7 @@ session route. This host is for local development only.
 When finished developing locally (retains PostgreSQL volume data):
 
 ```sh
-docker compose stop postgres redis
+docker compose --profile demo stop
 ```
 
 ---
@@ -363,7 +423,7 @@ PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
 │   ├── agent-context/      # Architectural decisions, workflow rules, and live status
 │   ├── planning/           # Historical planning inputs
 │   └── reports/            # Verification and audit reports
-├── docker-compose.yml      # Local PostgreSQL 16 (pgvector) and Redis 7 services
+├── docker-compose.yml      # Local PostgreSQL, Redis, FastAPI and demo
 ├── .env.example            # Environment configuration template
 ├── requirements.txt        # Synchronized Python dependencies
 └── MASTER_IMPLEMENTATION_PLAN.md

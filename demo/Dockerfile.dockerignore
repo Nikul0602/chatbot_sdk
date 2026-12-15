@@ -1,0 +1,14 @@
+**
+!sdk/package.json
+!sdk/package-lock.json
+!sdk/tsconfig.json
+!sdk/tsup.config.ts
+!sdk/src/**
+!demo/package.json
+!demo/package-lock.json
+!demo/tsconfig.json
+!demo/index.html
+!demo/vite.config.mjs
+!demo/server/**
+!demo/src/**
+**/.env*

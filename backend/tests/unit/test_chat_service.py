@@ -77,6 +77,8 @@ async def chat_database() -> AsyncIterator[
 
 @pytest.fixture
 def provider_mocks(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    settings = SimpleNamespace(demo_replies=False, demo_bot_id=None)
+    monkeypatch.setattr(chat_service, "get_settings", lambda: settings)
     active = AsyncMock(return_value=True)
     limit = AsyncMock()
     retrieve = AsyncMock(return_value=SimpleNamespace(formatted_context="Order information."))
@@ -85,7 +87,63 @@ def provider_mocks(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(chat_service, "is_session_active", active)
     monkeypatch.setattr(chat_service, "enforce_session_request_limits", limit)
     monkeypatch.setattr(chat_service, "KnowledgeService", lambda: knowledge)
-    return SimpleNamespace(active=active, limit=limit, retrieve=retrieve, llm=llm)
+    return SimpleNamespace(
+        active=active, limit=limit, retrieve=retrieve, llm=llm, settings=settings
+    )
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("Hey!", "Hey!"),
+        ("  HELLO 👋 ", "Hello!"),
+        ("Hii", "Hi there!"),
+        ("how   are you?", "I'm doing well"),
+        ("Thanks!", "You're welcome!"),
+        ("bye", "Bye!"),
+        ("Where is my order?", "I'm a demo bot."),
+    ],
+)
+def test_demo_replies(content: str, expected: str) -> None:
+    assert chat_service._demo_reply(content).startswith(expected)
+
+
+@pytest.mark.asyncio
+async def test_demo_reply_is_saved_once_without_retrieval_or_generation(
+    chat_database, provider_mocks
+):
+    sessions, claims, conversation_id = chat_database
+    provider_mocks.settings.demo_replies = True
+    provider_mocks.settings.demo_bot_id = claims.bot_id
+    request_id = uuid4()
+    for _ in range(2):
+        async with sessions() as session:
+            await ChatService().send_message(
+                session, claims, conversation_id, "hey", provider_mocks.llm, request_id=request_id
+            )
+    async with sessions() as session:
+        history = await MessageRepository(session).list_for_conversation(conversation_id)
+        assert [(m.role, m.content) for m in history] == [
+            ("user", "hey"),
+            ("assistant", "Hey! How's it going?"),
+        ]
+    provider_mocks.limit.assert_awaited_with(claims.bot_id, claims.session_id)
+    provider_mocks.retrieve.assert_not_awaited()
+    provider_mocks.llm.generate_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_demo_mode_does_not_change_other_bots(chat_database, provider_mocks):
+    sessions, claims, conversation_id = chat_database
+    provider_mocks.settings.demo_replies = True
+    provider_mocks.settings.demo_bot_id = uuid4()
+    async with sessions() as session:
+        _, reply = await ChatService().send_message(
+            session, claims, conversation_id, "hello", provider_mocks.llm
+        )
+    assert reply.content == "It is on the way."
+    provider_mocks.retrieve.assert_awaited_once()
+    provider_mocks.llm.generate_response.assert_awaited_once()
 
 
 @pytest.mark.asyncio

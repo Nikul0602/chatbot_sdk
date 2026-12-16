@@ -1,4 +1,4 @@
-# Implementation audit: 24 findings and follow-ups
+# Implementation audit and follow-ups
 
 Original review: 2026-12-08 (IST), commit `c4b8eed3062620f160fc9d3d4a828e462c88f102`,
 covering the implemented backend and SDK through Phases 4.1 and 4.2.
@@ -7,7 +7,10 @@ Follow-up review: 2026-12-10 (IST), commit `5a321cb191cb440939a4192d80fb73a7617c
 covering the Phase 1–4 implementation, live-test guide, and remaining items from
 the technical documentation review.
 
-Remediation status was updated on 2026-12-15. See the
+Documentation review on 2026-12-16 at `9184211` updated AUDIT-022–024
+and recorded AUDIT-032. Findings below describe the issues as originally
+observed. Use the [remediation checklist](#remediation-checklist) for current
+disposition. See the
 [status record](../agent-context/STATUS.md#tracked-work-items) for verification
 of AUDIT-001–007, AUDIT-009–011, AUDIT-013–015, AUDIT-020, and PRE-DEMO-001.
 
@@ -50,7 +53,7 @@ absence of other defects.
 | AUDIT-019 | Medium | CORS settings accept wildcard origins with credentials enabled | Settings check and middleware review |
 | AUDIT-020 | Medium | Fresh dependency installs can resolve different versions | Manifest and CI review |
 | AUDIT-021 | Medium | Readiness has no overall deadline or separate liveness probe | Health endpoint and client review |
-| AUDIT-022 | Documentation | Historical streaming examples conflict with the v0.2 roadmap | Plan and guide review |
+| AUDIT-022 | Documentation (resolved) | Historical streaming examples conflict with the v0.2 roadmap | Plan and guide review |
 | AUDIT-023 | Planned, Phase 8 | Production API container, readiness, and service security | Master plan and Compose review |
 | AUDIT-024 | Planned, Phases 6 and 8 | Package-root API, public release, and installation guide | Manifest, exports, and master plan review |
 | AUDIT-025 | High (Fixed, PRE-DEMO-001) | Unthrottled session refresh & unbounded anonymous lifetime | Repro & code review; verified against live Redis on 2026-12-15 |
@@ -60,6 +63,7 @@ absence of other defects.
 | AUDIT-029 | Medium (Open, Tier 2) | Sync pypdf/text extraction blocks event loop; embedding HTTP clients lack timeouts | Code review |
 | AUDIT-030 | Low (Open, Tier 2) | Blank EMBEDDING_MODEL bypasses fallback in adapters; Windows path separators in names | Config/chunker reproduction |
 | AUDIT-031 | Low (Open, Tier 2) | Chat rate limits charged before completed replay or 409 in-progress checks | ChatService flow review |
+| AUDIT-032 | Verification blocker | Phase 1–4 backend check expects the old schema | Runner and migrations compared on 2026-12-16 |
 
 The following cross-reference covers the remaining items from the
 [Technical Documentation Issues Report](TECHNICAL_DOCUMENTATION_ISSUES_REPORT.md).
@@ -167,16 +171,17 @@ Each finding tracks three progressive stages matching [STATUS.md](../agent-conte
   - [ ] Verified
   - [ ] Live verified
 - **AUDIT-022** — Historical streaming examples conflict with the v0.2 roadmap *(Documentation)*
-  - [ ] Implemented
-  - [ ] Verified
-  - [ ] Live verified
+  - [x] Marked the historical route and example as v0.2 proposals.
+  - [x] Verified against the current API contract and roadmap. No runtime change.
 - **AUDIT-023** — Production API container, readiness, and service security *(Planned, Phase 8)*
-  - [ ] Implemented
+  - [x] Verified the local API image and Compose startup in `LOCAL-API-001`.
+  - [ ] Implemented for production
   - [ ] Verified
   - [ ] Live verified
 - **AUDIT-024** — Package-root API, public release, and installation guide *(Phases 6.1–6.2 complete; Phase 8 planned)*
   - [ ] Implemented *(Phases 6.1–6.2 exported; Phase 8 publishing remaining)*
   - [x] Verified *(Phases 6.1–6.2 ESM/CJS/NodeNext and clean consumer tarball checks passed)*
+  - [x] Verified the local demo with the private package in Phase 6.3.
   - [ ] Live verified *(registry release pending Phase 8)*
 - **AUDIT-025** — Unthrottled session refresh & unbounded anonymous lifetime *(High)*
   - [x] Implemented
@@ -206,6 +211,9 @@ Each finding tracks three progressive stages matching [STATUS.md](../agent-conte
   - [ ] Implemented
   - [ ] Verified
   - [ ] Live verified
+- **AUDIT-032** — Phase 1–4 backend runner schema assertions *(Verification blocker)*
+  - [ ] Align the assertions with the current migration and table set.
+  - [ ] Verify the backend and headless SDK flow on a fresh disposable stack.
 
 ## AUDIT-001 — Oversized FAQ entries can hang the API worker
 
@@ -825,33 +833,28 @@ If a liveness probe is added, confirm it can respond during a dependency outage.
 
 ## AUDIT-022 — Historical streaming examples conflict with the v0.2 roadmap
 
-**Status:** Documentation follow-up. Streaming remains scheduled for v0.2.
-
-The master plan places SSE after the MVP, while the historical Python guide
-still shows a streaming endpoint and a partial protocol. Mark the example as
-future work. When streaming is implemented, document authorization, event and
-error formats, cancellation, and when messages become durable.
-[Historical example](../planning/PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md#L543),
-[Roadmap](../../MASTER_IMPLEMENTATION_PLAN.md#L926).
+**Status** — Resolved in documentation on 2026-12-16. The historical
+[route list](../planning/PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md#9-api-design)
+and [example](../planning/PYTHON_CHATBOT_PROJECT_STRUCTURE_GUIDE.md#stream-a-response)
+now mark streaming as future work. The [current contract](../../MASTER_IMPLEMENTATION_PLAN.md#api-contract)
+returns a complete pair. SSE remains on the [v0.2 roadmap](../../MASTER_IMPLEMENTATION_PLAN.md#future-roadmap).
 
 ## AUDIT-023 — Production API container, readiness, and service security
 
-**Status:** Planned in Phase 8.
+**Status** — Local API and demo verified. Production work remains in Phase 8.
 
-Local Compose runs PostgreSQL and Redis on loopback with health checks. The
-local guide applies migrations explicitly before starting FastAPI and labels
-Compose credentials as development-only. The phase for production deployment
-still needs the API image and service, migration and readiness procedures, and
-documentation for production secrets, network access, and managed database
-and Redis settings. Verify the startup and migration sequence in the selected
-deployment environment.
-[Compose configuration](../../docker-compose.yml),
-[Local setup guide](../guides/postgresql-redis-docker-setup.md#L101),
-[Phase 8.1](../../MASTER_IMPLEMENTATION_PLAN.md#L869).
+The [multi-stage image](../../backend/Dockerfile) runs as a non-root user.
+[Compose](../../docker-compose.yml) waits for PostgreSQL and Redis, migrates
+the database and starts FastAPI. The optional demo waits for API health.
+All published ports bind to loopback. [Local setup](../guides/local-development-commands.md)
+uses development credentials for the data services. Production deployment
+still requires secret management, network and service isolation, migration
+and readiness checks in the target environment. See [Phase 8.1](../../MASTER_IMPLEMENTATION_PLAN.md#81-backend-deployment).
 
 ## AUDIT-024 — Package-root API, public release, and installation guide
 
-**Status:** Phases 6.1 and 6.2 complete on 2026-12-13. Phase 8 planned.
+**Status** — Phases 6.1–6.3 locally verified. The [demo](../../demo/src/main.ts)
+imports the private package root. Public release remains in Phase 8.
 
 `@chatbot-platform/sdk` exports `Chatbot`, `ApiClient`, and the shared types
 from its package root. A clean consumer installed the packed SDK and verified
@@ -860,6 +863,24 @@ Phase 8 covers publishing, installation guidance, and registry verification.
 [Package manifest](../../sdk/package.json), [Package exports](../../sdk/src/index.ts),
 [Phase 6.1](../../MASTER_IMPLEMENTATION_PLAN.md#61-package-exports-indexts),
 [Phase 8.2](../../MASTER_IMPLEMENTATION_PLAN.md#82-sdk-publishing).
+
+## AUDIT-032 — Phase 1–4 live runner expects the previous schema
+
+**Status** — Open. Identified by source comparison on 2026-12-16. No new
+live run was performed during the documentation review.
+
+The [backend check](../../backend/tests/live/phase_1_to_4.py#L182) asserts
+`20261203_03` and seven public tables. The [chat request migration](../../backend/app/migrations/versions/20261211_04_add_chat_requests.py)
+adds `chat_requests`. A fresh migration now produces seven application tables
+plus `alembic_version`. Running `check` after `upgrade head` stops at the
+revision assertion before reaching the headless SDK checks. Phase 5 and 6
+browser tests use `serve` separately.
+
+Compare the installed revision to the Alembic head and check the expected
+application tables by name. Verify the revised runner with disposable data
+using the [live guide](../guides/phase-1-to-4-live-tests.md). Keep the
+[December 9 result](PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md) scoped to
+its original revision.
 
 ## Verification recorded during the original audit
 
@@ -890,7 +911,9 @@ generated OpenAPI, and CORS settings. The remaining items are cross-referenced
 above. The [Phase 1–4 live verification report](PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
 records the separate local acceptance run.
 
-## Suggested remediation sequence
+## Original suggested remediation sequence
+
+This sequence records the original recommendations. See the [checklist](#remediation-checklist) for later progress.
 
 1. Fix AUDIT-001, then close the pre-authentication resource and login gaps in
    AUDIT-002 and AUDIT-003.
@@ -921,7 +944,7 @@ is complete, including the PostgreSQL concurrency cases that mocks cannot prove.
 
 ## Follow-up gaps identified in pre-Phase 6.3 review (updated 2026-12-15)
 
-A pre-Phase 6.3 pass (`PRE-DEMO-001`) fixed the local Tier 1 code/SDK defects (`AUDIT-001`, `AUDIT-002`, `AUDIT-007`, lazy embedding setup, widget lifecycle, and `destroy()` cancellation) and verified the Redis/PostgreSQL-backed Tier 1 items below against live containers. Only the **Tier 2 items deferred to Phase 7** remain open.
+A pre-Phase 6.3 pass (`PRE-DEMO-001`) fixed the local Tier 1 code/SDK defects (`AUDIT-001`, `AUDIT-002`, `AUDIT-007`, lazy embedding setup, widget lifecycle, and `destroy()` cancellation) and verified the Redis/PostgreSQL-backed Tier 1 items below against live containers. Within that review, the five Tier 2 items below remain open. The [full checklist](#remediation-checklist) also covers findings from other reviews.
 
 ### Verified Tier 1 Live-Service Checks (Completed 2026-12-15)
 

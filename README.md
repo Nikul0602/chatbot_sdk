@@ -47,6 +47,9 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 
 ## Quick Start
 
+For a copyable Windows workflow, use the [PowerShell guide](docs/guides/local-development-commands.md).
+For the shortest path, configure the root `.env` and [run the whole demo in Docker](#run-the-whole-demo-in-docker).
+
 ### Prerequisites
 - **Docker & Docker Compose** can run all four local services, including the demo
 - **Python 3.12+** if running the backend directly on the host
@@ -54,19 +57,24 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 
 ### 1. Configure environment variables
 
-Copy [`.env.example`](.env.example) to `.env` at the repository root (the backend loads settings from root `.env` and `backend/.env`):
+Create the root `.env` from [`.env.example`](.env.example) if it is missing.
+Edit an existing file in place. Host Python also reads `backend/.env`. The
+Compose API mounts only the root file.
 
 ```sh
-cp .env.example .env
+test -e .env || cp .env.example .env
 ```
 
 ```powershell
 # Windows PowerShell
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
 ```
 
-Update `.env` with required values:
-- `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` (min 8 chars, max 72 UTF-8 bytes; required on first startup to provision the operator, and removable afterward)
+Set the following values in `.env`. Uncomment the bootstrap password and installation key on first setup.
+
+- `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` (8 or more characters, at most 72 UTF-8 bytes). Remove only the bootstrap password after the operator is provisioned.
 - Independent random strings (>= 32 characters) for `JWT_SECRET`, `SESSION_TOKEN_SECRET`, and `INSTALLATION_API_KEY` (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
 - `ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]` for both local demo addresses
 - For generated replies, set `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
@@ -104,7 +112,9 @@ To stop all four while retaining the database, run `docker compose --profile dem
 The demo server reads `INSTALLATION_API_KEY` from a Compose secret and
 uses `http://api:8000` to request sessions. The browser receives the
 loopback API address `http://127.0.0.1:8000`. Include both demo origins
-in `ALLOWED_ORIGINS`. Sending a message can incur AI provider charges.
+in `ALLOWED_ORIGINS`. With sample replies enabled, send `hello` and expect
+`Hello! How can I help you?`. Use **End chat** to delete the anonymous chat.
+With normal replies enabled, sending a message can incur provider charges.
 
 For live editing with Vite on the host, follow steps 2–5 instead.
 
@@ -163,7 +173,7 @@ python -m app --host 127.0.0.1 --port 8000
 
 ### 4. Build the TypeScript SDK
 
-From `sdk/`:
+From the repository root in a second terminal, build the local package.
 
 ```sh
 cd sdk
@@ -183,8 +193,7 @@ backend/constraints.txt`. Commit the generated files with the manifest changes.
 
 ### 5. Run the local demo
 
-Keep the backend running and build the SDK in step 4 first. In a second
-terminal, run these commands from the repository root with Node.js 24 or newer.
+Keep the backend running. After step 4, start a terminal at the repository root with Node.js 24 or newer.
 
 ```sh
 cd demo
@@ -204,7 +213,7 @@ Process environment variables take precedence. Restart the demo after changes.
 |---|---|
 | `INSTALLATION_API_KEY` | Required. Use the same server-side credential as FastAPI. |
 | `DEMO_API_ENDPOINT` | Optional for host Vite only. Defaults to `http://127.0.0.1:8000`, without `/api/v1`. |
-| `DEMO_BOT_ID` | Optional bot UUID. Defaults to the installation's startup bot. |
+| `DEMO_BOT_ID` | Optional UUID of an existing operator-owned bot. Defaults to the startup bot. Changing this setting does not create a bot. |
 
 The [browser entry](demo/src/main.ts) calls `POST /demo/session` on the same
 origin. The [host](demo/server/session.mjs) supplies the configured bot ID
@@ -276,7 +285,12 @@ them with `LOGIN_ATTEMPTS_PER_IP`, `LOGIN_ATTEMPTS_PER_EMAIL`, and
 known reverse proxies. Login and session limits return `429` with `Retry-After`
 or `503` when Redis cannot enforce the limit.
 
-Token refresh consumes the same session and installation allowance as chat.
+Conversation creation, history reads, sends and token refresh share the same
+session and installation limits. Sends consume allowance before the API
+checks for a duplicate request. To retry safely, reuse the UUID and content
+for the same conversation with `client.sendMessage(id, content, requestId)`
+or `bot.send_message(content, requestId)`. The widget reuses the ID on Retry.
+
 `ANONYMOUS_MAX_LIFETIME_SECONDS` defaults to 86,400 seconds (24 hours) and
 must be at least 900. Refresh can shorten the last token to meet this deadline.
 Anonymous sessions created before this change remain valid until their existing
@@ -354,7 +368,7 @@ bot.open();
 The widget starts collapsed unless you set `initially_open: true`. Use
 `open()`, `close()`, or `toggle()` to control the panel. Closing it preserves
 the conversation. Use `destroy()` when removing the widget to release SDK
-listeners. To end the session, use the widget's **End chat** button or await
+listeners and cancel pending requests. To end the session, use the widget's **End chat** button or await
 `bot.end_session()`.
 
 ### Widget theme
@@ -403,11 +417,26 @@ npm exec playwright install chromium   # or set PLAYWRIGHT_CHANNEL=chrome
 npm run test:widget
 ```
 
+### Demo checks (`demo/`)
+
+After building the SDK, run these from the repository root. The build runs
+the TypeScript check before Vite bundles the page.
+
+```sh
+cd demo
+npm ci
+npm test
+npm run build
+```
+
 ### Live-stack acceptance suite
 
 The [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md) covers
 the HTTP and headless SDK checks, Phase 5 widget and Phase 6 demo. All use
 PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
+The Phase 1–4 backend check still expects the previous migration and table
+count. See [AUDIT-032](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema)
+before rerunning it. The Phase 5 and 6 browser flows run independently.
 
 ---
 
@@ -430,6 +459,10 @@ PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
 ```
 
 ### Further Reading
+- [Repository map](project-structure.md)
+- [Local development commands](docs/guides/local-development-commands.md)
+- [Knowledge base checks](docs/guides/phase-3.3-testing-guide.md)
+- [Audit and verification reports](docs/reports/README.md)
 - [Docker PostgreSQL & Redis setup](docs/guides/postgresql-redis-docker-setup.md)
 - [Operator setup & key rotation guide](docs/guides/phase-2.11-operator-setup.md)
 - [Rate limiting reference](docs/guides/phase-2.12-rate-limiting.md)

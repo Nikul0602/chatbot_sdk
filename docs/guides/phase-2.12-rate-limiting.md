@@ -5,7 +5,7 @@ Phase 2.12 adds two backend request guardrails to the chatbot platform:
 1. A per-session sliding-window limit.
 2. An installation-wide daily request limit.
 
-Both limits are enforced by Redis for the same conversation requests. They
+Redis applies both limits to conversation requests and token refresh. They
 are platform guardrails and do not represent provider-issued quotas, tokens,
 prices, or account balances.
 
@@ -68,10 +68,13 @@ The repository examples contain the following values:
 | `RATE_LIMIT_SESSION_REQUESTS` | `25` | Maximum accepted requests in one session window |
 | `RATE_LIMIT_SESSION_WINDOW_SECONDS` | `60` | Session sliding-window duration |
 | `INSTALLATION_DAILY_REQUEST_LIMIT` | `15000` | Maximum accepted session requests for the installation in one UTC day |
+| `LOGIN_ATTEMPTS_PER_IP` | `10` | Login attempts per client IP per 60 seconds |
+| `LOGIN_ATTEMPTS_PER_EMAIL` | `5` | Login attempts per normalized email per 60 seconds |
+| `LOGIN_ATTEMPTS_PER_INSTALLATION` | `60` | Installation-wide login attempts per 60 seconds |
+| `ANONYMOUS_MAX_LIFETIME_SECONDS` | `86400` | Fixed anonymous deadline from issuance, minimum 900 seconds |
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Redis connection used for counters and temporary session state |
 
-The values must be positive integers. Pydantic settings use `gt=0` validation
-for all three rate-limit values.
+All request and login limits must be positive integers.
 
 Example:
 
@@ -82,7 +85,7 @@ RATE_LIMIT_SESSION_WINDOW_SECONDS=60
 INSTALLATION_DAILY_REQUEST_LIMIT=15000
 ```
 
-Changing the environment values changes the next runtime decision. Existing
+Restart the API to load changes. Existing
 Redis session and installation counters are not rewritten when settings change.
 
 ## Atomic Redis enforcement
@@ -113,43 +116,35 @@ the durable source of truth.
 
 ## Request flow
 
-The FastAPI dependency
-[backend/app/api/dependencies.py](../../backend/app/api/dependencies.py)
-is the enforcement point for protected SDK conversation requests:
+The API verifies SDK tokens and checks active session state in Redis.
+Signed bot and session IDs determine the shared allowance for anonymous
+and authenticated visitors.
 
-1. `get_session_claims` verifies the SDK bearer token.
-2. For an anonymous session, it confirms the session remains active in Redis.
-3. `get_rate_limited_session_claims` calls the rate-limit service using the
-   verified `bot_id` and `session_id`.
-4. A successful check allows the route to run.
-5. A failure produces a public HTTP error response and is not passed to the
-   conversation service.
+| Endpoint | Enforcement |
+|---|---|
+| `POST /api/v1/conversations` | `get_rate_limited_session_claims` |
+| `GET /api/v1/conversations/{id}/messages` | Same dependency for every page |
+| `POST /api/v1/auth/session_token/refresh` | Same dependency before renewal |
+| `POST /api/v1/conversations/{id}/messages` | `ChatService` after access checks and before checking the request ID |
 
-The limit is currently applied to:
+The [chat service](../../backend/app/services/chat_service.py) charges
+replays and in-progress retries as well as new sends. Sample replies follow
+these same checks. Anonymous refresh preserves the original deadline and
+can shorten the final 15-minute token. See the [session dependencies](../../backend/app/api/dependencies.py).
 
-- `POST /api/v1/conversations`
-- `GET /api/v1/conversations/{conversation_id}/messages`
+### Operator login
 
-The route module is
-[backend/app/api/v1/conversations.py](../../backend/app/api/v1/conversations.py).
-Client-supplied bot IDs or external identities do not control the limiter.
-
-For either endpoint, the limiter uses the signed session claims:
-
-```text
-bot_id:    verified by the SDK token
-session_id: verified by the SDK token
-```
-
-Authenticated and anonymous session claims can use the same endpoint-level
-dependency. Anonymous claims additionally require an active server-side
-session.
+`POST /api/v1/auth/login` uses a separate atomic Redis script. It checks
+three fixed 60-second windows before password verification runs in a worker
+thread. Keys use hashes of the client IP and trimmed, case-folded email.
+Only trust forwarded addresses from configured proxies. If any window is
+full, the request is rejected without incrementing the others.
 
 ## HTTP responses
 
 ### Limit reached
 
-When a session or installation limit is reached, the API returns HTTP 429:
+When a login, session or installation limit is reached, the API returns HTTP 429:
 
 ```http
 HTTP/1.1 429 Too Many Requests
@@ -176,6 +171,7 @@ the session or installation limit caused the rejection.
 
 - For a session limit, it is based on the oldest active window entry.
 - For the installation limit, it is the remaining seconds until midnight UTC.
+- For login, it is the longest remaining TTL among exhausted windows.
 - The service normalizes a minimum response value of one second.
 
 ### Redis unavailable
@@ -254,9 +250,10 @@ Observed Phase 2.12 verification:
 - `mypy app`: passed with no issues in 39 application source files.
 - `git diff --check`: passed.
 
-The Lua script's Redis execution was not tested against Docker Redis during
-the implementation turn. The automated suite used a mocked Redis client. A
-live Redis Lua smoke check remains a pre-deployment validation step.
+The [December 9 acceptance run](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
+covered atomic limits against real Redis. The later `PRE-DEMO-001` checks
+verified login windows and the anonymous refresh deadline against Redis 7.
+See the [status record](../agent-context/STATUS.md) for the separate runs.
 
 ## Deployment checklist
 
@@ -265,9 +262,9 @@ Before production deployment:
 1. Configure `REDIS_URL` for a durable, reachable Redis deployment.
 2. Configure Redis authentication and TLS where required by the deployment
    environment.
-3. Set and review all three platform guardrail values.
+3. Review SDK limits, anonymous lifetime and the three login caps.
 4. Run a live Lua limiter smoke test under Redis.
-5. Verify 429 `Retry-After` behavior for both limit scopes.
+5. Verify 429 `Retry-After` behavior for login, session and installation limits.
 6. Verify Redis outage behavior returns 503 and not an unprotected success.
 7. Revisit guardrail values after selecting provider integration and account
    limits.

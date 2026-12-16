@@ -1,5 +1,9 @@
 # Chatbot SDK Implementation Discussion Summary
 
+> Historical planning input. Use the [master plan](../../MASTER_IMPLEMENTATION_PLAN.md)
+> for current scope, the [README](../../README.md) for setup and the
+> [status record](../agent-context/STATUS.md) for implementation evidence.
+
 ## Purpose
 
 This document records the project, architecture, documentation, dependency, and

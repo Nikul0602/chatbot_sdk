@@ -32,7 +32,7 @@
   knowledge base; retrieval must never cross bot boundaries.
 - **Operator management path (decided 2026-11-29):** Provide both a protected
   operator HTTP API (`/api/v1/bots/{bot_id}/knowledge/...`, authenticated via
-  the operator platform JWT `get_current_platform_user` and verified against
+  the operator platform JWT via `get_operator_user` and verified against
   `OPERATOR_EMAIL` and `Bot.owner_id`) and a thin local CLI (`python -m app.kb`)
   sharing the same backend service. SDK session tokens and installation keys are
   rejected on knowledge-management routes.
@@ -63,17 +63,19 @@
   characters, 200 PDF pages, 200 documents per bot, and 10,000 chunks per bot.
 - **Chunking, retrieval & no-match behavior (decided 2026-11-29):** Use
   structure-aware chunking (~1,200 chars, max 1,800, 200 overlap) preserving
-  heading breadcrumbs, PDF page numbers, and intact FAQ Q&A pairs. Retrieve up
+  heading breadcrumbs, PDF page numbers and FAQ pairs that fit the limit.
+  Oversized FAQ pairs are split without overlap. Retrieve up
   to `top_k=5` chunks with cosine similarity `>= 0.30` capped at `6,000`
   context characters, framed with source headers as untrusted reference data. On
   no-match, call the LLM with empty KB context and a strict grounding prompt
   that keeps conversational replies natural while forbidding fabricated facts.
 - **Update, delete & reindex semantics (decided 2026-11-29):** Compute all
   embeddings before opening DB write transactions so failed ingestion leaves no
-  partial records and failed updates preserve prior indexed chunks. Identical
-  `content_sha256` + metadata + model updates are idempotent no-ops. Deletion
+  partial records and failed updates preserve prior indexed chunks. Matching
+  filename, `content_sha256`, metadata and model allow a no-op. Deletion
   cascades chunks (`204`). Reindex reads stored `raw_content` per document in
-  independent transactions and reports per-document successes/failures.
+  independent transactions. Bot writes serialize under a short row lock.
+  Reindex skips documents changed or removed since its snapshot.
 
 ## AI providers and credentials
 
@@ -226,3 +228,17 @@
   textarea drafts across `Document` realms. The widget loads the newest 100
   messages by default while `ApiClient.getMessages(id, { limit, before })`
   exposes cursor pagination for older history.
+
+## Local demo and sample replies (2026-12-15)
+
+- The optional Compose profiles run the API and the demo on loopback. The
+  API applies migrations on startup. The demo runs a Vite server in both
+  development and preview so `POST /demo/session` stays on the page's origin.
+- The demo server checks the host and origin together. It requests anonymous
+  sessions for `DEMO_BOT_ID` using a server-side installation key. The browser
+  cannot choose a user or supply a different bot to the exchange.
+- `DEMO_REPLIES` defaults to `false`. When enabled, it changes reply generation
+  for every chat with the configured bot, including clients outside the demo.
+  Authorization, limits, idempotency and message persistence still apply. The
+  [live suite](../guides/phase-1-to-4-live-tests.md) disables sample replies
+  to exercise the provider path with test doubles.

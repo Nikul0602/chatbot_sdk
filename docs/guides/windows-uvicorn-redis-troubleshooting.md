@@ -1,8 +1,20 @@
 # Windows Local Development Troubleshooting (Uvicorn, Psycopg, and Redis)
 
-This guide documents two Windows-specific issues when running the FastAPI backend locally against Dockerized PostgreSQL and Redis, the code fixes now built into the backend, and the recommended commands.
+## When Windows blocks a Psycopg DLL
 
----
+If Application Control blocks the native driver, changing the event loop
+will leave that restriction in place. Use the [Docker setup](local-development-commands.md)
+with a configured root `.env`. From the repository root run the following.
+
+```powershell
+docker compose up -d --build --wait api
+docker compose --profile api ps
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/health'
+```
+
+The API runs in Linux and applies migrations before startup. Use `demo` as
+the build target to include the browser app. The remaining sections address
+a backend running directly on Windows.
 
 ## 1. `psycopg.InterfaceError: Psycopg cannot use the 'ProactorEventLoop'`
 

@@ -1,5 +1,9 @@
 # Production-Ready Python Chatbot Platform
 
+> Historical planning input. Use the [master plan](../../MASTER_IMPLEMENTATION_PLAN.md)
+> for current scope, the [README](../../README.md) for setup and the
+> [status record](../agent-context/STATUS.md) for implementation evidence.
+
 ## Project Structure and Architecture Guide
 
 ## 1. Purpose
@@ -467,7 +471,9 @@ Do not modify production database tables manually without creating a correspondi
 
 ## 9. API Design
 
-Use versioned API routes from the beginning.
+This proposed route list includes `/messages/stream` for v0.2. The MVP
+returns the complete message pair from the non-streaming endpoint. See the
+[current API contract](../../MASTER_IMPLEMENTATION_PLAN.md#api-contract).
 
 ```text
 /api/v1/health
@@ -541,6 +547,9 @@ Response:
 ```
 
 ### Stream a response
+
+> Future v0.2 example. The current API and SDK do not implement this route
+> or Server-Sent Events. See the [roadmap](../../MASTER_IMPLEMENTATION_PLAN.md#future-roadmap).
 
 ```http
 POST /api/v1/conversations/conv_123/messages/stream

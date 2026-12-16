@@ -9,11 +9,11 @@ Reviewed every tracked project file relevant to the implementation documentation
 - `MVP_REMAINING_ISSUES_REPORT.md`
 - `.gitignore`
 
-The repository currently contains documentation only. The backend, SDK, demo,
-Dockerfile, Compose file, migrations, tests, CI workflow, and README files shown
-in the plans do not exist in the current tree. Findings below are therefore
-documentation defects and implementation blockers, not claims about unobserved
-source code.
+At the time of this review only the planning documents were available.
+The original findings below describe those proposals. The repository now
+includes the backend, SDK, local demo, Compose profiles, migrations and CI.
+For current findings and their disposition, see the [audit cross-reference](IMPLEMENTATION_AUDIT_2026-12-08.md#findings-at-a-glance)
+and [verification record](../agent-context/STATUS.md).
 
 Severity:
 

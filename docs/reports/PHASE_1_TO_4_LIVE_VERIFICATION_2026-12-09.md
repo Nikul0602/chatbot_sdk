@@ -1,5 +1,10 @@
 # Phase 1–4 verification — 2026-12-09 (IST)
 
+This report preserves the December 9 results at migration `20261203_03`.
+For the current schema and the prerequisite for rerunning these checks, see
+the [live guide](../guides/phase-1-to-4-live-tests.md) and `AUDIT-032` in
+the [implementation audit](IMPLEMENTATION_AUDIT_2026-12-08.md).
+
 Scope: the implemented repository/contracts, backend foundation, knowledge/chat
 flow, and headless SDK. No Phase 5 implementation, audit remediation, deployment,
 commit, or push is included.

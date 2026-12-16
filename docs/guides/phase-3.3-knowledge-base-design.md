@@ -1,14 +1,12 @@
-# Phase 3.3 — Knowledge-Base Design Plan
+# Phase 3.3 — Knowledge base design and implementation
 
-> [!NOTE]
-> Design decisions recorded on **2026-11-29 (IST)** and approved before any implementation.
-> Implementation begins only after Phase 3.1 (AI provider adapter) and Phase 3.2 (LLM service) are complete and approved.
-
----
+The November 29 design is implemented. See the [verification guide](phase-3.3-testing-guide.md)
+for focused checks and [implementation status](../agent-context/STATUS.md)
+for PostgreSQL, Redis and provider-double results.
 
 ## Overview
 
-Each bot has an operator-managed, isolated knowledge base. When a user sends a message, the backend retrieves relevant content **only from that bot's knowledge base** and passes it to the LLM as grounding context. Retrieval must never cross bot boundaries.
+Each bot has an operator-managed, isolated knowledge base. For provider-generated replies, the backend retrieves relevant content **only from that bot's knowledge base** and passes it to the LLM as grounding context. The local sample mode (`DEMO_REPLIES=true`) skips retrieval for the selected bot.
 
 ```mermaid
 flowchart TD
@@ -17,7 +15,7 @@ flowchart TD
     B -->|"Transactional write"| D[("PostgreSQL\nknowledge_documents\nknowledge_chunks + pgvector")]
     E["SDK Visitor"] -->|"POST /conversations/{id}/messages"| F["Chat Service"]
     F -->|"Embed query"| C
-    F -->|"cosine similarity search\n(bot_id-scoped HNSW index)"| D
+    F -->|"cosine similarity search\n(HNSW index with bot_id filter)"| D
     D -->|"top_k=5 chunks ≥ 0.30"| G["LLM Service"]
     G -->|"grounded response"| F
 ```
@@ -28,7 +26,7 @@ flowchart TD
 
 | Access method | Detail |
 |---|---|
-| **HTTP API** | `POST/PUT/DELETE /api/v1/bots/{bot_id}/knowledge/...` authenticated with the operator platform JWT (`get_current_platform_user`), verified against `OPERATOR_EMAIL` and `Bot.owner_id`. |
+| **HTTP API** | `GET/POST/PUT/DELETE /api/v1/bots/{bot_id}/knowledge/...` authenticated with the operator platform JWT (`get_operator_user`), verified against `OPERATOR_EMAIL` and `Bot.owner_id`. |
 | **Local CLI** | `python -m app.kb` sharing the same backend service layer as the HTTP API. |
 | **Rejected callers** | SDK session tokens and installation keys are rejected on all knowledge-management routes. |
 
@@ -40,7 +38,7 @@ flowchart TD
 
 | Table | Key columns |
 |---|---|
-| `knowledge_documents` | `id`, `bot_id`, `filename`, `format`, `raw_content` (normalized), `content_sha256`, `created_at`, `updated_at` |
+| `knowledge_documents` | `id`, `bot_id`, `filename`, `source_format`, `raw_content` (normalized), `content_sha256`, `embedding_model`, `metadata`, `chunk_count`, `created_at`, `updated_at` |
 | `knowledge_chunks` | `id`, `document_id`, `bot_id` (denormalized), `chunk_index`, `content`, `embedding Vector(1024)`, `metadata` (JSONB) |
 
 ### pgvector setup
@@ -51,7 +49,7 @@ flowchart TD
 - **Safety:** Filtered-scan safety via `hnsw.iterative_scan` + explicit `bot_id` scoping on every query
 
 > [!IMPORTANT]
-> `bot_id` is denormalized onto `knowledge_chunks` to make every similarity search filterable by bot without a join, ensuring strict cross-bot isolation at the query level.
+> The [retrieval query](../../backend/app/database/repositories/knowledge_repository.py) joins chunks to source documents and filters **both** tables by `bot_id`.
 
 ---
 
@@ -67,6 +65,12 @@ All providers standardize on **`EMBEDDING_DIMENSIONS=1024`**.
 | `openai_compatible` | OpenAI SDK with `EMBEDDING_BASE_URL` | Self-hosted Ollama / vLLM / TEI | `EMBEDDING_API_KEY` optional |
 
 ### Key behaviours
+
+- The HTTP routes defer provider creation until embedding is necessary.
+  Qwen3 initialization runs in a worker thread. Use the host backend with
+  `.[dev,local-embeddings]` for this optional model.
+- Reindex the bot after changing models. Equal vector dimensions alone do
+  not guarantee compatible embeddings. See `AUDIT-008` in the [audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md).
 
 - Qwen3 query instruction framing applied for `task_type="query"`.
 - `EMBEDDING_API_KEY` is optional and only used for self-hosted `openai_compatible` endpoints.
@@ -95,14 +99,15 @@ All providers standardize on **`EMBEDDING_DIMENSIONS=1024`**.
 | Max documents per bot | 200 |
 | Max chunks per bot | 10,000 |
 
-> [!TIP]
-> These are platform guardrails, not provider limits. Adjust them via environment settings when needed.
+Operator authentication precedes multipart parsing. The full request may use
+up to `KB_MAX_DOCUMENT_BYTES` plus 64 KiB for framing and metadata. Metadata
+parts over 64 KiB return `400 INVALID_REQUEST`.
 
 ---
 
 ## 5. Chunking Strategy
 
-**Structure-aware chunking** that respects document structure rather than naively splitting on character count:
+The chunker prefers document boundaries and splits oversized blocks.
 
 | Parameter | Value |
 |---|---|
@@ -114,7 +119,8 @@ All providers standardize on **`EMBEDDING_DIMENSIONS=1024`**.
 
 - **Markdown/text:** Heading breadcrumb trail (e.g., `## Section > ### Subsection`)
 - **PDF:** Page number
-- **JSON:** Intact FAQ Q&A pairs kept together (not split mid-pair)
+- **JSON** keeps FAQ pairs together when they fit. Pairs over 1,800 characters
+  split without overlap so every iteration advances.
 
 ---
 
@@ -152,29 +158,31 @@ When no chunks meet the similarity threshold, the LLM is called with **empty KB 
 | Operation | Behaviour |
 |---|---|
 | **Ingest (new)** | Compute embeddings → open transaction → write `knowledge_documents` row + `knowledge_chunks` rows → commit |
-| **Update (replace)** | Same `content_sha256` + metadata + model → idempotent no-op. Otherwise: compute new embeddings → transaction deletes old chunks, writes new document + chunks → commit. Prior indexed chunks are preserved if embedding fails. |
+| **Update (replace)** | Skip unchanged replacements. Compute embeddings before replacing the document and chunks atomically. Preserve prior chunks on failure. |
 | **Delete** | Cascades to all associated `knowledge_chunks` → `204 No Content` |
-| **Reindex** | Reads stored `raw_content` per document in independent transactions; reports per-document success/failure counts |
+| **Reindex** | Rebuild from stored `raw_content`. Report reindexed, skipped and failed documents separately. |
 
-**Idempotence rule:** Identical `content_sha256` + metadata + embedding model → no-op (no duplicate chunks created).
+An unchanged filename, content hash and metadata allow a no-op when the
+model matches or the HTTP provider has no configured model. The
+[service](../../backend/app/services/knowledge_service.py) locks the bot row
+during writes and rechecks capacity before inserting or replacing chunks.
+Filename conflicts return `409`. Updates compare `updated_at` before replacing
+chunks. Reindex skips a document changed or deleted during embedding.
 
 ---
 
 ## 8. Implementation Checklist (Phase 3.3)
 
 - [x] Decide and record all design decisions (done 2026-11-29)
-- [ ] Define `knowledge_documents` and `knowledge_chunks` Pydantic schemas and SQLAlchemy models
-- [ ] Add required Alembic migration (including `pgvector` extension and HNSW index)
-- [ ] Implement `EmbeddingProvider` abstraction with `openai`, `gemini`, `qwen3_local`, and `openai_compatible` backends
-- [ ] Implement ingestion and indexing for `.txt`, `.md`, `.pdf`, and `.json` with safe partial-failure handling
-- [ ] Implement bot-scoped cosine similarity retrieval with source metadata
-- [ ] Implement update, delete, and reindex operations with the transactional semantics above
-- [ ] Add operator HTTP API (`/api/v1/bots/{bot_id}/knowledge/...`)
-- [ ] Add local CLI (`python -m app.kb`)
-- [ ] Add focused tests: validation, indexing failures, update/delete/reindex, retrieval, no-match, and strict cross-bot isolation (all with mocked embedding and index dependencies)
-
-> [!IMPORTANT]
-> Phase 3.3 implementation requires Phase 3.1 (AI provider adapter) and Phase 3.2 (LLM service) to be complete and approved first.
+- [x] Define SQLAlchemy document and chunk models and Pydantic API contracts
+- [x] Add required Alembic migration (including `pgvector` extension and HNSW index)
+- [x] Implement `EmbeddingProvider` abstraction with `openai`, `gemini`, `qwen3_local`, and `openai_compatible` backends
+- [x] Implement ingestion and indexing for `.txt`, `.md`, `.pdf`, and `.json` with safe partial-failure handling
+- [x] Implement bot-scoped cosine similarity retrieval with source metadata
+- [x] Implement update, delete, and reindex operations with the transactional semantics above
+- [x] Add operator HTTP API (`/api/v1/bots/{bot_id}/knowledge/...`)
+- [x] Add local CLI (`python -m app.kb`)
+- [x] Add focused tests: validation, indexing failures, update/delete/reindex, retrieval, no-match, and strict cross-bot isolation (all with mocked embedding and index dependencies)
 
 ---
 
@@ -183,5 +191,5 @@ When no chunks meet the similarity threshold, the LLM is called with **empty KB 
 | File | Purpose |
 |---|---|
 | [`docs/agent-context/DECISIONS.md`](../agent-context/DECISIONS.md) | Canonical approved decisions for all items above |
-| [`MASTER_IMPLEMENTATION_PLAN.md`](../../MASTER_IMPLEMENTATION_PLAN.md#phase-33-knowledge-base-ingestion-and-retrieval) | Phase 3.3 checklist and Phase 3 goal |
-| [`docs/agent-context/STATUS.md`](../agent-context/STATUS.md) | `PLAN-KB-MVP-001` live status entry |
+| [`MASTER_IMPLEMENTATION_PLAN.md`](../../MASTER_IMPLEMENTATION_PLAN.md#33-knowledge-base-ingestion-and-retrieval) | Phase 3.3 checklist and Phase 3 goal |
+| [`docs/agent-context/STATUS.md`](../agent-context/STATUS.md) | Phase 3.3 verification and `PRE-DEMO-001` concurrency checks |

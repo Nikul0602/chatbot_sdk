@@ -12,13 +12,19 @@ Generation and embeddings used test doubles. Backend lint and type checks,
 SDK type checking and builds, and migrations through `20261203_03` also passed.
 See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
 and [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
+The Phase 1–4 backend check still asserts the earlier revision and table
+count. See [AUDIT-032](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema)
+before rerunning it at the current head.
 
 The widget (Phases 5.1–5.7) is implemented, including mounting and lifecycle
 controls. The December 13, 2026 acceptance run verified the widget in Chrome
 against FastAPI, PostgreSQL/pgvector, and Redis with fake AI providers.
-Phases 6.1 and 6.2 added and verified the SDK package API. Phase 6.3 covers the
-demo, Phase 7 covers additional testing and hardening, and Phase 8 covers
-deployment and publishing. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+Phases 6.1 and 6.2 added and verified the SDK package API. On December 15,
+2026, Phase 6.3 passed local demo acceptance, including session issuance,
+chat and anonymous cleanup. The four-service Docker setup subsequently
+passed a locked Vite 6.4.6 build and browser checks. The current Alembic
+head is `20261211_04`. Phase 7 testing and hardening and Phase 8 deployment
+and publishing remain ahead. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks outstanding findings, verification gaps, and planned work. Detailed
 phase evidence lives in [the status record](docs/agent-context/STATUS.md).
 
@@ -80,7 +86,7 @@ pgvector. Redis holds active session state and request limits.
 | Knowledge base | Operator HTTP API and CLI, 1024-dimensional embeddings, bot-scoped cosine HNSW retrieval |
 | Backend tests | pytest, pytest-asyncio |
 | Linting | ruff, mypy |
-| Local dev | Docker Compose for PostgreSQL and Redis. FastAPI starts separately |
+| Local dev | Docker Compose for PostgreSQL and Redis, with optional FastAPI and Vite demo profiles |
 | Distribution | Private SDK package. Public npm release in Phase 8 |
 
 ---
@@ -92,6 +98,8 @@ Key files in the current checkout:
 ```text
 .
 ├── backend/
+│   ├── Dockerfile
+│   ├── constraints.txt
 │   ├── pyproject.toml
 │   ├── alembic.ini
 │   ├── .env.example
@@ -105,11 +113,11 @@ Key files in the current checkout:
 │   │   │   └── v1/                        # Auth, conversations, chat, health, knowledge
 │   │   ├── core/                          # Settings, security, errors, logging, middleware
 │   │   ├── database/                      # Sessions and repositories
-│   │   ├── models/                        # User, bot, conversation, message, knowledge
+│   │   ├── models/                        # Users, bots, conversations, messages, chat requests, knowledge
 │   │   ├── schemas/                       # API request and response contracts
 │   │   ├── services/                      # Auth, startup, chat, retrieval, rate limits
 │   │   ├── integrations/                  # LLM and embedding adapters, Redis
-│   │   └── migrations/versions/           # Initial, anonymous session, and pgvector revisions
+│   │   └── migrations/versions/           # Schema through chat request idempotency
 │   └── tests/
 │       ├── unit/
 │       ├── integration/
@@ -132,17 +140,24 @@ Key files in the current checkout:
 │   │   │   └── styles.ts                  # Widget themes and layout
 │   │   └── index.ts                       # Chatbot, ApiClient, and public types
 │   └── tests/                            # Vitest, browser, and live suites
-├── demo/package.json                      # Demo scaffold
+├── demo/
+│   ├── Dockerfile                         # Builds the SDK and serves Vite preview
+│   ├── package.json
+│   ├── index.html
+│   ├── vite.config.mjs
+│   ├── server/session.mjs                 # Same-origin session exchange
+│   ├── src/                               # Browser entry and styles
+│   └── tests/session.test.mjs
 ├── docs/
-├── docker-compose.yml                     # PostgreSQL/pgvector and Redis
+├── docker-compose.yml                     # Local data services, API and demo
 ├── .env.example
 ├── README.md
 └── .github/workflows/ci.yml
 ```
 
-The Phase 5 widget lives in `sdk/src/ui/`. The SDK package root exports `Chatbot`,
-and Phase 6.3 adds the demo application source. Phase 8 adds the production
-backend Dockerfile and deployment configuration.
+The demo imports `Chatbot` from the private SDK package. Both packages have
+committed npm lockfiles. The [local setup](README.md#run-the-whole-demo-in-docker)
+uses the backend and demo Dockerfiles. Production deployment remains in Phase 8.
 
 ---
 
@@ -187,6 +202,15 @@ erDiagram
         int token_count
         timestamp created_at
     }
+    CHAT_REQUESTS {
+        uuid conversation_id PK, FK
+        uuid request_id PK
+        string content_sha256
+        uuid lease_id "nullable"
+        bigint lease_expires_at "nullable"
+        uuid user_message_id FK "nullable"
+        uuid assistant_message_id FK "nullable"
+    }
     KNOWLEDGE_DOCUMENTS {
         uuid id PK
         uuid bot_id FK
@@ -214,6 +238,7 @@ erDiagram
     BOTS ||--o{ CONVERSATIONS : has
     USERS ||--o{ CONVERSATIONS : participates
     CONVERSATIONS ||--o{ MESSAGES : contains
+    CONVERSATIONS ||--o{ CHAT_REQUESTS : scopes
     BOTS ||--o{ KNOWLEDGE_DOCUMENTS : owns
     BOTS ||--o{ KNOWLEDGE_CHUNKS : scopes
     KNOWLEDGE_DOCUMENTS ||--o{ KNOWLEDGE_CHUNKS : contains
@@ -250,16 +275,28 @@ platform actor itself. To resume a conversation, the caller supplies
 `conversation_id` and the backend verifies access before issuing a scoped
 token. The browser receives only the SDK token for chat.
 
+Operator login checks Redis limits by client IP, normalized email and
+installation before running bcrypt verification in a worker thread.
+[Rate limit defaults](docs/guides/phase-2.12-rate-limiting.md) are configurable.
+
 ### Conversation & chat endpoints
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/conversations` | SDK token | Create a conversation and return its ID (`201`) |
 | POST | `/api/v1/conversations/{id}/messages` | SDK token | Send text and return `user_message` and `assistant_message` (`200`) |
-| GET | `/api/v1/conversations/{id}/messages` | SDK token | Return the authorized conversation's messages as an array (`200`) |
+| GET | `/api/v1/conversations/{id}/messages` | SDK token | Return one chronological page of authorized messages (`200`) |
 
 Chat requires nonblank text of at most 4,000 characters and caps the request
-body at 64 KiB. Conversation creation, message reads, and message sends share
+body at 64 KiB. Supply an optional UUID `request_id` and reuse it with the
+same content and conversation on retry. A completed request replays the
+message pair. A different payload or an active lease returns `409`.
+
+History defaults to the latest 100 messages. Pass `limit` (1–200) and use the
+oldest returned message UUID as `before` to fetch the preceding page. Unknown
+or foreign cursors yield an empty array.
+
+Conversation creation, reads, sends and token refresh share
 the Redis limits of 25 requests per session per 60 seconds and 15,000 requests
 per installation per UTC day by default. A limit response includes `Retry-After`.
 
@@ -278,7 +315,9 @@ an operator platform JWT. The backend verifies ownership of the requested bot.
 | POST | `/reindex` | Reindex stored content and report per-document outcomes |
 
 Upload and replacement accept multipart `file` and optional JSON `metadata`
-form fields. The local operator CLI, `python -m app.kb`, offers `list`,
+form fields. Operator authentication runs before parsing. The total body limit
+is `KB_MAX_DOCUMENT_BYTES` plus 64 KiB for metadata and framing.
+The local operator CLI, `python -m app.kb`, offers `list`,
 `ingest`, `delete`, `reindex`, and `query` commands against the same services.
 
 ### Anonymous external-session lifecycle
@@ -299,7 +338,9 @@ host-application users.
    session ID. The browser cannot choose either identity value.
 4. When sending an authorized request near token expiry, the SDK attempts
    renewal while the anonymous session is still active. Renewal keeps the same
-   bot and session scope. An ended or expired session must start a new visit.
+   bot and session scope. The 15-minute lifetime is capped by the original
+   anonymous deadline (`ANONYMOUS_MAX_LIFETIME_SECONDS`, 24 hours by default).
+   An ended or expired session must start a new visit.
 5. An explicit **End chat** action calls `DELETE /api/v1/auth/session`. The
    backend revokes the session, immediately deletes its conversation and
    messages, and the SDK clears its local conversation state. Revocation and
@@ -342,7 +383,7 @@ host-application users.
 | 401 | `UNAUTHORIZED`, `TOKEN_EXPIRED`, or `SESSION_INACTIVE` |
 | 403 | `FORBIDDEN` |
 | 404 | `CONVERSATION_NOT_FOUND` for conversation routes or `INVALID_REQUEST` for other missing resources |
-| 409 | `INVALID_REQUEST` for a conflicting knowledge document |
+| 409 | `MESSAGE_IN_PROGRESS` or `IDEMPOTENCY_CONFLICT` for chat, `INVALID_REQUEST` for a conflicting knowledge document |
 | 413 | `INVALID_REQUEST` for an oversized request or document |
 | 422 | `INVALID_REQUEST` for input validation failures |
 | 429 | `RATE_LIMITED` |
@@ -400,6 +441,9 @@ const bot = new Chatbot({
   theme: { primary_color: "#2563eb" }
 });
 
+const unsub = bot.on("message", (msg) => console.log(msg.content));
+bot.on("error", (err) => console.error(err.message));
+bot.on("conversation_created", ({ conversation_id }) => console.log(conversation_id));
 bot.mount("#chatbot");
 
 // Methods
@@ -409,12 +453,8 @@ bot.toggle();
 await bot.send_message("Hello");
 await bot.clear_conversation();
 await bot.end_session();
+unsub();
 bot.destroy();
-
-// Events (each returns unsubscribe fn)
-const unsub = bot.on("message", (msg) => {});
-bot.on("error", (err) => {});
-bot.on("conversation_created", ({ conversation_id }) => {});
 ```
 
 ---
@@ -459,7 +499,7 @@ bot.on("conversation_created", ({ conversation_id }) => {});
 - [x] Configure `ruff` and `mypy` in `pyproject.toml`
 
 #### 1.4 SDK project config
-- [x] Create `sdk/package.json` with `tsup`, `typescript`, `vitest`, `playwright` as dev deps
+- [x] Create `sdk/package.json` with `tsup`, `typescript`, `vitest`, `@playwright/test` as dev deps
 - [x] Create `sdk/tsconfig.json`
 - [x] Create `sdk/tsup.config.ts`
 - [x] Create `demo/package.json`
@@ -497,7 +537,9 @@ backend schemas are in place. The SDK type checks, tests, and build pass.
 
 #### 2.2 Structured logging
 - [x] Implement `app/core/logging.py` — JSON structured logs, request ID support
-- [x] No secrets (keys, passwords, JWTs) in logs
+- [x] Implement credential redaction in the logging formatter.
+- [ ] Wire the formatter into application startup and verify runtime redaction
+  of keys, passwords and JWTs. See `AUDIT-027` in the [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md).
 
 #### 2.3 Database setup
 - [x] Implement `app/database/base.py` — `DeclarativeBase`
@@ -506,7 +548,9 @@ backend schemas are in place. The SDK type checks, tests, and build pass.
 - [x] Configure `alembic.ini` and `migrations/env.py` for async
 - [x] Generate and run initial migration: users, bots, conversations, messages,
   and indexes. The December 9 run applied the initial, external-session, and
-  pgvector migrations to an empty database through `20261203_03 (head)`.
+  pgvector migrations to an empty database through `20261203_03`.
+- [x] Verify the subsequent `chat_requests` migration through `20261211_04`
+  on both fresh and existing local databases.
 
 #### 2.4 Security utilities
 - [x] Implement `app/core/security.py`:
@@ -614,9 +658,11 @@ backend schemas are in place. The SDK type checks, tests, and build pass.
 - [x] Add an installation-wide daily request cap shared across all sessions so
   anonymous users cannot bypass it by creating new sessions; default is 15,000
   accepted session requests per UTC day and is configurable by environment
-- [x] Apply the limits to conversation creation and history routes, return 429
-  with `Retry-After` when a cap is reached, and fail closed with 503 when Redis
-  cannot enforce the limits
+- [x] Apply shared limits to conversation creation, history, sends and token
+  refresh. Return 429 with `Retry-After` when a cap is reached and 503 when
+  Redis cannot enforce the limits.
+- [x] Throttle login attempts separately by client IP, normalized email and
+  installation before checking the password.
 - [x] Keep provider-dollar accounting outside this phase: until provider usage
   data exists, the installation cap measures accepted request units, not money
 
@@ -699,16 +745,17 @@ record file limits, chunking defaults, and provider configuration.
 
 #### 3.4 Chat service (orchestrator)
 - [x] Implement `app/services/chat_service.py`:
-  1. Validate session token ownership of conversation for the authenticated
-     actor or anonymous session, including active anonymous-session status
-  2. Apply the shared session and installation request limits before any
-     provider call
-  3. Persist user message
-  4. Load full conversation history
-  5. Retrieve relevant passages from the current bot's knowledge base
-  6. Call the LLM service with history, `bot.system_prompt`, and retrieved passages
-  7. Persist assistant message
-  8. Return both messages
+  1. Check active session and conversation access, then apply shared limits.
+  2. Reserve a conversation-scoped request ID under a short lease, replay
+     a completed pair or report a conflict.
+  3. For normal replies, retrieve bot-scoped knowledge and load at most
+     20 recent turns (40 messages). Trim history to a 32,000-character
+     budget after allowing for the formatted prompt, knowledge, current
+     message and a 4,000-character reply reserve.
+  4. Run provider calls outside write transactions. Local sample replies
+     for the configured demo bot bypass retrieval and model generation.
+  5. Recheck session activity, conversation access and lease ownership.
+     Commit both messages and completion references together and return the pair.
 
 #### 3.5 Chat route
 - [x] Implement `app/api/v1/chat.py`:
@@ -743,10 +790,10 @@ used real pgvector and test doubles for embeddings and generation.
   - Renews an active session before expiry with its current valid SDK token.
     Only authenticated sessions can use an asynchronous host token provider
     for replacement after expiry. Platform and renewal credentials stay on the host backend.
-  - Implements a configurable HTTP request timeout (30 seconds by default).
-    Token-provider callback timeouts are tracked in the implementation audit.
+  - Uses `request_timeout_ms` for HTTP and host token-provider timeouts
+    (30 seconds by default). Destroying the client cancels pending requests.
   - Normalizes HTTP errors → typed `ChatbotError` using both status code and `error.code` from body
-  - Methods: `createConversation()`, `sendMessage(convId, content)`, `getMessages(convId)`, `endSession()`
+  - Methods: `createConversation()`, `sendMessage(convId, content, requestId?)`, `getMessages(convId, page?)`, `endSession()`
 
 #### 4.2 Event emitter (`event_emitter.ts`)
 - [x] `EventEmitter` class with `on(event, handler)` → returns unsubscribe function
@@ -769,14 +816,14 @@ used real pgvector and test doubles for embeddings and generation.
 - [x] Headless `Chatbot` class:
   - Constructor accepts `ChatbotOptions`, wires `ApiClient`, `EventEmitter`, `ConversationStore`
   - `initialize()` — restore or create conversation, load history
-  - `send_message(content)` — validates, calls `ApiClient`, updates store, emits events
+  - `send_message(content, request_id?)` — validates, calls `ApiClient`, updates store, emits events
   - `clear_conversation()` — resets store, creates new conversation
   - `end_session()` — clears local visit state and requests server revocation
     without minting a replacement token. Anonymous chat data is deleted by the
     backend. Authenticated history and the saved conversation hint are preserved.
   - Authenticated initialization restores the prior conversation and obtains
     a fresh SDK token through the configured token provider
-  - `destroy()` — removes listeners, clears state
+  - `destroy()` — cancels pending requests, removes the widget and listeners, and clears local state
 
 **Verified deliverable:** The Node acceptance runner exercises the TypeScript
 client against the running backend without a DOM. It verifies message exchange,
@@ -859,7 +906,7 @@ The developer-facing demo app is the Phase 6 deliverable.
 **Goal:** Clean, documented public API. Demo app works against local backend.
 
 #### 6.1 Package exports (`index.ts`)
-- [x] Export `Chatbot` class
+- [x] Export `Chatbot` and `ApiClient` from the package root
 - [x] Export public contracts including `ChatbotOptions`, `ChatbotTheme`,
   `Message`, `ChatbotErrorCode`, event types, and token provider types.
 - [x] Finalize the package's public export surface and keep internal
@@ -873,21 +920,25 @@ The developer-facing demo app is the Phase 6 deliverable.
   entry points, NodeNext type resolution, and the package export boundary.
 
 #### 6.3 Demo application
-- [ ] `demo/index.html` — minimal page with `<div id="chatbot">`
-- [ ] `demo/src/main.ts` reads the public endpoint, obtains an SDK token from
-  the trusted local host backend, and mounts the bot.
-- [ ] Demo token flow obtains short-lived SDK tokens from a trusted local host
-  backend; it never exposes the installation credential in browser code
+- [x] Provide the `#chatbot` mount target in `demo/index.html`.
+- [x] Use the public SDK package from `demo/src/main.ts` to mount the widget
+  with the endpoint, bot ID and anonymous token from `POST /demo/session`.
+- [x] Issue sessions in the trusted Vite host for dev and preview. Keep the
+  installation key server-side and check the request's Host and Origin.
+- [x] Document [Docker and host startup](docs/guides/local-development-commands.md)
+  and the optional `DEMO_REPLIES` setting.
 
-**Planned deliverable:** Developers can use the full SDK through a small
-documented API. The demo runs against a local backend.
+**Verified deliverable** — Chrome exercised session retry, chat, End chat
+and revoked-token rejection against the local backend with provider doubles.
+The [live guide](docs/guides/phase-1-to-4-live-tests.md) describes this flow.
+Separate Docker checks covered both loopback origins with sample replies.
 
 ---
 
 ### Phase 7 — Testing & Hardening
 **Goal:** All critical paths covered by automated tests. Security review passed.
 
-The Phase 1–4 suites and live acceptance checks provide a baseline. Phase 7
+The Phase 1–6 suites and live acceptance checks provide a baseline. Phase 7
 adds the remaining regression and browser coverage and reviews the release
 security checklist. The [audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks additional proposals and verification gaps.
@@ -939,17 +990,22 @@ tracks additional proposals and verification gaps.
   restoration of authenticated history with a fresh token.
 
 #### 7.4 Browser / E2E tests (Playwright)
-- [ ] Widget mounts on `bot.mount()`
-- [ ] Widget opens and closes
-- [ ] Sending a message shows user bubble + assistant response
-- [ ] Loading state appears during request
+
+Existing [widget tests](sdk/tests/browser/chat_widget.pw.ts) and the
+[Phase 5 live test](sdk/tests/live/phase_5.pw.ts) cover the checked flows.
+Release security review is still pending.
+
+- [x] Widget mounts on `bot.mount()`
+- [x] Widget opens and closes
+- [x] Sending a message shows user bubble + assistant response
+- [x] Loading state appears during request
 - [ ] Error banner shows on network failure with retry
-- [ ] Authenticated conversation can be resumed after page refresh or return
+- [x] Authenticated conversation can be resumed after page refresh or return
   using a freshly issued SDK token
 - [ ] End chat revokes and deletes an anonymous conversation; a later visit
   starts a separate conversation
-- [ ] Keyboard navigation: Tab focus, Enter to send
-- [ ] Mobile viewport layout
+- [x] Keyboard navigation: Tab focus, Enter to send
+- [x] Mobile viewport layout
 
 #### 7.5 Security checklist
 - [ ] AI provider key never appears in SDK bundle or browser network traffic
@@ -970,11 +1026,10 @@ tracks additional proposals and verification gaps.
 - [ ] CORS allows only explicit origins
 - [ ] Message body size capped
 - [ ] Generalize `ChatRequestBodySizeLimitMiddleware` into a path-aware
-  request body limiter (`64 KiB` default cap on non-upload JSON endpoints such
-  as `/api/v1/auth/*` and `POST /api/v1/conversations`, while exempting
-  `/knowledge/documents` so `_read_bounded_upload` continues enforcing
-  `kb_max_document_bytes` or deriving a safe ceiling above it), and update
-  `test_main.py` accordingly.
+  request body limiter covering other JSON endpoints such as `/api/v1/auth/*`
+  and `POST /api/v1/conversations` with a 64 KiB default. Preserve the existing
+  separate multipart ceiling and pre-parse authentication for knowledge
+  uploads. Update `test_main.py` accordingly.
 
 **Planned deliverable:** MVP passes all automated tests, including browser
 coverage, and the release security checklist is signed off.
@@ -985,8 +1040,8 @@ coverage, and the release security checklist is signed off.
 **Goal:** External developer can `npm install` and point at a live backend.
 
 #### 8.1 Backend deployment
-- [ ] Add `backend/Dockerfile` (multi-stage, non-root user)
-- [ ] Update `docker-compose.yml` with `api` service
+- [x] Add `backend/Dockerfile` (multi-stage, non-root user) and the Compose
+  `api` service. Both have local verification only.
 - [ ] Deploy to cloud (managed PostgreSQL, managed Redis, HTTPS)
 - [ ] Set all env vars via secrets manager (never in image)
 - [ ] Run `alembic upgrade head` as part of deploy step
@@ -1001,16 +1056,16 @@ coverage, and the release security checklist is signed off.
 
 #### 8.3 CI/CD
 - [x] CI on push and pull request runs Ruff, mypy, pytest, SDK typecheck,
-  SDK tests, and the SDK build.
+  SDK tests, widget tests, SDK build, package checks, demo tests and demo build.
 - [ ] Add backend coverage reporting to the pull request CI job.
 - [ ] CD: on tag push — build Docker image, deploy backend, publish SDK to npm
 
 #### 8.4 Documentation
 - [x] Root `README.md` documents the project, current local setup, and checks.
-- [ ] Add the release quick-start and architecture diagram to the root README.
+- [ ] Add the release quick-start alongside the local setup and architecture diagram.
 - [ ] `sdk/README.md` — installation, quick-start (5-line example), full API reference
 - [ ] Document all `ChatbotOptions`, `ChatbotTheme`, methods, events
-- [ ] Extend local development instructions with demo startup and its trusted
+- [x] Extend local development instructions with demo startup and its trusted
   host token flow.
 
 **Planned deliverable:** An external developer can install the released SDK,
@@ -1020,8 +1075,8 @@ get a session token, and use the chatbot in their app.
 
 ## Definition of Done (MVP)
 
-Checked items are implemented and verified at the current backend or headless
-SDK stage. Browser, security sign-off, and release requirements remain open.
+Checked items have local evidence through Phase 6.3. Broader test coverage,
+accessibility review, security sign-off and release verification remain open.
 
 - [ ] Developer installs SDK with `npm install`
 - [x] Startup provisions one operator per installation. Public registration for
@@ -1036,17 +1091,17 @@ SDK stage. Browser, security sign-off, and release requirements remain open.
   fresh SDK token
 - [x] Anonymous sessions renew while active and are revoked/deleted on end or
   inactivity expiry
-- [ ] Widget mounts with ≤ 5 lines of code
-- [ ] User can send and receive text messages through the widget
+- [x] Widget mounts with ≤ 5 lines of code
+- [x] User can send and receive text messages through the widget
 - [x] Conversations have unique IDs
 - [x] Authenticated message history persists on the backend (PostgreSQL)
-- [ ] SDK handles loading, errors, and retries gracefully
+- [x] SDK handles loading, errors, and retries gracefully
 - [ ] Widget is usable on desktop and mobile
 - [ ] UI is keyboard accessible
 - [ ] Private AI credentials never reach the browser
-- [ ] SDK ships TypeScript declaration files
+- [x] SDK ships TypeScript declaration files
 - [ ] Unit, integration, and browser tests pass
-- [ ] README contains a working quick-start example
+- [x] README contains a working quick-start example
 - [ ] Demo works against the deployed backend
 
 ---

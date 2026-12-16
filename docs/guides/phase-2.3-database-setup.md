@@ -19,14 +19,18 @@ Alembic handles creating or changing the database schema separately from handlin
 
 [session.py](../../backend/app/database/session.py) creates a shared asynchronous database engine and session factory. The `get_session()` dependency opens a session for a request and closes it afterward. The engine is configured from `DATABASE_URL`.
 
-### 2. The four database models
+### 2. Database models
 
 The files in [backend/app/models](../../backend/app/models/__init__.py) describe the database tables:
 
 - **User** stores account details, including a unique email and hashed password.
 - **Bot** stores a user-owned chatbot’s name, system prompt, model, and JSON configuration.
-- **Conversation** connects a bot to an optional platform user or external user ID.
+- **Conversation** links a bot to a platform user, verified external user or anonymous session.
 - **Message** stores conversation messages, their role and content, and optional provider message ID.
+- **KnowledgeDocument** holds the normalized source and indexing metadata.
+- **KnowledgeChunk** stores one indexed passage with its bot, document and vector.
+- **ChatRequest** tracks the request ID, content hash, active lease and saved
+  message pair for retries within a conversation.
 
 The models define how those records relate. For example, a conversation belongs to a bot and can have many messages. The required indexes are included to help find conversations by bot or user, and messages by conversation or creation time.
 
@@ -38,8 +42,22 @@ The conversation’s JSON field is called `conversation_metadata` in Python beca
 
 The initial migration, [20261104_01_initial_schema.py](../../backend/app/migrations/versions/20261104_01_initial_schema.py), contains the instructions to create the four tables, their relationships and constraints, and the required indexes. It also includes downgrade instructions to remove them.
 
-### 4. What was verified
+The [later revisions](../../backend/app/migrations/versions/) add the following.
 
-The tests check the model definitions, required indexes, session cleanup using a fake session, and the migration’s PostgreSQL SQL output in offline mode. The full backend test suite passed: **18 tests**. Ruff and the app’s mypy check also passed.
+| Revision | Change |
+|---|---|
+| `20261116_02` | Anonymous external session ID on conversations |
+| `20261203_03` | pgvector extension, knowledge documents, chunks and HNSW index |
+| `20261211_04` | Conversation-scoped chat requests for idempotent sends (current head) |
 
-The migration has **not** yet been applied to a running PostgreSQL database. That verification remains pending because Docker checks were deferred.
+### 4. Apply and verify
+
+The Compose `api` service runs `python -m alembic upgrade head` before FastAPI.
+Check it from the root with `docker compose exec -T api python -m alembic current`.
+For host Python, [apply the migrations manually](postgresql-redis-docker-setup.md#5-apply-and-inspect-the-database-migrations)
+before starting the application.
+
+The initial Phase 2.3 tests covered models, indexes, session cleanup and offline
+SQL generation. Subsequent PostgreSQL runs verified both a fresh upgrade and
+an upgrade from `20261203_03` to `20261211_04`. See `AUDIT-005` and
+`LOCAL-API-001` in the [status record](../agent-context/STATUS.md).

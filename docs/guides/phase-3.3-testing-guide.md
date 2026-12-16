@@ -1,33 +1,28 @@
-# Phase 3.3 — Knowledge-Base Verification & Testing Guide
+# Phase 3.3 — Verify the knowledge base
 
-Run these PowerShell commands whenever you want to verify the Phase 3.3 (`pgvector` + knowledge-base) implementation, migrations, tests, and static checks.
+Use PowerShell 7.4+ from the repository root. Follow the
+[local setup](local-development-commands.md) first. Routine checks use
+provider doubles. Use the [live acceptance guide](phase-1-to-4-live-tests.md)
+for the separate disposable stack and its current runner limitation.
 
-> **Prerequisites**
-> - Docker Desktop is running.
-> - Your repository virtual environment `(venv)` is activated (or replace `python` with `..\venv\Scripts\python.exe`).
-> - No `.env` changes are required for migrations, mocked tests, Ruff, or Mypy.
+## 1. Verify migrations
 
----
-
-## 1. Recreate PostgreSQL with `pgvector/pgvector:pg16` & apply migrations
-
-Your existing `postgres_data` Docker volume stays intact when recreating the `postgres` container with `pgvector/pgvector:pg16`.
+For the running Compose API use `docker compose exec -T api python -m alembic current`.
+The API applies pending migrations on startup. For a host backend, activate its
+Python environment and run the following against the configured local database.
 
 ```powershell
-Set-Location D:\YT\SDK
-
-# Recreate Postgres with pgvector/pgvector:pg16 and ensure Redis is running
-docker compose up -d postgres redis
-docker compose ps
-
-# Apply the Phase 3.3 migration (20261203_03)
-Push-Location D:\YT\SDK\backend
-python -m alembic upgrade head
-python -m alembic current
-Pop-Location
+& {
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $true
+    docker compose up -d --wait postgres redis
+    python -m alembic -c backend/alembic.ini upgrade head
+    python -m alembic -c backend/alembic.ini current
+}
 ```
 
-Expected `alembic current` output: `20261203_03 (head)`.
+Revision `20261203_03` introduced the knowledge tables. The expected current
+revision is `20261211_04 (head)`, which also includes chat request tracking.
 
 ### Optional: verify `pgvector` extension and KB tables in PostgreSQL
 
@@ -40,38 +35,47 @@ Expected: `vector` extension listed under `\dx`, and `knowledge_documents` + `kn
 
 ---
 
-## 2. Run focused Phase 3.3 tests, full suite, Ruff, and Mypy
+## 2. Run automated checks
+
+Use the activated development environment with the backend installed.
+The block stops at the first failure and restores the working directory.
 
 ```powershell
-Push-Location D:\YT\SDK\backend
+& {
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $true
+    Push-Location backend
+    try {
+        python -m pytest -p no:cacheprovider `
+          tests/unit/test_embedding_provider.py `
+          tests/unit/test_knowledge_chunking.py `
+          tests/unit/test_knowledge_service.py `
+          tests/unit/test_database.py `
+          tests/unit/test_config.py `
+          tests/integration/test_knowledge_api.py -v
 
-# Focused Phase 3.3 unit and integration tests
-python -m pytest -p no:cacheprovider `
-  tests/unit/test_embedding_provider.py `
-  tests/unit/test_knowledge_chunking.py `
-  tests/unit/test_knowledge_service.py `
-  tests/unit/test_database.py `
-  tests/unit/test_config.py `
-  tests/integration/test_knowledge_api.py -v
+        # Full backend test suite
+        python -m pytest -p no:cacheprovider -q
 
-# Full backend test suite
-python -m pytest -p no:cacheprovider -q
-
-# Linting and strict type checking
-python -m ruff check app tests
-python -m mypy --config-file pyproject.toml app
-
-Pop-Location
+        # Linting and strict type checking
+        python -m ruff check app tests
+        python -m mypy --config-file pyproject.toml app
+        python -m app.kb --help
+    } finally {
+        Pop-Location
+    }
+}
 ```
 
----
-
-## 3. Optional: local CLI check (`python -m app.kb`)
+## 3. Check the CLI in Docker
 
 ```powershell
-Push-Location D:\YT\SDK\backend
-python -m app.kb --help
-Pop-Location
+docker compose exec -T api python -m app.kb --help
+docker compose exec -T api python -m app.kb list --bot-id 00000000-0000-0000-0000-000000000002
 ```
 
-> **Note for live ingestion/retrieval:** Listing (`list`) and deletion (`delete`) work without an embedding provider. Live `ingest`, `reindex`, and `query` calls require setting `EMBEDDING_PROVIDER` (and its key or `EMBEDDING_BASE_URL`) in `.env`.
+The list command reads the startup bot's documents. Listing and deletion need
+no embedding provider. For ingestion, reindexing or retrieval that computes
+embeddings, configure `EMBEDDING_PROVIDER` and its credentials or model.
+Hosted calls may incur charges. For chat-based retrieval checks, disable
+`DEMO_REPLIES` and restart the API first. See the [CLI examples](../../README.md#knowledge-base-cli-python--m-appkb).

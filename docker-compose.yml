@@ -25,5 +25,76 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    profiles: ["api", "demo"]
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ./.env
+        target: /srv/.env
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/chatbot
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:8000:8000"
+    # The Redis client uses asyncio's happy_eyeballs_delay connection option.
+    command:
+      - sh
+      - -ec
+      - |
+        python -m alembic upgrade head
+        exec python -m app --host 0.0.0.0 --port 8000 --loop asyncio
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          from urllib.request import urlopen;
+          urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5).close()
+      interval: 5s
+      timeout: 7s
+      retries: 10
+      start_period: 20s
+
+  demo:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DEMO_COMPOSE: "1"
+      DEMO_BOT_ID:
+    secrets:
+      - installation_api_key
+    ports:
+      - "127.0.0.1:5173:5173"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:5173/').then(r => { if (!r.ok) process.exit(1) })
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+secrets:
+  installation_api_key:
+    environment: INSTALLATION_API_KEY
+
 volumes:
   postgres_data:

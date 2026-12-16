@@ -26,6 +26,8 @@ SETTING_ENV_NAMES = (
     "JWT_SECRET",
     "SESSION_TOKEN_SECRET",
     "ALLOWED_ORIGINS",
+    "DEMO_REPLIES",
+    "DEMO_BOT_ID",
     "DEFAULT_BOT_NAME",
     "DEFAULT_BOT_MODEL",
     "DEFAULT_BOT_SYSTEM_PROMPT",
@@ -80,6 +82,7 @@ def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.Mo
     assert settings.openrouter_model == "replace-me"
     assert str(settings.operator_email) == "operator@example.com"
     assert settings.installation_api_key is None
+    assert settings.demo_replies is False
     assert settings.default_bot_name == "Default Chatbot"
     assert settings.default_bot_model == "default"
     assert settings.default_bot_system_prompt == "You are a helpful assistant."
@@ -98,6 +101,20 @@ def test_settings_load_from_both_examples(env_file: Path, monkeypatch: pytest.Mo
     assert settings.kb_retrieval_top_k == 5
     assert settings.kb_retrieval_min_similarity == 0.30
     assert settings.kb_retrieval_max_context_chars == 6_000
+
+
+def test_demo_replies_are_opt_in_and_target_one_bot(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+    settings = Settings(_env_file=None)
+    assert settings.demo_replies is False
+    assert str(settings.demo_bot_id) == "00000000-0000-0000-0000-000000000002"
+
+    monkeypatch.setenv("DEMO_REPLIES", "true")
+    monkeypatch.setenv("DEMO_BOT_ID", "00000000-0000-0000-0000-000000000003")
+    settings = Settings(_env_file=None)
+    assert settings.demo_replies is True
+    assert str(settings.demo_bot_id) == "00000000-0000-0000-0000-000000000003"
 
 
 def test_default_bot_system_prompt_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None:

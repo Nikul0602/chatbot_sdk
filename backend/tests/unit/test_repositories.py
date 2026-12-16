@@ -154,7 +154,7 @@ async def test_create_message_flushes_without_committing() -> None:
 @pytest.mark.asyncio
 async def test_list_messages_filters_by_conversation_in_stable_time_order() -> None:
     messages = [Message(role="user", content="Hi"), Message(role="assistant", content="Hello")]
-    session = _FakeSession(scalar_rows=messages)
+    session = _FakeSession(scalar_rows=list(reversed(messages)))
     conversation_id = uuid4()
 
     result = await MessageRepository(session).list_for_conversation(conversation_id)
@@ -164,7 +164,7 @@ async def test_list_messages_filters_by_conversation_in_stable_time_order() -> N
     sql = str(compiled)
     assert result == messages
     assert "messages.conversation_id =" in sql
-    assert "ORDER BY messages.created_at ASC, messages.id ASC" in sql
+    assert "ORDER BY messages.created_at DESC, messages.id DESC" in sql
     assert conversation_id in compiled.params.values()
 
 

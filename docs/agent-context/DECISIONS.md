@@ -204,3 +204,25 @@
   checks remain valid evidence and are not being repeated retroactively.
 - Known documentation issues are intentionally tracked and will be resolved
   after the master-plan implementation unless reprioritized by the user.
+
+## Pre-Phase 6.3 hardening boundaries (decided 2026-12-14)
+
+- **Login & session limits:** Untrusted `X-Forwarded-For` headers are ignored
+  unless reverse-proxy middleware explicitly rewrites the client address; requests
+  with `request.client is None` share an `"unknown"` IP login bucket. Existing
+  pre-upgrade anonymous Redis session keys (`"active"`) remain usable until
+  their original TTL expires, while renewal rejects them; new anonymous sessions
+  cap renewals against an immutable deadline (`ANONYMOUS_MAX_LIFETIME_SECONDS`).
+- **Bounded multipart knowledge uploads:** Operator authentication runs before
+  body parsing. Total upload bytes stay bounded by `kb_max_document_bytes` plus a
+  64 KiB multipart margin; oversized non-file `metadata` parts (`> 64 KiB`) fail
+  with normalized `400 INVALID_REQUEST` via Starlette's multipart parser.
+- **SDK widget lifecycle & paged history:** Same-document DOM moves preserve the
+  active `<chatbot-widget>`, draft, `requestId`, pending submission, and send
+  `failure`; a permanently detached widget unsubscribes client listeners while
+  retaining its last rendered DOM transcript until `client = undefined` or
+  `destroy()`. Cross-document `mount()` creates a fresh element in the target
+  document preserving open state and store messages without copying unsubmitted
+  textarea drafts across `Document` realms. The widget loads the newest 100
+  messages by default while `ApiClient.getMessages(id, { limit, before })`
+  exposes cursor pagination for older history.

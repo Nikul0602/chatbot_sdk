@@ -76,6 +76,9 @@ class FakeLLM:
 
 
 def serve() -> None:
+    # The acceptance runner exercises retrieval and its own provider doubles.
+    os.environ["DEMO_REPLIES"] = "false"
+
     import uvicorn
 
     from app.api.v1 import chat, knowledge

@@ -1,0 +1,74 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f8f9fe;
+  color: #20213b;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 1.2rem max(5vw, calc((100vw - 1120px) / 2));
+  background: white;
+  border-bottom: 1px solid #e3e5ef;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.badge {
+  margin-left: auto;
+  border-radius: 1rem;
+  padding: 0.25rem 0.8rem;
+  color: #5045b7;
+  background: #efedff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+main {
+  margin: auto;
+  width: min(90%, 1060px);
+  min-height: calc(100dvh - 74px);
+  padding-block: 3rem;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 6%;
+}
+h1 { margin: 0; font-size: clamp(2rem, 4.3vw, 3.55rem); letter-spacing: -0.065em; line-height: 1.1; }
+h1 span { color: #5045d8; }
+p { color: #535973; max-width: 41ch; font-size: 1.1rem; }
+figure {
+  width: min(100%, 415px);
+  margin: 2rem 0 1.5rem;
+  border: 1px solid #dedfec;
+  border-radius: 14px;
+  background: white;
+  font: 0.95rem/1.6 ui-monospace, Consolas, monospace;
+}
+figcaption { color: #585e77; padding: 0.6rem 1.25rem; border-bottom: 1px solid #e8e9f3; }
+pre { padding: 1rem 1.25rem; margin: 0; overflow: auto; }
+code { font: inherit; }
+b { color: #5a40c9; }
+em { color: #087567; font-style: normal; }
+.hint { font-size: 0.88rem; max-width: none; }
+kbd { border: 1px solid #d7daea; border-bottom-width: 2px; border-radius: 5px; padding: 2px 5px; background: white; }
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: clamp(470px, calc(58dvh + 136px), 676px);
+  border-radius: 28px;
+  background: radial-gradient(#cfcff0 0.85px, transparent 1px) 0 0 / 17px 17px, #ececfd;
+  padding: 1.5rem;
+}
+#chatbot { max-width: 100%; min-width: 0; }
+#chatbot:empty, [hidden] { display: none; }
+#connection { text-align: center; }
+button { font: inherit; background: #5045d8; color: white; border: 0; padding: 0.65rem 1.2rem; border-radius: 10px; cursor: pointer; }
+@media (max-width: 850px) {
+  main { display: block; max-width: 550px; padding-block: 1.75rem; }
+  figure, .hint { display: none; }
+  .stage { padding: 1rem; }
+  .intro p { font-size: 1rem; }
+}

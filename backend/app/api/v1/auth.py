@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
     SessionTokenCaller,
-    get_session_claims,
+    get_rate_limited_session_claims,
     get_session_claims_for_end,
     get_session_token_caller,
 )
@@ -36,6 +36,11 @@ from app.services.auth_service import (
     refresh_session_token,
 )
 from app.services.conversation_service import delete_anonymous_conversations
+from app.services.rate_limit_service import (
+    RateLimitExceeded,
+    RateLimitStoreUnavailable,
+    enforce_login_limits,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -43,11 +48,25 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.post("/login", response_model=LoginResponse)
 async def login(
     payload: LoginRequest,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> LoginResponse:
     """Verify credentials and return a short-lived platform JWT."""
     try:
-        access_token = await login_user(session, (payload.email), payload.password)
+        await enforce_login_limits(
+            request.client.host if request.client else "unknown", payload.email
+        )
+        access_token = await login_user(session, payload.email, payload.password)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
+    except RateLimitStoreUnavailable:
+        raise HTTPException(
+            status_code=503, detail="Rate limiting is temporarily unavailable."
+        ) from None
     except InvalidCredentialsError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -112,12 +131,12 @@ async def issue_session_token(
 
 @router.post("/session_token/refresh", response_model=SessionTokenResponse)
 async def refresh_session(
-    claims: Annotated[SessionClaims, Depends(get_session_claims)],
+    claims: Annotated[SessionClaims, Depends(get_rate_limited_session_claims)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> SessionTokenResponse:
     """Renew an active SDK session with the same bot, actor, and session scope."""
     try:
-        token = await refresh_session_token(session, claims)
+        token, remaining = await refresh_session_token(session, claims)
     except SessionInactiveError:
         raise SDKAuthHTTPException("SESSION_INACTIVE") from None
     except SessionStoreUnavailable:
@@ -127,7 +146,7 @@ async def refresh_session(
         ) from None
     return SessionTokenResponse(
         session_token=token,
-        expires_in=int(SESSION_TOKEN_LIFETIME.total_seconds()),
+        expires_in=remaining,
         bot_id=claims.bot_id,
     )
 

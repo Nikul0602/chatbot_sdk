@@ -132,6 +132,7 @@ def create_session_token(
     user_id: UUID | None = None,
     external_user_id: str | None = None,
     conversation_id: UUID | None = None,
+    max_expires_at: int | None = None,
 ) -> str:
     """Create a 15-minute SDK token scoped to a bot and verified actor/session."""
 
@@ -146,6 +147,8 @@ def create_session_token(
         conversation_id=str(conversation_id) if conversation_id is not None else None,
     )
     issued_at, expires_at = _issued_at_and_expiry(SESSION_TOKEN_LIFETIME)
+    if max_expires_at is not None:
+        expires_at = min(expires_at, max_expires_at)
     settings = get_settings()
     payload: dict[str, str | int] = {
         "iss": SESSION_TOKEN_ISSUER,

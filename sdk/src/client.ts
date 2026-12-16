@@ -23,6 +23,7 @@ type ClientActivity = "busy" | "initializing";
 
 /** Conversation lifecycle with an optional browser widget. */
 export class Chatbot {
+  private readonly lifetime = new AbortController();
   private readonly api: ApiClient;
   private readonly store: ConversationStore;
   private readonly events = new EventEmitter();
@@ -70,7 +71,7 @@ export class Chatbot {
         }
         return token;
       } : undefined,
-    });
+    }, this.lifetime.signal);
     registerClientBridge(this, {
       uiOptions: {
         initially_open: options.initially_open,
@@ -148,6 +149,11 @@ export class Chatbot {
     this.assertNotDestroyed();
     const container = resolveWidgetTarget(target);
     const current = this.widget;
+    try {
+      registerChatWidget(container.ownerDocument);
+    } catch (error) {
+      throw clientError("INVALID_REQUEST", error instanceof Error ? error.message : "Could not register the chat widget.");
+    }
     if (current?.ownerDocument === container.ownerDocument) {
       if (current.parentElement !== container) {
         appendWidget(container, current);
@@ -156,11 +162,6 @@ export class Chatbot {
       return;
     }
 
-    try {
-      registerChatWidget(container.ownerDocument);
-    } catch (error) {
-      throw clientError("INVALID_REQUEST", error instanceof Error ? error.message : "Could not register the chat widget.");
-    }
     const widget = container.ownerDocument.createElement("chatbot-widget");
     if (current?.isOpen) {
       widget.setOpen(true);
@@ -273,6 +274,7 @@ export class Chatbot {
       return;
     }
     this.destroyed = true;
+    this.lifetime.abort();
     this.ended = true;
     this.generation++;
     this.initialized = false;

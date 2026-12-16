@@ -13,6 +13,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.database.repositories.message_repository import MessageRepository
 from app.integrations.ai_provider import (
     AIProviderError,
@@ -35,6 +36,9 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.llm_service import LLMService
 from app.services.rate_limit_service import enforce_session_request_limits
 
+_HISTORY_TURNS = 20
+_CONTEXT_CHARACTERS = 32_000
+_REPLY_RESERVE = 4_000
 _GENERATION_TIMEOUT_SECONDS = 120
 _RETRIEVAL_TIMEOUT_SECONDS = 30
 _REQUEST_LEASE_SECONDS = 180
@@ -165,6 +169,26 @@ async def _completed_pair(
     )
 
 
+def _demo_reply(content: str) -> str:
+    """Respond locally without echoing arbitrary input or calling providers."""
+    text = " ".join(content.casefold().split()).strip(" ,!.?👋")
+    match text:
+        case "hey" | "heyy" | "hey there":
+            return "Hey! How's it going?"
+        case "hello" | "hello there":
+            return "Hello! How can I help you?"
+        case "hi" | "hii" | "hiii" | "hi there":
+            return "Hi there! Nice to meet you."
+        case "how are you" | "how's it going":
+            return "I'm doing well, thanks! How are you?"
+        case "thanks" | "thank you":
+            return "You're welcome!"
+        case "bye" | "goodbye":
+            return "Bye! Have a great day."
+        case _:
+            return 'I\'m a demo bot. Try saying "hello" or asking "how are you?"'
+
+
 async def _generate_reply(
     session: AsyncSession,
     bot_id: UUID,
@@ -173,6 +197,10 @@ async def _generate_reply(
     llm_service: LLMService,
     embedding_provider: EmbeddingProvider | None,
 ) -> str:
+    settings = get_settings()
+    if settings.demo_replies and settings.demo_bot_id == bot_id:
+        return _demo_reply(content)
+
     deadline = asyncio.timeout(_GENERATION_TIMEOUT_SECONDS)
     retrieval_deadline = asyncio.timeout(_RETRIEVAL_TIMEOUT_SECONDS)
     try:
@@ -182,20 +210,44 @@ async def _generate_reply(
                 if bot is None:
                     raise ConversationNotFoundError
                 system_prompt = bot.system_prompt
-                history = await MessageRepository(session).list_for_conversation(conversation_id)
+                history = await MessageRepository(session).list_for_conversation(
+                    conversation_id, limit=2 * _HISTORY_TURNS
+                )
                 messages = _to_chat_messages(history)
             async with retrieval_deadline:
                 knowledge = await KnowledgeService().retrieve_relevant_context(
                     session, bot_id, content, embedding_provider
                 )
+            context = knowledge.formatted_context
+            prompt = LLMService.format_system_prompt(system_prompt, context)
+            available = _CONTEXT_CHARACTERS - _REPLY_RESERVE - len(prompt) - len(content)
+            messages = _recent_history(messages, available)
             messages.append(UserChatMessage(role="user", content=content))
             return await llm_service.generate_response(
-                messages, system_prompt=system_prompt, retrieved_context=knowledge.formatted_context
+                messages, system_prompt=system_prompt, retrieved_context=context
             )
     except TimeoutError:
         if deadline.expired() or retrieval_deadline.expired():
             raise AIProviderError("Chat generation timed out.") from None
         raise
+
+
+def _recent_history(messages: list[ChatMessage], available: int) -> list[ChatMessage]:
+    """Keep a contiguous suffix without splitting a stored user/assistant pair."""
+    start = len(messages)
+    while start > 0:
+        index = start - 1
+        if (
+            messages[index]["role"] == "assistant"
+            and index > 0
+            and messages[index - 1]["role"] == "user"
+        ):
+            index -= 1
+        available -= sum(len(message["content"]) for message in messages[index:start])
+        if available < 0:
+            break
+        start = index
+    return messages[start:]
 
 
 def _to_chat_messages(history: list[Message]) -> list[ChatMessage]:

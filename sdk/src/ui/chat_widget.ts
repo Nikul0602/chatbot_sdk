@@ -128,7 +128,8 @@ function createWidgetConstructor(view: Window & typeof globalThis): ChatWidgetCo
       // Keep both live regions mounted when the chat panel is collapsed.
       shadow.append(styles, this.themeOverrides, this.launcher, this.panel, this.liveStatus, this.liveError);
       shadow.addEventListener("keydown", (event) => {
-        if (event instanceof view.KeyboardEvent && event.key === "Escape" && !event.isComposing
+        const keyView = this.ownerDocument.defaultView;
+        if (keyView && event instanceof keyView.KeyboardEvent && event.key === "Escape" && !event.isComposing
           && !event.defaultPrevented && !this.panel.hidden) {
           event.preventDefault();
           event.stopPropagation();
@@ -158,11 +159,15 @@ function createWidgetConstructor(view: Window & typeof globalThis): ChatWidgetCo
 
     connectedCallback(): void {
       this.bindClient(this.attachedClient);
-      this.initializeOpenClient();
+      if (!this.messageInput.isSending) {
+        this.initializeOpenClient();
+      }
     }
 
     disconnectedCallback(): void {
-      this.bindClient(undefined);
+      this.unsubscribeClient?.();
+      this.unsubscribeClient = undefined;
+      this.messageList.clearAnnouncement();
     }
 
     attributeChangedCallback(name: string): void {
@@ -237,7 +242,8 @@ function createWidgetConstructor(view: Window & typeof globalThis): ChatWidgetCo
     private initializeOpenClient(): void {
       const client = this.attachedClient;
       if (!this.isConnected || this.panel.hidden || !client
-        || !isClientActive(client) || this.initializing.has(client)) {
+        || !isClientActive(client) || this.initializing.has(client)
+        || this.failure?.action === "send") {
         return;
       }
 
@@ -246,7 +252,12 @@ function createWidgetConstructor(view: Window & typeof globalThis): ChatWidgetCo
       }
       this.initializing.add(client);
       this.refreshFeedback();
-      void client.initialize().catch((error: unknown) => {
+      void client.initialize().then(() => {
+        // A queued initialize must not erase a send error that arrived while it waited.
+        if (this.attachedClient === client && !this.endAction && this.failure?.action !== "send") {
+          this.failure = undefined;
+        }
+      }, (error: unknown) => {
         if (this.attachedClient === client && !this.endAction) {
           this.failure = chatFailure(error, "load");
         }
@@ -332,7 +343,7 @@ function createWidgetConstructor(view: Window & typeof globalThis): ChatWidgetCo
       if (initializing && this.failure?.action === "load") {
         this.failure = undefined;
       } else if (this.failure?.action === "send"
-        && (!client || this.failure.conversationId !== client.conversation_id)) {
+        && this.failure.conversationId !== this.attachedClient?.conversation_id) {
         this.failure = undefined;
       }
       const failure = this.failure;

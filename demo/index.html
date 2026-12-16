@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chat playground · Chatbot SDK</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+        <rect width="34" height="34" rx="10" fill="#5045d8"/>
+        <path fill="white" d="M8 13a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5h-6l-6 4v-6a5 5 0 0 1-1-3z"/>
+        <path d="M13 14h8m-8 4h5" stroke="#5045d8" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      Chatbot SDK
+      <span class="badge">Local demo</span>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>Chat playground<span>.</span></h1>
+        <p>Try the embedded widget with your local bot. Each visit starts a new anonymous session.</p>
+        <figure>
+          <figcaption>main.ts</figcaption>
+          <pre><code><b>const</b> bot = <b>new</b> Chatbot({
+  endpoint, bot_id, token,
+  initially_open: <b>true</b>,
+});
+
+bot.mount(<em>"#chatbot"</em>);</code></pre>
+        </figure>
+        <p class="hint">Use <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.</p>
+      </section>
+      <section class="stage" aria-label="Widget demo">
+        <div id="chatbot"></div>
+        <div id="connection">
+          <p role="status">Starting a local session…</p>
+          <button type="button" hidden>Try again</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

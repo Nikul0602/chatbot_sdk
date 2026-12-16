@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from threading import get_ident
 from types import SimpleNamespace
+from unittest.mock import ANY
 from uuid import UUID, uuid4
 
 import pytest
@@ -81,7 +83,13 @@ async def test_login_returns_jwt_for_configured_operator(monkeypatch: pytest.Mon
         "get_settings",
         lambda: SimpleNamespace(operator_email="person@example.com"),
     )
-    monkeypatch.setattr(auth_service, "verify_password", lambda _plain, _hashed: True)
+    event_thread = get_ident()
+
+    def verify(_plain: str, _hashed: str) -> bool:
+        assert get_ident() != event_thread
+        return True
+
+    monkeypatch.setattr(auth_service, "verify_password", verify)
     monkeypatch.setattr(auth_service, "create_platform_jwt", lambda user_id: f"jwt:{user_id}")
 
     token = await auth_service.login_user(_FakeSession(user), " PERSON@example.com ", "password")
@@ -165,24 +173,31 @@ class _FakeRedis:
         active_value: str,
         ttl_str: str,
         member: str,
-        expires_at_str: str,
     ) -> int:
         if self.error is not None:
             raise self.error
-        if self.values.get(session_key) != active_value:
-            return 0
-        self.values[session_key] = active_value
-        self.set_calls.append((session_key, active_value, {"ex": int(ttl_str)}))
+        state = self.values.get(session_key)
+        now = int(datetime.now(UTC).timestamp())
+        expiry = now + int(ttl_str)
         if member:
-            self.zsets.setdefault(expiry_key, {})[member] = float(expires_at_str)
-        return 1
+            if not state or not state.isdecimal() or int(state) <= now:
+                return 0
+            expiry = min(expiry, int(state))
+            self.zsets.setdefault(expiry_key, {})[member] = expiry
+        elif state != active_value:
+            return 0
+        return expiry
 
     async def aclose(self) -> None:
         self.closed = True
 
 
 def _operator_settings() -> SimpleNamespace:
-    return SimpleNamespace(redis_url="fake", operator_email="operator@example.com")
+    return SimpleNamespace(
+        anonymous_max_lifetime_seconds=86400,
+        redis_url="fake",
+        operator_email="operator@example.com",
+    )
 
 
 @pytest.mark.asyncio
@@ -201,6 +216,7 @@ async def test_token_creation_stores_ttl_limited_anonymous_session_and_expiry_in
         session_id: str,
         kind: str,
         *,
+        max_expires_at: int | None = None,
         user_id: UUID | None = None,
         external_user_id: str | None = None,
         conversation_id: UUID | None = None,
@@ -220,8 +236,8 @@ async def test_token_creation_stores_ttl_limited_anonymous_session_and_expiry_in
     key, value, options = redis.set_calls[0]
     session_id = UUID(encoded[0][1])
     assert key == auth_service.anonymous_session_key(bot_id, session_id)
-    assert value == "active"
-    assert options == {"ex": 900, "nx": True}
+    assert options == {"exat": int(value) - 86400 + 900, "nx": True}
+    assert 86395 <= int(value) - datetime.now(UTC).timestamp() <= 86400
     assert f"{bot_id}:{session_id}" in redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY]
     assert redis.closed is False
 
@@ -275,6 +291,7 @@ async def test_authenticated_host_and_platform_tokens_track_redis_and_verify_con
         session_id: str,
         kind: str,
         *,
+        max_expires_at: int | None = None,
         user_id: UUID | None = None,
         external_user_id: str | None = None,
         conversation_id: UUID | None = None,
@@ -392,7 +409,8 @@ async def test_refresh_session_token_renews_active_session_and_rejects_revoked_o
     conversation = SimpleNamespace(id=conversation_id, bot_id=bot_id)
     redis = _FakeRedis()
     anon_key = auth_service.anonymous_session_key(bot_id, session_id)
-    redis.values[anon_key] = "active"
+    deadline = int(datetime.now(UTC).timestamp()) + 30
+    redis.values[anon_key] = str(deadline)
     redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY] = {f"{bot_id}:{session_id}": 10.0}
 
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
@@ -406,12 +424,28 @@ async def test_refresh_session_token_renews_active_session_and_rejects_revoked_o
 
     anon_claims = SessionClaims(bot_id=bot_id, session_id=session_id, session_kind="anonymous")
     renewed = await auth_service.refresh_session_token(_FakeSession(bot), anon_claims)
-    assert renewed == "renewed-token"
-    assert redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY][f"{bot_id}:{session_id}"] > 10.0
+    assert renewed[0] == "renewed-token"
+    assert 0 < renewed[1] <= 30
+    assert redis.values[anon_key] == str(deadline)
+    assert await auth_service.is_session_active(anon_claims)
+    assert (
+        redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY][f"{bot_id}:{session_id}"]
+        == deadline
+    )
     assert encoded[-1] == (
         (bot_id, str(session_id), "anonymous"),
-        {"user_id": None, "external_user_id": None, "conversation_id": None},
+        {
+            "user_id": None,
+            "external_user_id": None,
+            "conversation_id": None,
+            "max_expires_at": deadline,
+        },
     )
+
+    redis.values[anon_key] = str(deadline - 31)
+    assert not await auth_service.is_session_active(anon_claims)
+    with pytest.raises(auth_service.SessionInactiveError):
+        await auth_service.refresh_session_token(_FakeSession(bot), anon_claims)
 
     # Revoking prevents refresh and never revives the Redis key.
     await auth_service.end_session(anon_claims)
@@ -433,10 +467,16 @@ async def test_refresh_session_token_renews_active_session_and_rejects_revoked_o
         _FakeSession(scalar_results=[bot, conversation]),
         auth_claims,
     )
-    assert renewed_auth == "renewed-token"
+    assert renewed_auth[0] == "renewed-token"
+    assert 895 <= renewed_auth[1] <= 900
     assert encoded[-1] == (
         (bot_id, str(auth_session_id), "authenticated"),
-        {"user_id": user_id, "external_user_id": None, "conversation_id": conversation_id},
+        {
+            "user_id": user_id,
+            "external_user_id": None,
+            "conversation_id": conversation_id,
+            "max_expires_at": ANY,
+        },
     )
 
     # Deleted conversation rejects refresh.
@@ -453,17 +493,22 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
 ) -> None:
     bot_id = uuid4()
     expired_session = uuid4()
+    deadline_expired_session = uuid4()
     refreshed_session = uuid4()
     unindexed_stale_session = uuid4()
     unindexed_active_session = uuid4()
-    now = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    now = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
 
     redis = _FakeRedis()
     redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY] = {
         f"{bot_id}:{expired_session}": (now - timedelta(seconds=1)).timestamp(),
+        f"{bot_id}:{deadline_expired_session}": (now - timedelta(seconds=1)).timestamp(),
         f"{bot_id}:{refreshed_session}": (now - timedelta(seconds=1)).timestamp(),
         "malformed-entry": (now - timedelta(seconds=10)).timestamp(),
     }
+    redis.values[auth_service.anonymous_session_key(bot_id, deadline_expired_session)] = str(
+        int((now - timedelta(seconds=1)).timestamp())
+    )
     redis.values[auth_service.anonymous_session_key(bot_id, refreshed_session)] = "active"
     redis.values[auth_service.anonymous_session_key(bot_id, unindexed_active_session)] = "active"
 
@@ -501,11 +546,16 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
         _FakeSession(), now=now, batch_size=10
     )
 
-    assert deleted == 2
-    assert deleted_calls == [(bot_id, expired_session), (bot_id, unindexed_stale_session)]
-    assert _FakeConversationRepo.stale_calls == [(now - timedelta(minutes=15), 7)]
+    assert deleted == 3
+    assert deleted_calls == [
+        (bot_id, expired_session),
+        (bot_id, deadline_expired_session),
+        (bot_id, unindexed_stale_session),
+    ]
+    assert _FakeConversationRepo.stale_calls == [(now - timedelta(minutes=15), 6)]
     expiries = redis.zsets[auth_service.ANONYMOUS_SESSION_EXPIRIES_KEY]
     assert f"{bot_id}:{expired_session}" not in expiries
+    assert f"{bot_id}:{deadline_expired_session}" not in expiries
     assert "malformed-entry" not in expiries
     assert f"{bot_id}:{refreshed_session}" in expiries
     assert redis.closed is False

@@ -39,12 +39,10 @@ class LLMService:
             retrieved_context is not None
             and len(retrieved_context) > MAX_RETRIEVED_CONTEXT_CHARACTERS
         ):
-            raise ValueError(
-                "Retrieved knowledge context exceeds the 6000-character limit."
-            )
+            raise ValueError("Retrieved knowledge context exceeds the 6000-character limit.")
 
         bot_prompt, conversation = prepare_chat_request(messages, system_prompt)
-        provider_prompt = self._format_system_prompt(bot_prompt, retrieved_context)
+        provider_prompt = self.format_system_prompt(bot_prompt, retrieved_context)
 
         try:
             return await self._provider.generate_response(
@@ -63,7 +61,7 @@ class LLMService:
         await self._provider.aclose()
 
     @staticmethod
-    def _format_system_prompt(
+    def format_system_prompt(
         bot_prompt: str | None,
         retrieved_context: str | None,
     ) -> str:

@@ -144,6 +144,14 @@ def test_session_token_contains_expected_claims_and_15_minute_lifetime() -> None
     assert claims["exp"] - claims["iat"] == 900  # type: ignore[operator]
 
 
+def test_session_token_expiry_is_capped_at_the_anonymous_deadline() -> None:
+    deadline = int(datetime.now(UTC).timestamp()) + 20
+    token = security.create_session_token(
+        uuid4(), "opaque-session_123", "anonymous", max_expires_at=deadline
+    )
+    assert security.decode_session_token(token)["exp"] == deadline
+
+
 def test_authenticated_session_token_carries_host_verified_identity() -> None:
     bot_id = uuid4()
     external_user_id = "host-user-123"

@@ -555,7 +555,6 @@ def _split_text_blocks(
 
 
 def _split_oversized_block(text: str, *, max_chars: int, overlap_chars: int) -> list[str]:
-    step = max(1, max_chars - overlap_chars)
     pieces: list[str] = []
     start = 0
     length = len(text)
@@ -570,9 +569,7 @@ def _split_oversized_block(text: str, *, max_chars: int, overlap_chars: int) -> 
             pieces.append(piece)
         if end >= length:
             break
-        start = max(start + 1, end - overlap_chars) if overlap_chars > 0 else end
-        if start >= end and end < length:
-            start = start - max(0, step - (end - start))
+        start = max(start + 1, end - max(0, overlap_chars))
     return pieces
 
 

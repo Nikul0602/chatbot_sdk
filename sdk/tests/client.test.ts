@@ -328,6 +328,7 @@ describe("Chatbot authenticated resumption", () => {
     const provider = vi.fn().mockResolvedValue(authenticatedToken({ conversation_id: conversationId }));
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => json(200, [userMessage]));
     vi.stubGlobal("fetch", fetchMock);
+    // @ts-expect-error Identity is derived from token claims even for untyped JS callers.
     const bot = makeBot({ token: authenticatedToken({ exp: Date.now() / 1000 + 900 }), external_user_id: "untrusted-other-user", token_provider: provider });
     await bot.initialize();
     expect(provider).toHaveBeenCalledTimes(1);
@@ -525,14 +526,36 @@ describe("Chatbot session lifecycle", () => {
     const initializing = bot.initialize();
     const rejected = expect(initializing).rejects.toMatchObject({ code: "INVALID_REQUEST" });
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const signal = fetchMock.mock.calls[1]![1]!.signal!;
+    expect(signal.aborted).toBe(false);
     bot.destroy();
     bot.destroy();
+    expect(signal.aborted).toBe(true);
     finish(json(200, [userMessage]));
     await rejected;
     expect(bot.messages).toEqual([]);
     expect(bot.conversation_id).toBeUndefined();
     expect(errors).not.toHaveBeenCalled();
     expect(() => bot.on("message", vi.fn())).toThrow("destroyed");
+  });
+
+  it("rejects an in-flight token_provider immediately on destroy", async () => {
+    const provider = vi.fn().mockImplementation(() => new Promise<string>(() => {}));
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    const bot = makeBot({
+      token: authenticatedToken(),
+      token_provider: provider,
+      request_timeout_ms: 60_000,
+    });
+    const initializing = bot.initialize();
+    await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+    bot.destroy();
+    await expect(initializing).rejects.toMatchObject({
+      code: "INVALID_REQUEST",
+      message: "The chatbot has been destroyed.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not use a host token arriving after End chat", async () => {

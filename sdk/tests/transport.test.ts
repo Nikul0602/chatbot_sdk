@@ -51,6 +51,15 @@ afterEach(() => {
 });
 
 describe("ApiClient request construction", () => {
+  it("requests older messages using an exclusive cursor", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, []));
+    vi.stubGlobal("fetch", fetchMock);
+    await makeClient().getMessages(conversationId, { limit: 20, before: botId });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `https://api.example.test/api/v1/conversations/${conversationId}/messages?limit=20&before=${botId}`,
+    );
+  });
+
   it("creates conversations with the SDK bearer token and API prefix", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse(201, conversationResponse()),

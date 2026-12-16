@@ -41,16 +41,16 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 - **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
 - **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
 - **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
-- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. The demo application is planned.
+- **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. [Try the local demo](#5-run-the-local-demo).
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-- **Python 3.12+**
-- **Docker & Docker Compose** (for PostgreSQL 16 with `pgvector` and Redis 7)
-- **Node.js 24+** and **npm** (for building and testing the TypeScript SDK)
+- **Docker & Docker Compose** can run all four local services, including the demo
+- **Python 3.12+** if running the backend directly on the host
+- **Node.js 24+** and **npm** if building, testing or running the SDK demo on the host
 
 ### 1. Configure environment variables
 
@@ -68,20 +68,80 @@ Copy-Item .env.example .env
 Update `.env` with required values:
 - `OPERATOR_EMAIL` and `OPERATOR_BOOTSTRAP_PASSWORD` (min 8 chars, max 72 UTF-8 bytes; required on first startup to provision the operator, and removable afterward)
 - Independent random strings (>= 32 characters) for `JWT_SECRET`, `SESSION_TOKEN_SECRET`, and `INSTALLATION_API_KEY` (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
-- `ALLOWED_ORIGINS` matching your frontend origin(s), e.g. `["http://localhost:5173"]`
-- `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
+- `ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]` for both local demo addresses
+- For generated replies, set `OPENAI_API_KEY` and `OPENAI_MODEL` (or the credentials/model for your selected LLM adapter)
 - `EMBEDDING_PROVIDER` and matching embedding credentials if using bot knowledge bases
 
-### 2. Start PostgreSQL and Redis
+### Run the whole demo in Docker
+
+For local testing without AI credentials, set `DEMO_REPLIES=true` in the
+root `.env`. The backend answers greetings such as “hey”, “hello” and “hii”
+and returns a sample reply for other messages. This applies to all chats
+with `DEMO_BOT_ID` (the startup bot by default). Sessions, limits and history
+still work. Chat skips knowledge retrieval, embeddings and model calls.
+To switch back, configure the provider, set `DEMO_REPLIES=false` (the default)
+and restart the API with `docker compose up -d --force-recreate --no-deps --wait api`.
+
+After configuring the root `.env`, stop any host Vite process on port 5173
+with Ctrl+C. From the repository root, run one command.
+
+```sh
+docker compose up -d --build --wait demo
+```
+
+Open [http://localhost:5173](http://localhost:5173) or
+[http://127.0.0.1:5173](http://127.0.0.1:5173). This command starts
+PostgreSQL, Redis, FastAPI and the demo. FastAPI applies pending migrations to
+the existing local database. Docker builds the SDK and demo from their lockfiles
+and serves the built page after the API passes its health check. No host npm
+commands are required. Rerun the command after code changes.
+
+Use `docker compose --profile demo ps` to check all four services and
+`docker compose logs -f demo api` to follow requests. After changing the
+root `.env`, run `docker compose up -d --force-recreate --no-deps --wait api demo`.
+To stop all four while retaining the database, run `docker compose --profile demo stop`.
+
+The demo server reads `INSTALLATION_API_KEY` from a Compose secret and
+uses `http://api:8000` to request sessions. The browser receives the
+loopback API address `http://127.0.0.1:8000`. Include both demo origins
+in `ALLOWED_ORIGINS`. Sending a message can incur AI provider charges.
+
+For live editing with Vite on the host, follow steps 2–5 instead.
+
+### 2. Run the local backend
+
+#### Option A — Run FastAPI, PostgreSQL and Redis in Docker
+
+From the repository root, run the following with Docker Desktop or Docker Engine running.
+
+```sh
+docker compose up -d --build --wait api
+docker compose --profile api ps
+```
+
+The `api` service waits for PostgreSQL and Redis, applies pending Alembic
+migrations to the local `chatbot` database and starts FastAPI on
+`http://127.0.0.1:8000`. The existing PostgreSQL volume is reused.
+This route works without a host Python installation or Windows Psycopg DLLs.
+
+The container mounts the repository root `.env` read-only and uses the
+Compose service names `postgres` and `redis` for its connections. Leave the
+host URLs in `.env` unchanged. The image includes the standard backend
+dependencies. For the optional in-process Qwen model, use option B.
+
+After editing backend code, rerun the build command above. After editing
+`.env`, run `docker compose up -d --no-deps --force-recreate --wait api`
+and restart the demo. For startup errors, check `docker compose logs api`.
+Continue to step 3.
+
+#### Option B — Run FastAPI in a Python virtual environment
 
 From the repository root, start the infrastructure services and wait until both report `healthy`:
 
 ```sh
-docker compose up -d postgres redis
+docker compose up -d --wait postgres redis
 docker compose ps
 ```
-
-### 3. Install dependencies, migrate, and start the backend
 
 Create and activate a Python 3.12+ virtual environment, then install the backend package, apply Alembic migrations, and launch Uvicorn:
 
@@ -97,7 +157,7 @@ python -m app --host 127.0.0.1 --port 8000
 > - `python -m app` automatically selects a Windows-compatible `SelectorEventLoop` so Psycopg works with or without `--reload`.
 > - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra with `python -m pip install -c constraints.txt -e ".[dev,local-embeddings]"`. Packages exclusive to this extra resolve separately.
 
-Verify the running backend:
+### 3. Verify the running backend
 - Health probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond)
 - OpenAPI / Swagger UI: `http://127.0.0.1:8000/docs`
 
@@ -121,12 +181,47 @@ and development constraints from the repository root with `uv pip compile
 backend/pyproject.toml --universal --extra dev --no-annotate --output-file
 backend/constraints.txt`. Commit the generated files with the manifest changes.
 
-### 5. Stop local services
+### 5. Run the local demo
+
+Keep the backend running and build the SDK in step 4 first. In a second
+terminal, run these commands from the repository root with Node.js 24 or newer.
+
+```sh
+cd demo
+npm ci
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) or
+[http://127.0.0.1:5173](http://127.0.0.1:5173) and send a message. Each visit starts an
+anonymous chat. **End chat** deletes its history. Reload to start another.
+Sending a message to a normally configured backend may incur provider charges.
+
+The local Vite host reads these settings from the repository root `.env`.
+Process environment variables take precedence. Restart the demo after changes.
+
+| Setting | Purpose |
+|---|---|
+| `INSTALLATION_API_KEY` | Required. Use the same server-side credential as FastAPI. |
+| `DEMO_API_ENDPOINT` | Optional for host Vite only. Defaults to `http://127.0.0.1:8000`, without `/api/v1`. |
+| `DEMO_BOT_ID` | Optional bot UUID. Defaults to the installation's startup bot. |
+
+The [browser entry](demo/src/main.ts) calls `POST /demo/session` on the same
+origin. The [host](demo/server/session.mjs) supplies the configured bot ID
+to FastAPI and returns the public API origin, bot ID and short-lived SDK token.
+Keep the installation key out of `VITE_*` variables and browser code.
+
+In `demo/`, run `npm test` for the host checks, then `npm run build` and
+`npm run preview` to test the built page after stopping the dev server.
+Both modes use localhost port 5173. Serving only the static files omits the
+session route. This host is for local development only.
+
+### 6. Stop local services
 
 When finished developing locally (retains PostgreSQL volume data):
 
 ```sh
-docker compose stop postgres redis
+docker compose --profile demo stop
 ```
 
 ---
@@ -166,11 +261,45 @@ All application endpoints live under `/api/v1` and return normalized `{"error":{
 | | `POST /api/v1/auth/session_token/refresh` | SDK token | Renew an active session token |
 | | `DELETE /api/v1/auth/session` | SDK token | Revoke session (deletes anonymous chat history; preserves authenticated history) |
 | **Conversations & Chat** | `POST /api/v1/conversations` | SDK token | Create a new conversation (`201`) |
-| | `GET /api/v1/conversations/{id}/messages` | SDK token | Fetch authorized conversation message history |
+| | `GET /api/v1/conversations/{id}/messages` | SDK token | Fetch one page of authorized history with optional `limit` and `before` |
 | | `POST /api/v1/conversations/{id}/messages` | SDK token | Send a message (supports `request_id` idempotency) and get `{user_message, assistant_message}` |
 | **Knowledge Management** | `GET \| POST /api/v1/bots/{bot_id}/knowledge/documents` | Operator JWT | List or upload `.txt`/`.md`/`.pdf`/`.json` documents |
 | | `GET \| PUT \| DELETE /api/v1/bots/{bot_id}/knowledge/documents/{document_id}` | Operator JWT | Inspect, replace, or delete a document |
 | | `POST /api/v1/bots/{bot_id}/knowledge/reindex` | Operator JWT | Reindex all stored documents for a bot |
+
+### Request limits and history
+
+Operator login counts attempts in separate 60-second Redis windows. The defaults
+are 10 per client IP, 5 per normalized email, and 60 per installation. Configure
+them with `LOGIN_ATTEMPTS_PER_IP`, `LOGIN_ATTEMPTS_PER_EMAIL`, and
+`LOGIN_ATTEMPTS_PER_INSTALLATION`. Only trust forwarded client addresses from
+known reverse proxies. Login and session limits return `429` with `Retry-After`
+or `503` when Redis cannot enforce the limit.
+
+Token refresh consumes the same session and installation allowance as chat.
+`ANONYMOUS_MAX_LIFETIME_SECONDS` defaults to 86,400 seconds (24 hours) and
+must be at least 900. Refresh can shorten the last token to meet this deadline.
+Anonymous sessions created before this change remain valid until their existing
+expiry and cannot renew. Authenticated sessions retain their renewal policy.
+
+Knowledge uploads and replacements require operator authentication before
+multipart parsing. The file limit is `KB_MAX_DOCUMENT_BYTES`. The entire body
+may use up to 64 KiB more for metadata and multipart framing; malformed multipart
+requests or `metadata` parts over 64 KiB return normalized `400 INVALID_REQUEST`.
+
+The widget and headless client initially load the latest 100 messages.
+`ApiClient.getMessages(id, { limit, before })` returns a chronological array.
+Choose 1–200 messages per page and pass the first message ID as `before` to
+read the next older page. An unknown or foreign cursor ID yields an empty page.
+Omit `before` to start with the newest page. Re-mounting within the same document
+preserves UI state; mounting into another `Document` creates a fresh widget
+element preserving `isOpen` and synced store messages without copying an
+unsubmitted textarea draft.
+
+Generation reads at most 20 recent turns and budgets 32,000 characters for
+the formatted instructions, knowledge, latest input, history, and a 4,000-character
+reply reserve. Older turns are dropped from the prompt only. Character counts
+approximate model capacity and cannot guarantee a provider-specific token limit.
 
 ### Host Backend & SDK Integration Flow
 
@@ -276,9 +405,9 @@ npm run test:widget
 
 ### Live-stack acceptance suite
 
-The live acceptance guide covers the HTTP and headless SDK suites and the
-Phase 5 browser suite. All run against PostgreSQL/`pgvector` and Redis with
-deterministic generation and embedding providers. [Live acceptance guide](docs/guides/phase-1-to-4-live-tests.md)
+The [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md) covers
+the HTTP and headless SDK checks, Phase 5 widget and Phase 6 demo. All use
+PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
 
 ---
 
@@ -288,13 +417,13 @@ deterministic generation and embedding providers. [Live acceptance guide](docs/g
 .
 ├── backend/                # FastAPI app, Alembic migrations, KB CLI, and Python tests
 ├── sdk/                    # TypeScript SDK (@chatbot-platform/sdk), widget UI, and tests
-├── demo/                   # Host demonstration app package scaffold
+├── demo/                   # Local widget demo and server-side token exchange
 ├── docs/
 │   ├── guides/             # Setup, operator configuration, rate limits, and troubleshooting
 │   ├── agent-context/      # Architectural decisions, workflow rules, and live status
 │   ├── planning/           # Historical planning inputs
 │   └── reports/            # Verification and audit reports
-├── docker-compose.yml      # Local PostgreSQL 16 (pgvector) and Redis 7 services
+├── docker-compose.yml      # Local PostgreSQL, Redis, FastAPI and demo
 ├── .env.example            # Environment configuration template
 ├── requirements.txt        # Synchronized Python dependencies
 └── MASTER_IMPLEMENTATION_PLAN.md

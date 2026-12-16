@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from threading import get_ident
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -33,8 +34,8 @@ def _build_client(
     if operator is not None:
         app.dependency_overrides[get_operator_user] = lambda: operator
     if embedding_provider is not None:
-        app.dependency_overrides[knowledge_module.get_embedding_provider] = (
-            lambda: embedding_provider
+        app.dependency_overrides[knowledge_module.get_embedding_provider] = lambda: (
+            embedding_provider
         )
     return TestClient(app), app
 
@@ -54,6 +55,79 @@ def _set_min_env(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.config import get_settings
 
     get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_upload_authentication_before_parsing_and_total_ceiling(monkeypatch, method):
+    _set_min_env(monkeypatch)
+    url = f"/api/v1/bots/{uuid4()}/knowledge/documents"
+    if method == "PUT":
+        url += f"/{uuid4()}"
+    client, _ = _build_client()
+    with monkeypatch.context() as m:
+        parse = Mock(side_effect=AssertionError("multipart parsed before auth"))
+        m.setattr(knowledge_module.Request, "form", parse)
+        for auth in ["", "Basic invalid", "Bearer invalid"]:
+            response = client.request(
+                method, url, headers={"Authorization": auth}, files={"file": ("faq.txt", b"abc")}
+            )
+            assert response.status_code == 401
+        parse.assert_not_called()
+
+    client, app = _build_client(operator=User(id=uuid4()))
+    monkeypatch.setattr(knowledge_module, "_MULTIPART_MARGIN", 256)
+    monkeypatch.setattr(
+        knowledge_module, "get_settings", lambda: SimpleNamespace(kb_max_document_bytes=8)
+    )
+    headers = {"Content-Type": "multipart/form-data; boundary=example"}
+    assert (
+        client.request(
+            method,
+            url,
+            headers={**headers, "Content-Length": "-1"},
+            content=b"x",
+        ).status_code
+        == 400
+    )
+    for body in (b"x" * 300, iter([b"--example\r\n", b"x" * 300])):
+        response = client.request(method, url, headers=headers, content=body)
+        assert response.status_code == 413
+    assert client.request(method, url, files={"file": ("faq.txt", b"x" * 9)}).status_code == 413
+    assert (
+        client.request(
+            method, url, files={"file": ("faq.txt", b"x")}, data={"metadata": "bad"}
+        ).status_code
+        == 422
+    )
+    assert "multipart/form-data" in str(app.openapi())
+
+
+@pytest.mark.asyncio
+async def test_lazy_provider_only_constructs_once_off_thread(monkeypatch):
+    fake = SimpleNamespace(
+        model_name="local", embed_texts=AsyncMock(return_value=[]), aclose=AsyncMock()
+    )
+    threads = []
+
+    def create(settings):
+        threads.append(get_ident())
+        return fake
+
+    monkeypatch.setattr(knowledge_module, "create_embedding_provider", create)
+    provider = knowledge_module._LazyEmbeddingProvider(
+        SimpleNamespace(embedding_model="local", embedding_provider="qwen3_local")
+    )
+    assert provider.model_name == "local"
+    whitespace_provider = knowledge_module._LazyEmbeddingProvider(
+        SimpleNamespace(embedding_model="   ", embedding_provider="openai")
+    )
+    assert whitespace_provider.model_name == knowledge_module.DEFAULT_OPENAI_EMBEDDING_MODEL
+    assert not threads
+    await provider.embed_texts(["one"])
+    await provider.embed_texts(["two"])
+    await provider.aclose()
+    assert len(threads) == 1 and threads[0] != get_ident()
+    fake.aclose.assert_awaited_once()
 
 
 def test_knowledge_routes_reject_sdk_tokens_installation_keys_and_non_operators(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import get_ident
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.database.repositories.knowledge_repository import KnowledgeRepository, RetrievedChunkRow
@@ -67,6 +68,31 @@ def _fake_session(bot_present: bool = True) -> SimpleNamespace:
         commit=AsyncMock(),
         begin=nullcontext,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("race", ["documents", "chunks", "filename", "other"])
+async def test_write_lock_rechecks_capacity_and_translates_only_filename(monkeypatch, race):
+    session = _fake_session()
+    repo = AsyncMock()
+    repo.get_document_by_filename.return_value = None
+    repo.count_documents_for_bot.side_effect = [0, 200 if race == "documents" else 0]
+    repo.count_chunks_for_bot.side_effect = [0, 10000 if race == "chunks" else 0]
+    constraint = "uq_knowledge_documents_bot_filename" if race == "filename" else "other"
+    error = Exception()
+    error.diag = SimpleNamespace(constraint_name=constraint)
+    repo.create_document_with_chunks.side_effect = IntegrityError(None, None, error)
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda s: repo)
+    expected = {"filename": KnowledgeDocumentConflictError, "other": IntegrityError}
+    with pytest.raises(expected.get(race, KnowledgeLimitExceededError)):
+        await KnowledgeService(_settings()).create_document(
+            session, uuid4(), "faq.txt", b"Hello", FakeEmbeddingProvider()
+        )
+    assert "FOR UPDATE" in str(session.scalar.await_args.args[0])
+    assert session.rollback.await_count == 2
+    session.commit.assert_not_awaited()
+    if race in {"documents", "chunks"}:
+        repo.create_document_with_chunks.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -264,12 +290,97 @@ async def test_delete_document_is_bot_scoped(monkeypatch: pytest.MonkeyPatch) ->
 
     await KnowledgeService(_settings()).delete_document(session, bot_a, doc_id)
     assert deleted_calls == [(bot_b, doc_id), (bot_a, doc_id)]
+    assert "FOR UPDATE" in str(session.scalar.await_args.args[0])
     session.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["stale", "locked_filename", "integrity_filename", "update_quota", "reindex_quota"]
+)
+async def test_update_and_reindex_handle_conflicts_and_locked_quota(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    bot_id = uuid4()
+    doc_id = uuid4()
+    initial_time = datetime(2026, 12, 14, tzinfo=UTC)
+    existing_doc = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="policy.txt",
+        source_format="txt",
+        raw_content="Old.",
+        content_sha256="a" * 64,
+        embedding_model="fake-embed",
+        document_metadata={},
+        chunk_count=1,
+        updated_at=initial_time,
+    )
+    session = _fake_session()
+    repo = AsyncMock()
+    repo.list_documents_for_bot.return_value = [existing_doc]
+    repo.count_chunks_for_bot.side_effect = (
+        [0, 10_000]
+        if failure == "update_quota"
+        else [10_000]
+        if failure == "reindex_quota"
+        else [0, 0]
+    )
+    repo.get_document_by_filename.side_effect = (
+        [None, SimpleNamespace(id=uuid4())] if failure == "locked_filename" else [None, None]
+    )
+    locked_target = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="policy.txt",
+        source_format="txt",
+        raw_content="Old.",
+        content_sha256="a" * 64,
+        embedding_model="fake-embed",
+        document_metadata={},
+        chunk_count=1,
+        updated_at=initial_time + timedelta(seconds=1) if failure == "stale" else initial_time,
+    )
+    repo.get_document.side_effect = [existing_doc, locked_target]
+    if failure == "integrity_filename":
+        err = Exception()
+        err.diag = SimpleNamespace(constraint_name="uq_knowledge_documents_bot_filename")
+        repo.replace_document_with_chunks.side_effect = IntegrityError(None, None, err)
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _s: repo)
+
+    if failure == "reindex_quota":
+        ctx = AsyncMock()
+        ctx.__aenter__.return_value = session
+        summary = await KnowledgeService(_settings()).reindex_bot(
+            bot_id, FakeEmbeddingProvider(), session_factory=lambda: ctx  # type: ignore[arg-type]
+        )
+        assert summary.failed_count == 1
+        assert summary.results[0].status == "failed"
+        session.commit.assert_not_awaited()
+        return
+
+    expected = (
+        KnowledgeLimitExceededError
+        if failure == "update_quota"
+        else KnowledgeDocumentConflictError
+    )
+    with pytest.raises(expected):
+        await KnowledgeService(_settings()).update_document(
+            session,
+            bot_id,
+            doc_id,
+            "renamed.txt" if failure == "locked_filename" else "policy.txt",
+            b"New content.",
+            FakeEmbeddingProvider(),
+        )
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
 async def test_reindex_processes_each_document_in_independent_transactions(
     monkeypatch: pytest.MonkeyPatch,
+    changed: bool,
 ) -> None:
     bot_id = uuid4()
     doc1 = KnowledgeDocument(
@@ -325,6 +436,8 @@ async def test_reindex_processes_each_document_in_independent_transactions(
 
     class SelectiveFailProvider(FakeEmbeddingProvider):
         async def embed_texts(self, texts, *, task_type="document"):
+            if changed:
+                doc1.updated_at = datetime.now(UTC)
             if any("Fails" in t for t in texts):
                 raise AIProviderError("Embedding provider request failed.")
             return await super().embed_texts(texts, task_type=task_type)
@@ -337,6 +450,11 @@ async def test_reindex_processes_each_document_in_independent_transactions(
     )
 
     assert summary.total_documents == 2
+    if changed:
+        assert summary.skipped_count == 1
+        assert summary.results[0].status == "skipped"
+        sessions_created[1].commit.assert_not_awaited()
+        return
     assert summary.reindexed_count == 1
     assert summary.failed_count == 1
     assert [r.status for r in summary.results] == ["reindexed", "failed"]
@@ -456,9 +574,7 @@ async def test_repository_search_sql_enforces_bot_id_cosine_threshold_and_iterat
 
     bot_id = uuid4()
     repo = KnowledgeRepository(RecordingSession())  # type: ignore[arg-type]
-    rows = await repo.search_similar_chunks(
-        bot_id, [0.1] * 1024, top_k=5, min_similarity=0.30
-    )
+    rows = await repo.search_similar_chunks(bot_id, [0.1] * 1024, top_k=5, min_similarity=0.30)
 
     assert rows == []
     assert len(executed) == 2
@@ -503,7 +619,7 @@ def test_kb_cli_dispatches_commands_and_disposes_engine(
 
     fake_dispose = AsyncMock()
     monkeypatch.setattr(kb_cli, "get_settings", lambda: _settings(embedding_provider="openai"))
-    monkeypatch.setattr(kb_cli, "get_session_factory", lambda: (lambda: FakeSessionCtx()))
+    monkeypatch.setattr(kb_cli, "get_session_factory", lambda: lambda: FakeSessionCtx())
     monkeypatch.setattr(kb_cli, "get_engine", lambda: SimpleNamespace(dispose=fake_dispose))
     monkeypatch.setattr(kb_cli, "create_embedding_provider", lambda _s: FakeEmbeddingProvider())
 
@@ -529,10 +645,10 @@ def test_kb_cli_dispatches_commands_and_disposes_engine(
         async def retrieve_relevant_context(self, *_args: object, **_kwargs: object):
             return SimpleNamespace(
                 model_dump=lambda **_kw: {
-                    "chunks": [], 
+                    "chunks": [],
                     "formatted_context": None,
-                    }
-                )
+                }
+            )
 
     monkeypatch.setattr(kb_cli, "KnowledgeService", FakeCLIService)
 

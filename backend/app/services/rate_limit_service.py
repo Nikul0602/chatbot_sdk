@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
@@ -46,10 +47,53 @@ return {0, 0}
 """
 
 
+_LOGIN_SCRIPT = """
+local retry = 0
+for i, key in ipairs(KEYS) do
+    if tonumber(redis.call('GET', key) or '0') >= tonumber(ARGV[i]) then
+        retry = math.max(retry, redis.call('TTL', key), 1)
+    end
+end
+if retry > 0 then return retry end
+for _, key in ipairs(KEYS) do
+    if redis.call('INCR', key) == 1 then redis.call('EXPIRE', key, 60) end
+end
+return 0
+"""
+
+
+async def enforce_login_limits(client_ip: str, email: str) -> None:
+    """Charge all three login windows atomically, without storing email or IP in keys."""
+    settings = get_settings()
+    prefix = "chatbot:rate-limit:login"
+    try:
+        retry = await cast(
+            Awaitable[object],
+            get_redis_client().eval(
+                _LOGIN_SCRIPT,
+                3,
+                f"{prefix}:ip:{sha256(client_ip.encode()).hexdigest()}",
+                f"{prefix}:email:{sha256(email.strip().casefold().encode()).hexdigest()}",
+                f"{prefix}:installation",
+                str(settings.login_attempts_per_ip),
+                str(settings.login_attempts_per_email),
+                str(settings.login_attempts_per_installation),
+            ),
+        )
+    except RedisError as exc:
+        raise RateLimitStoreUnavailable from exc
+    if not isinstance(retry, int) or retry < 0:
+        raise RateLimitStoreUnavailable
+    if retry:
+        raise RateLimitExceeded("login", retry)
+
+
 class RateLimitExceeded(Exception):
     """Raised when either the session or installation request cap is reached."""
 
-    def __init__(self, scope: Literal["session", "installation"], retry_after: int) -> None:
+    def __init__(
+        self, scope: Literal["session", "installation", "login"], retry_after: int
+    ) -> None:
         self.scope = scope
         self.retry_after = max(retry_after, 1)
         super().__init__(f"The {scope} request limit has been reached.")

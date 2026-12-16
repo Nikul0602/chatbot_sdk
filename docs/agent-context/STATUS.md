@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-13 (IST)
+Last updated: 2026-12-15 (IST)
 
 ## Implementation state
 
@@ -13,7 +13,9 @@ feedback, themes, accessibility controls, and a mount and teardown API.
 
 The current migration head is `20261211_04`, which adds conversation-scoped
 chat request idempotency. Phases 6.1 and 6.2 added and verified the public
-`Chatbot` package entry point. The demo is Phase 6.3 work.
+`Chatbot` package entry point. Phase 6.3 added the local demo and passed
+live acceptance with the SDK's Vite installation. The Docker demo also
+passed the locked Vite 6.4.6 build and browser startup checks.
 
 ## Verification evidence
 
@@ -35,18 +37,161 @@ chat request idempotency. Phases 6.1 and 6.2 added and verified the public
   measured contrast. The user heard Windows Narrator announce send progress
   and the provider error during a manual test. Other speech checks remain
   pending in `P5.6-SDK-WIDGET-ACCESSIBILITY-001`.
-- **Local tooling:** Windows Application Control blocks Psycopg's bundled
-  DLL. The Linux Docker verification path passes.
+- **Phase 6:** On 2026-12-15 the demo ran in Chrome against local FastAPI,
+  disposable Docker PostgreSQL/pgvector and Redis, and fake AI providers.
+- **Local tooling:** Windows Application Control blocked the host Psycopg
+  driver again. Compose runs the API and optional demo with PostgreSQL
+  and Redis. See `LOCAL-API-001` and `LOCAL-DEMO-001`.
 
 ## Current stop condition
 
 Phase 1–4 automated and consolidated Docker/live-service verification passed on
 2026-12-09. Phase 5 browser and consolidated Docker verification passed on
 2026-12-13. The built Phase 6.1–6.2 API passed a clean package-consumer check.
-Phase 6.3 onward, further audit remediation, and deployment require separate
-authorization.
+The current scope is Phase 6.3. Phase 7, further audit remediation, and
+deployment require separate authorization.
 
 ## Tracked work items
+
+### LOCAL-REPLIES-001 — Temporary replies for the local demo bot
+
+- Status: Complete and enabled locally.
+- Completed: Traced the demo's HTTP 502 to the model configuration and
+  located the reply step after session, ownership and rate-limit checks.
+- Added `DEMO_REPLIES` for the configured demo bot. Enabled it in the
+  local root settings and disabled it for the opt-in live test runner.
+- Added greeting, fallback, bot isolation and stored retry tests and
+  documented the switch back to the configured provider.
+- Files changed: Backend config, startup and chat services, config and chat
+  service unit tests, live test runner, both `.env.example` files, ignored
+  root `.env`, README and this record.
+- Verification: 122 tests passed across the integration and selected unit
+  suites. The opt-in PostgreSQL concurrency test was skipped. Ruff passed.
+  Windows blocked mypy DLLs, so the pinned Linux check ran in a disposable
+  container and passed for 57 source files. All four services were healthy.
+  Chrome sent five messages on each demo origin, verified the replies and
+  ordered history, and ended both sessions without AI provider calls.
+- Remaining: None for sample replies.
+- Blockers: None for the Docker demo.
+- Next action: When switching to real replies, configure the provider,
+  set `DEMO_REPLIES=false` and restart the API.
+- Last update: 2026-12-15 (IST).
+
+### LOCAL-DEMO-001 — Start the four local services together
+
+- Status: Complete for both local frontend addresses.
+- Completed: Added the demo profile, two-stage Node build, runtime secret
+  and internal API route. The browser uses the loopback address. Switched
+  port 5173 from host Vite to Docker and documented both startup paths.
+  Added localhost and 127.0.0.1 as explicit demo origins. Kept the Host
+  and Origin checks paired and bound host Vite to IPv4 loopback.
+- Files changed: `docker-compose.yml`, `demo/Dockerfile`,
+  `demo/Dockerfile.dockerignore`, `demo/vite.config.mjs`,
+  `demo/server/session.mjs`, `demo/tests/session.test.mjs`,
+  `backend/tests/integration/test_local_compose.py`, local `.env` (origins
+  only), both `.env.example` files, README, live test guide and this record.
+- Verification: Ruff, 69 backend integration tests including both Compose
+  checks and three Redis tests passed. Docker built the
+  SDK and demo from lockfiles with Vite 6.4.6. The runtime secret was
+  readable and absent from browser assets. Native config loading resolved
+  Vite's temporary-file permission error. All four services reported healthy.
+  Chrome verified the built page, session exchange, conversation creation,
+  history, editable input, mobile layout and End chat. No AI calls were made.
+  After the origin update, five Node tests and 15 API and Compose tests
+  passed. The API preflight returned 200 on both origins and mismatched
+  session requests returned 403. Chrome verified session creation, history,
+  editable input, mobile layout and End chat on both URLs.
+- Remaining: None for the two local demo addresses.
+- Blockers: None.
+- Next action: Use `docker compose up -d --build --wait demo` for local startup.
+- Last update: 2026-12-15 (IST).
+
+### LOCAL-API-001 — Run the demo backend in Docker Compose
+
+- Status: Complete for local development.
+- Completed: Added an opt-in API service with a loopback port, health
+  checks, startup migrations and a read-only settings mount. The non-root
+  Linux image uses pinned runtime dependencies. Selected asyncio after the
+  Redis health check failed with uvloop. Documented both startup paths and
+  added a Compose configuration test.
+- Files changed: `backend/Dockerfile`, `backend/.dockerignore`,
+  `docker-compose.yml`, `backend/tests/integration/test_local_compose.py`,
+  `README.md` and this record.
+- Verification: Compose configuration, image build, pip check, Ruff,
+  68 integration tests, three Redis unit tests and three demo tests passed.
+  Confirmed the configured operator and upgraded the local database from
+  `20261203_03` to `20261211_04`. Compose reported three healthy services.
+  The host health probe returned 200. Chrome verified startup and recovery
+  via Try again with Vite 6.4.6, session issuance, conversation creation,
+  history, editable input and End chat. No AI requests were sent.
+- Remaining: None for the local API setup. Generated replies were outside
+  this check.
+- Blockers: None for Compose. The Windows host driver remains blocked.
+- Next action: Use `docker compose up -d --build --wait api` for local startup.
+- Last update: 2026-12-15 (IST).
+
+### P6.3-DEMO-001 — Run the public SDK against a local backend
+
+- Status: Implemented. Live acceptance and local locked Vite 6 checks passed.
+- Completed: Added a loopback token exchange for dev and preview. The host
+  requests an anonymous session for the configured bot. The page loads
+  the public SDK package and mounts the widget. Added retry, automated
+  checks, setup instructions and demo build verification in CI.
+- Files changed: Demo Vite and TypeScript config, session middleware, package
+  scripts, HTML, browser entry, styles, session tests, SDK Playwright demo
+  config and live test, CI workflow, README, live guide and this record.
+- Verification: Three Node tests, SDK and demo type checks, builds and SDK
+  package checks passed. The demo build contained no test installation key.
+  Chrome verified dev mode at four widths from 320 to 1320 pixels. The preview
+  test passed retry, host issuance, send, reply, End chat and revoked-token
+  rejection. PostgreSQL showed zero conversations, messages and chat requests
+  afterward. Both disposable containers were removed. Local builds and browser
+  checks used Vite 5.4.21 from the SDK with TypeScript 5.9.3. After removing
+  the two temporary dependency links, Chrome also verified the built preview
+  against a mock API at all four widths.
+  The subsequent Docker install and build used the locked Vite 6.4.6
+  dependencies. See `LOCAL-DEMO-001` for the browser and session checks.
+- Remaining: None for the local toolchain check. Hosted CI was not inspected.
+- Blockers: None.
+- Next action: Keep the locked build in SDK CI. Phase 7 has not started.
+- Last update: 2026-12-15 (IST).
+
+### PRE-DEMO-001 — Harden auth, knowledge, history and the SDK before Phase 6.3
+
+- Status: Complete. All eight requested groups, follow-up fixes, and live
+  Redis/PostgreSQL verification checks passed.
+- Completed: Added refresh limits and a fixed anonymous deadline (using consistent
+  simulated timestamps during expired-session cleanup), login limits and threaded
+  bcrypt, and forward progress for oversized FAQs. Authenticated and bounded
+  knowledge uploads (including negative content-length rejection) before parsing.
+  Deferred provider setup with whitespace model fallback, locked bot writes
+  (including locked rename checks), rechecked quotas, and handled stale documents
+  and filename conflicts. Removed the unused SDK identity option, preserved widget
+  state across same-document moves while recreating cleanly across documents,
+  guarded null `defaultView` on Escape, canceled pending fetches and `token_provider`
+  calls on destroy, paged history, and bounded model input.
+- Files changed: Both example env files, backend config and security, auth,
+  knowledge and conversation routes and services, rate limiter, FAQ chunker,
+  chat and LLM services, message repository, SDK client, transport, types,
+  widget and composer, associated tests, README, DECISIONS, implementation audit,
+  and this record.
+- Verification: Windows automated runs passed 252 backend tests with one
+  PostgreSQL-only skip (`tests/unit/test_chat_service.py:327`), Ruff, mypy
+  (57 files), SDK `tsc --noEmit`, 91 Vitest tests, `tsup` build, `test:package`,
+  and 29 Chrome Playwright tests (`PLAYWRIGHT_CHANNEL=chrome`). Live verification
+  against Docker `redis:7` and a disposable migrated `pgvector/pgvector:pg16`
+  (`chatbot_live_test_*`) database passed all 20 tests in
+  `tests/unit/test_chat_service.py` (`0` skips, including
+  `test_simultaneous_first_attempts_choose_one_postgresql_lease`), live Redis
+  `_LOGIN_SCRIPT` and `_REFRESH_SESSION_SCRIPT` window/deadline checks, live
+  PostgreSQL `SELECT ... FOR UPDATE` concurrent ingestion/update/rename/delete/reindex
+  races, `uq_knowledge_documents_bot_filename` constraint translation, and
+  PostgreSQL `(created_at, id)` cursor pagination.
+- Remaining: None for `PRE-DEMO-001` (Tier 2 hardening items `AUDIT-027`–`AUDIT-031`
+  remain tracked for Phase 7).
+- Blockers: None.
+- Next action: See `P6.3-DEMO-001` for the approved demo work.
+- Last update: 2026-12-15 (IST).
 
 ### AUDIT-015 — Make the live acceptance guide fail fast
 

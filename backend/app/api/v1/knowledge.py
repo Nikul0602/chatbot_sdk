@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, Sequence
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+from starlette.types import Message
 
 from app.api.dependencies import get_operator_user
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.database.session import get_session
-from app.integrations.embedding_provider import EmbeddingProvider, create_embedding_provider
+from app.integrations.embedding_provider import (
+    DEFAULT_GEMINI_EMBEDDING_MODEL,
+    DEFAULT_OPENAI_EMBEDDING_MODEL,
+    DEFAULT_QWEN3_EMBEDDING_MODEL,
+    EmbeddingProvider,
+    EmbeddingTaskType,
+    create_embedding_provider,
+)
 from app.models.user import User
 from app.schemas.knowledge import (
     KnowledgeDocumentListResponse,
@@ -32,24 +42,111 @@ from app.services.knowledge_service import (
 router = APIRouter(prefix="/bots/{bot_id}/knowledge", tags=["knowledge"])
 
 
+class _LazyEmbeddingProvider:
+    """Resolve the configured model for no-op checks without loading an encoder."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.provider: EmbeddingProvider | None = None
+
+    @property
+    def model_name(self) -> str:
+        if self.provider is not None:
+            return self.provider.model_name
+        defaults = {
+            "openai": DEFAULT_OPENAI_EMBEDDING_MODEL,
+            "gemini": DEFAULT_GEMINI_EMBEDDING_MODEL,
+            "openai_compatible": DEFAULT_QWEN3_EMBEDDING_MODEL,
+            "qwen3_local": DEFAULT_QWEN3_EMBEDDING_MODEL,
+        }
+        configured = (self.settings.embedding_model or "").strip()
+        return (
+            configured
+            or defaults.get(self.settings.embedding_provider or "", "")
+        ).strip()
+
+    async def embed_texts(
+        self, texts: Sequence[str], *, task_type: EmbeddingTaskType = "document"
+    ) -> list[list[float]]:
+        if self.provider is None:
+            if self.settings.embedding_provider == "qwen3_local":
+                self.provider = await asyncio.to_thread(create_embedding_provider, self.settings)
+            else:
+                self.provider = create_embedding_provider(self.settings)
+        return await self.provider.embed_texts(texts, task_type=task_type)
+
+    async def aclose(self) -> None:
+        if self.provider is not None:
+            await self.provider.aclose()
+
+
 async def get_embedding_provider() -> AsyncGenerator[EmbeddingProvider, None]:
     """Yield the configured embedding provider and release its client after the request."""
-    provider = create_embedding_provider(get_settings())
+    provider = _LazyEmbeddingProvider(get_settings())
     try:
         yield provider
     finally:
         await provider.aclose()
 
 
-async def _read_bounded_upload(upload: UploadFile, *, max_bytes: int) -> tuple[str, bytes]:
-    filename = upload.filename or ""
-    raw_bytes = await upload.read(max_bytes + 1)
+_MULTIPART_MARGIN = 64 * 1024
+_UPLOAD_SCHEMA = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {
+                        "file": {"type": "string", "format": "binary"},
+                        "metadata": {"type": "string"},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+async def _read_bounded_upload(
+    request: Request, *, max_bytes: int
+) -> tuple[str, bytes, str | None]:
+    # A FastAPI File/Form parameter would parse the body before operator authentication.
+    remaining = max_bytes + _MULTIPART_MARGIN
+    try:
+        content_length = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        raise HTTPException(400, "Invalid content length.") from None
+    if content_length < 0:
+        raise HTTPException(400, "Invalid content length.")
+    if content_length > remaining:
+        raise HTTPException(413, "Knowledge upload is too large.")
+
+    async def receive() -> Message:
+        nonlocal remaining
+        message = await request.receive()
+        remaining -= len(message.get("body", b""))
+        if remaining < 0:
+            raise HTTPException(413, "Knowledge upload is too large.")
+        return message
+
+    bounded = Request(request.scope, receive)
+    async with bounded.form(max_files=1, max_fields=1, max_part_size=_MULTIPART_MARGIN) as form:
+        upload = form.get("file")
+        metadata = form.get("metadata")
+        if not isinstance(upload, UploadFile) or (
+            metadata is not None and not isinstance(metadata, str)
+        ):
+            raise HTTPException(422, "Invalid knowledge upload.")
+        filename = upload.filename or ""
+        raw_bytes = await upload.read(max_bytes + 1)
     if len(raw_bytes) > max_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Knowledge document exceeds the maximum allowed size.",
         )
-    return filename, raw_bytes
+    return filename, raw_bytes, metadata
 
 
 @router.get("/documents", response_model=KnowledgeDocumentListResponse)
@@ -76,18 +173,20 @@ async def list_knowledge_documents(
     "/documents",
     response_model=KnowledgeDocumentResponse,
     status_code=status.HTTP_201_CREATED,
+    openapi_extra=_UPLOAD_SCHEMA,
 )
 async def upload_knowledge_document(
     bot_id: UUID,
     operator: Annotated[User, Depends(get_operator_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     embedding_provider: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
-    file: Annotated[UploadFile, File(...)],
-    metadata: Annotated[str | None, Form()] = None,
+    request: Request,
 ) -> KnowledgeDocumentResponse:
     """Ingest, validate, embed, and store a knowledge document for one bot."""
     settings = get_settings()
-    filename, raw_bytes = await _read_bounded_upload(file, max_bytes=settings.kb_max_document_bytes)
+    filename, raw_bytes, metadata = await _read_bounded_upload(
+        request, max_bytes=settings.kb_max_document_bytes
+    )
     try:
         parsed_metadata = parse_metadata_json(metadata)
         document = await KnowledgeService(settings).create_document(
@@ -126,9 +225,7 @@ async def get_knowledge_document(
     """Return metadata for a single bot-scoped knowledge document."""
     service = KnowledgeService(get_settings())
     try:
-        document = await service.get_document(
-            session, bot_id, document_id, owner_id=operator.id
-        )
+        document = await service.get_document(session, bot_id, document_id, owner_id=operator.id)
     except (KnowledgeBotNotFoundError, KnowledgeDocumentNotFoundError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge resource not found."
@@ -136,19 +233,24 @@ async def get_knowledge_document(
     return KnowledgeDocumentResponse.model_validate(document)
 
 
-@router.put("/documents/{document_id}", response_model=KnowledgeDocumentResponse)
+@router.put(
+    "/documents/{document_id}",
+    response_model=KnowledgeDocumentResponse,
+    openapi_extra=_UPLOAD_SCHEMA,
+)
 async def replace_knowledge_document(
     bot_id: UUID,
     document_id: UUID,
     operator: Annotated[User, Depends(get_operator_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     embedding_provider: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
-    file: Annotated[UploadFile, File(...)],
-    metadata: Annotated[str | None, Form()] = None,
+    request: Request,
 ) -> KnowledgeDocumentResponse:
     """Replace an existing bot knowledge document, preserving prior chunks on failure."""
     settings = get_settings()
-    filename, raw_bytes = await _read_bounded_upload(file, max_bytes=settings.kb_max_document_bytes)
+    filename, raw_bytes, metadata = await _read_bounded_upload(
+        request, max_bytes=settings.kb_max_document_bytes
+    )
     try:
         parsed_metadata = parse_metadata_json(metadata)
         document = await KnowledgeService(settings).update_document(
@@ -168,7 +270,7 @@ async def replace_knowledge_document(
     except KnowledgeDocumentConflictError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Another knowledge document already uses this filename for this bot.",
+            detail="Document changed or filename already in use.",
         ) from None
     except (KnowledgeValidationError, KnowledgeLimitExceededError):
         raise HTTPException(

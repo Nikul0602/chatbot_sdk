@@ -82,7 +82,7 @@ export class ApiClient {
   private conversationId: string | undefined;
   private tokenUpdate: Promise<void> | null = null;
 
-  constructor(options: ChatbotOptions) {
+  constructor(options: ChatbotOptions, private readonly lifetime?: AbortSignal) {
     const endpoint = options.endpoint.trim().replace(/\/+$/, "");
     if (!endpoint) {
       throw new ApiClientError("INVALID_REQUEST", "An API endpoint is required.");
@@ -134,11 +134,18 @@ export class ApiClient {
     return response;
   }
 
-  /** Load the persisted messages for a conversation. */
-  async getMessages(conversationId: string): Promise<Message[]> {
+  /** Read a chronological page. Use its first message ID as before for older messages. */
+  async getMessages(
+    conversationId: string,
+    page: { limit?: number; before?: string } = {},
+  ): Promise<Message[]> {
+    const params = new URLSearchParams();
+    if (page.limit !== undefined) params.set("limit", String(page.limit));
+    if (page.before !== undefined) params.set("before", page.before);
+    const query = params.toString();
     const messages = await this.authorizedRequest<Message[]>(
       "GET",
-      `/conversations/${encodeURIComponent(conversationId)}/messages`,
+      `/conversations/${encodeURIComponent(conversationId)}/messages${query ? "?" + query : ""}`,
       undefined,
       conversationId,
     );
@@ -290,20 +297,31 @@ export class ApiClient {
       );
     }
 
+    if (this.lifetime?.aborted) {
+      throw new ApiClientError("INVALID_REQUEST", "The chatbot has been destroyed.");
+    }
     const context: SessionTokenProviderContext = {
       bot_id: this.botId,
       ...(targetConversationId ? { conversation_id: targetConversationId } : {}),
     };
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     let replacementToken: string;
     try {
       const deadline = new Promise<never>((_resolve, reject) => {
         timeout = globalThis.setTimeout(() => {
           reject(new ApiClientError("NETWORK_ERROR", "The host token provider timed out."));
         }, this.requestTimeoutMs);
+        if (this.lifetime) {
+          onAbort = () => reject(new ApiClientError("INVALID_REQUEST", "The chatbot has been destroyed."));
+          this.lifetime.addEventListener("abort", onAbort, { once: true });
+        }
       });
       replacementToken = await Promise.race([deadline, provider(context)]);
     } catch (error) {
+      if (this.lifetime?.aborted) {
+        throw new ApiClientError("INVALID_REQUEST", "The chatbot has been destroyed.");
+      }
       if (isChatbotError(error)) {
         throw error;
       }
@@ -313,6 +331,9 @@ export class ApiClient {
       );
     } finally {
       globalThis.clearTimeout(timeout);
+      if (onAbort) {
+        this.lifetime?.removeEventListener("abort", onAbort);
+      }
     }
 
     const replacementClaims = decodeTokenClaims(replacementToken);
@@ -358,7 +379,10 @@ export class ApiClient {
       this.requestTimeoutMs,
     );
     const headers = new Headers({ Authorization: `Bearer ${token}` });
-    const init: RequestInit = { method, headers, signal: controller.signal };
+    const signal = this.lifetime
+      ? AbortSignal.any([this.lifetime, controller.signal])
+      : controller.signal;
+    const init: RequestInit = { method, headers, signal };
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
       init.body = JSON.stringify(body);
@@ -397,6 +421,11 @@ export class ApiClient {
           response.status,
         );
       }
+    } catch (error) {
+      if (this.lifetime?.aborted) {
+        throw new ApiClientError("INVALID_REQUEST", "The chatbot has been destroyed.");
+      }
+      throw error;
     } finally {
       globalThis.clearTimeout(timeout);
     }

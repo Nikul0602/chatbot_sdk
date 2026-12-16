@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.repositories.conversation_repository import ConversationRepository
-from app.database.repositories.message_repository import MessageRepository
+from app.database.repositories.message_repository import DEFAULT_PAGE_SIZE, MessageRepository
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.schemas.auth import SessionClaims
@@ -114,10 +114,15 @@ async def get_messages(
     session: AsyncSession,
     claims: SessionClaims,
     conversation_id: UUID,
+    *,
+    limit: int = DEFAULT_PAGE_SIZE,
+    before: UUID | None = None,
 ) -> list[Message]:
     """Return history only if bot and verified visitor identity all match."""
     await _get_owned_conversation(session, claims, conversation_id)
-    return await MessageRepository(session).list_for_conversation(conversation_id)
+    return await MessageRepository(session).list_for_conversation(
+        conversation_id, limit=limit, before=before
+    )
 
 
 async def delete_anonymous_session_conversations(

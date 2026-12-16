@@ -164,7 +164,7 @@ export class MessageInput {
   private async submit(): Promise<void> {
     this.refresh();
     const client = this.client;
-    if (!client || this.sendButton.disabled) {
+    if (!this.form.isConnected || !client || this.sendButton.disabled) {
       return;
     }
 

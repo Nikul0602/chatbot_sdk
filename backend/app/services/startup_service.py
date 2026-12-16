@@ -7,14 +7,13 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.core.config import Settings, get_settings
+from app.core.config import DEFAULT_BOT_ID, Settings, get_settings
 from app.core.security import hash_password
 from app.database.session import get_session_factory
 from app.models.bot import Bot
 from app.models.user import User
 
 _OPERATOR_ID = UUID("00000000-0000-0000-0000-000000000001")
-_DEFAULT_BOT_ID = UUID("00000000-0000-0000-0000-000000000002")
 _SYSTEM_OWNER_EMAIL = "system-bot-owner@chatbot.invalid"
 
 
@@ -70,7 +69,7 @@ async def startup_service(settings: Settings | None = None) -> None:
         await session.execute(update(User).where(User.id != operator.id).values(is_active=False))
 
         default_bot = insert(Bot).values(
-            id=_DEFAULT_BOT_ID,
+            id=DEFAULT_BOT_ID,
             owner_id=operator.id,
             name=configured_settings.default_bot_name,
             system_prompt=configured_settings.default_bot_system_prompt,
@@ -88,6 +87,6 @@ async def startup_service(settings: Settings | None = None) -> None:
             )
         )
         await session.execute(
-            update(Bot).where(Bot.id != _DEFAULT_BOT_ID).values(owner_id=operator.id)
+            update(Bot).where(Bot.id != DEFAULT_BOT_ID).values(owner_id=operator.id)
         )
         await session.commit()

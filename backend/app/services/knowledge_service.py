@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
@@ -67,6 +68,21 @@ async def _require_bot(
     if bot is None:
         raise KnowledgeBotNotFoundError("Bot not found.")
     return bot
+
+
+async def _lock_bot(session: AsyncSession, bot_id: UUID, owner_id: UUID | None) -> None:
+    """Serialize knowledge writes for this bot, after any provider work."""
+    statement = select(Bot.id).where(Bot.id == bot_id)
+    if owner_id is not None:
+        statement = statement.where(Bot.owner_id == owner_id)
+    if await session.scalar(statement.with_for_update()) is None:
+        raise KnowledgeBotNotFoundError("Bot not found.")
+
+
+def _translate_filename_conflict(exc: IntegrityError) -> None:
+    diag = getattr(exc.orig, "diag", None)
+    if getattr(diag, "constraint_name", None) == "uq_knowledge_documents_bot_filename":
+        raise KnowledgeDocumentConflictError("Filename already in use.") from exc
 
 
 async def _embed_chunks_before_write(
@@ -153,6 +169,28 @@ class KnowledgeService:
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
 
+    async def _check_capacity(
+        self,
+        repo: KnowledgeRepository,
+        bot_id: UUID,
+        new_chunks: int,
+        *,
+        replacing: UUID | None = None,
+    ) -> None:
+        if replacing is None:
+            if (
+                await repo.count_documents_for_bot(bot_id)
+                >= self._settings.kb_max_documents_per_bot
+            ):
+                raise KnowledgeLimitExceededError(
+                    f"Bot has the maximum of {self._settings.kb_max_documents_per_bot} documents."
+                )
+        current = await repo.count_chunks_for_bot(bot_id, exclude_document_id=replacing)
+        if current + new_chunks > self._settings.kb_max_chunks_per_bot:
+            raise KnowledgeLimitExceededError(
+                f"Would exceed the {self._settings.kb_max_chunks_per_bot}-chunk limit."
+            )
+
     async def list_documents(
         self,
         session: AsyncSession,
@@ -220,27 +258,20 @@ class KnowledgeService:
                 chunks=parsed.chunks,
                 metadata=normalized_metadata,
                 embedding_provider=embedding_provider,
+                owner_id=owner_id,
             )
 
-        doc_count = await repo.count_documents_for_bot(bot_id)
-        if doc_count >= self._settings.kb_max_documents_per_bot:
-            raise KnowledgeLimitExceededError(
-                f"Bot already has the maximum of "
-                f"{self._settings.kb_max_documents_per_bot} documents."
-            )
-
-        existing_chunks = await repo.count_chunks_for_bot(bot_id)
-        if existing_chunks + len(parsed.chunks) > self._settings.kb_max_chunks_per_bot:
-            raise KnowledgeLimitExceededError(
-                f"Adding {len(parsed.chunks)} chunks would exceed the "
-                f"{self._settings.kb_max_chunks_per_bot}-chunk limit for this bot."
-            )
+        await self._check_capacity(repo, bot_id, len(parsed.chunks))
 
         # End any implicit read transaction before calling external embedding APIs.
         await session.rollback()
         prepared_chunks = await _embed_chunks_before_write(embedding_provider, parsed.chunks)
 
         try:
+            await _lock_bot(session, bot_id, owner_id)
+            if await repo.get_document_by_filename(bot_id, parsed.filename) is not None:
+                raise KnowledgeDocumentConflictError("Filename already in use.")
+            await self._check_capacity(repo, bot_id, len(prepared_chunks))
             document = await repo.create_document_with_chunks(
                 bot_id=bot_id,
                 filename=parsed.filename,
@@ -252,6 +283,10 @@ class KnowledgeService:
                 chunks=prepared_chunks,
             )
             await session.commit()
+        except IntegrityError as exc:
+            await session.rollback()
+            _translate_filename_conflict(exc)
+            raise
         except Exception:
             await session.rollback()
             raise
@@ -303,6 +338,7 @@ class KnowledgeService:
             chunks=parsed.chunks,
             metadata=normalized_metadata,
             embedding_provider=embedding_provider,
+            owner_id=owner_id,
         )
 
     async def _apply_document_update(
@@ -311,6 +347,7 @@ class KnowledgeService:
         repo: KnowledgeRepository,
         existing: KnowledgeDocument,
         *,
+        owner_id: UUID | None,
         filename: str,
         source_format: KnowledgeSourceFormat,
         raw_content: str,
@@ -323,19 +360,13 @@ class KnowledgeService:
             existing.filename == filename
             and existing.content_sha256 == content_sha256
             and existing.document_metadata == metadata
-            and existing.embedding_model == embedding_provider.model_name
+            and embedding_provider.model_name in ("", existing.embedding_model)
         ):
             return existing
 
-        existing_other_chunks = await repo.count_chunks_for_bot(
-            existing.bot_id, exclude_document_id=existing.id
-        )
-        if existing_other_chunks + len(chunks) > self._settings.kb_max_chunks_per_bot:
-            raise KnowledgeLimitExceededError(
-                f"Updating to {len(chunks)} chunks would exceed the "
-                f"{self._settings.kb_max_chunks_per_bot}-chunk limit for this bot."
-            )
+        await self._check_capacity(repo, existing.bot_id, len(chunks), replacing=existing.id)
 
+        version = existing.updated_at
         existing_id = existing.id
         bot_id = existing.bot_id
         # Compute all embeddings before opening the DB write transaction.
@@ -343,9 +374,17 @@ class KnowledgeService:
         prepared_chunks = await _embed_chunks_before_write(embedding_provider, chunks)
 
         try:
+            await _lock_bot(session, bot_id, owner_id)
             target = await repo.get_document(bot_id, existing_id)
             if target is None:
                 raise KnowledgeDocumentNotFoundError("Knowledge document not found.")
+            if target.updated_at != version:
+                raise KnowledgeDocumentConflictError("Document changed during indexing.")
+            if filename != target.filename:
+                conflicting = await repo.get_document_by_filename(bot_id, filename)
+                if conflicting is not None and conflicting.id != existing_id:
+                    raise KnowledgeDocumentConflictError("Filename already in use.")
+            await self._check_capacity(repo, bot_id, len(prepared_chunks), replacing=existing_id)
             updated = await repo.replace_document_with_chunks(
                 target,
                 filename=filename,
@@ -357,6 +396,10 @@ class KnowledgeService:
                 chunks=prepared_chunks,
             )
             await session.commit()
+        except IntegrityError as exc:
+            await session.rollback()
+            _translate_filename_conflict(exc)
+            raise
         except Exception:
             await session.rollback()
             raise
@@ -371,7 +414,7 @@ class KnowledgeService:
         owner_id: UUID | None = None,
     ) -> None:
         """Delete one bot-scoped document and cascade its indexed chunks."""
-        await _require_bot(session, bot_id, owner_id=owner_id)
+        await _lock_bot(session, bot_id, owner_id)
         deleted = await KnowledgeRepository(session).delete_document(bot_id, document_id)
         if not deleted:
             raise KnowledgeDocumentNotFoundError("Knowledge document not found.")
@@ -399,6 +442,7 @@ class KnowledgeService:
                     doc.content_sha256,
                     dict(doc.document_metadata),
                     doc.chunk_count,
+                    doc.updated_at,
                 )
                 for doc in docs
             ]
@@ -408,7 +452,16 @@ class KnowledgeService:
         skipped_count = 0
         failed_count = 0
 
-        for doc_id, filename, raw_format, raw_content, sha256, meta, old_count in snapshots:
+        for (
+            doc_id,
+            filename,
+            raw_format,
+            raw_content,
+            sha256,
+            meta,
+            old_count,
+            version,
+        ) in snapshots:
             source_format: KnowledgeSourceFormat = raw_format  # type: ignore[assignment]
             try:
                 chunks = chunk_normalized_content(raw_content, source_format=source_format)
@@ -419,16 +472,25 @@ class KnowledgeService:
 
                 async with factory() as write_session:
                     repo = KnowledgeRepository(write_session)
-                    existing_other = await repo.count_chunks_for_bot(
-                        bot_id, exclude_document_id=doc_id
-                    )
-                    if existing_other + len(prepared) > self._settings.kb_max_chunks_per_bot:
-                        raise KnowledgeLimitExceededError(
-                            "Reindexing exceeds the bot's maximum chunk limit."
-                        )
+                    await _lock_bot(write_session, bot_id, owner_id)
                     target = await repo.get_document(bot_id, doc_id)
-                    if target is None:
-                        raise KnowledgeDocumentNotFoundError("Document no longer exists.")
+                    if (
+                        target is None
+                        or target.updated_at != version
+                        or target.content_sha256 != sha256
+                    ):
+                        skipped_count += 1
+                        results.append(
+                            KnowledgeReindexItemResult(
+                                document_id=doc_id,
+                                filename=filename,
+                                status="skipped",
+                                chunk_count=target.chunk_count if target else 0,
+                                error="Document changed or was deleted during reindex.",
+                            )
+                        )
+                        continue
+                    await self._check_capacity(repo, bot_id, len(prepared), replacing=doc_id)
 
                     await repo.replace_document_with_chunks(
                         target,

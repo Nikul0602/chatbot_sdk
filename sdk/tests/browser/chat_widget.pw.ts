@@ -334,7 +334,7 @@ test("clears history on reset and end, and releases the old client when detached
     document.querySelector("main")!.append(element);
     return bubbleCount;
   });
-  expect(detachedBubbleCount).toBe(0);
+  expect(detachedBubbleCount).toBe(2); // Detached transcript receives no updates.
   await expect(bubbles).toHaveCount(4);
   await expect(widget.locator('[aria-live="polite"]')).toBeEmpty();
 
@@ -516,6 +516,8 @@ test("composer disables both controls and shows a spinner while a send is pendin
     await expect.poll(() => sent.length).toBe(1);
     await expect(input).toBeDisabled();
     await expect(send).toBeDisabled();
+    await widget.evaluate(element => document.body.append(element));
+    await expect(input).toHaveValue("Wait for a reply");
     await expect(spinner).toBeVisible();
     await expect(widget.getByRole("status")).toHaveText("Sending message…");
     await expect(form).toHaveAttribute("aria-busy", "true");
@@ -566,6 +568,9 @@ test("widget shows a send error and retries the preserved draft with the same re
   await expect(widget.getByRole("alert")).toHaveText("Temporary failure");
   await expect(widget).toHaveAttribute("data-last-error", "AI_PROVIDER_ERROR");
   await expect(widget).toHaveAttribute("data-error-count", "1");
+  await widget.evaluate(element => document.body.append(element));
+  await expect(input).toHaveValue("Keep this draft");
+  await expect(retry).toBeEnabled();
   await retry.click();
 
   await expect(widget.getByRole("listitem")).toHaveCount(2);
@@ -1148,6 +1153,7 @@ test("mounted widget reuses its panel and emits visibility changes from the clie
   await widget.getByRole("button", { name: "Open chat" }).click();
   await expect(page.locator("main")).toHaveAttribute("data-visibility", "open,close,open,close,open");
 
+  await widget.getByRole("textbox").fill("Move this draft");
   const reused = await widget.evaluate((element: ChatWidget) => {
     const target = document.querySelector<HTMLElement>("#mount-two")!;
     element.client!.mount(target);
@@ -1157,6 +1163,7 @@ test("mounted widget reuses its panel and emits visibility changes from the clie
   await expect(widget).toHaveCount(0);
   const moved = page.locator("#mount-two > chatbot-widget");
   await expect(moved.getByRole("button", { name: "Close chat" })).toBeVisible();
+  await expect(moved.getByRole("textbox")).toHaveValue("Move this draft");
   await expect(moved.getByRole("listitem")).toHaveText("AssistantHello");
   await expect(page.locator("main")).toHaveAttribute("data-visibility", "open,close,open,close,open");
   expect(calls).toEqual([
@@ -1240,12 +1247,35 @@ test("mount validates targets and registers the widget in an iframe without repl
     });
     bot.mount(iframe.contentDocument!.querySelector<HTMLElement>("#frame-mount")!);
     bot.open();
+    const initialElement = iframe.contentDocument!.querySelector<ChatWidget>("chatbot-widget")!;
+    const mainMount = document.createElement("div");
+    mainMount.id = "main-re-mount";
+    document.querySelector("main")!.append(mainMount);
+    bot.mount(mainMount);
+    const movedElement = mainMount.querySelector<ChatWidget>("chatbot-widget")!;
+    const movedAcrossDocs = movedElement !== initialElement
+      && movedElement.ownerDocument === document
+      && iframe.contentDocument!.querySelector("chatbot-widget") === null
+      && movedElement.isOpen;
+    // Keydown on an adopted frameless document without defaultView must not throw.
+    const frameless = document.implementation.createHTMLDocument("frameless");
+    const detachedCopy = document.createElement("chatbot-widget") as ChatWidget;
+    detachedCopy.client = bot;
+    frameless.body.append(detachedCopy);
+    detachedCopy.shadowRoot!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    detachedCopy.client = undefined;
+    bot.mount(iframe.contentDocument!.querySelector<HTMLElement>("#frame-mount")!);
     return {
       errors,
+      movedAcrossDocs,
       collisionPreserved: occupiedView.customElements.get("chatbot-widget") === otherElement,
     };
   }, testToken("fixture-bot"));
-  expect(results).toEqual({ errors: ["INVALID_REQUEST", "INVALID_REQUEST", "INVALID_REQUEST"], collisionPreserved: true });
+  expect(results).toEqual({
+    errors: ["INVALID_REQUEST", "INVALID_REQUEST", "INVALID_REQUEST"],
+    movedAcrossDocs: true,
+    collisionPreserved: true,
+  });
 
   const widget = page.frameLocator("#widget-frame").locator("chatbot-widget");
   await expect(widget.getByRole("listitem")).toHaveText("AssistantHello");

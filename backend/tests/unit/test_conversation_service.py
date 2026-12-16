@@ -78,7 +78,9 @@ class _MessageRepo:
     def __init__(self, _session: object) -> None:
         pass
 
-    async def list_for_conversation(self, _conversation_id: object) -> list[object]:
+    async def list_for_conversation(
+        self, _conversation_id: object, **_kwargs: object
+    ) -> list[object]:
         return type(self).listed
 
     async def create(self, **kwargs: object) -> SimpleNamespace:

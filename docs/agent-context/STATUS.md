@@ -1,33 +1,36 @@
 # Current Repository Status
 
-Last updated: 2026-12-15 (IST)
+Last updated: 2026-12-16 (IST)
 
 ## Implementation state
 
-Phases 1–5 are implemented and have passed their consolidated live
-acceptance flows. The platform includes operator bootstrap and authentication,
+Phases 1–6 are implemented. Their live acceptance results are recorded by
+revision and date below. The platform includes operator bootstrap and authentication,
 scoped SDK sessions, Redis rate limits, bot-scoped knowledge ingestion and
 retrieval, and chat send and history routes. The SDK includes the headless
 client and a browser widget with a transcript, composer, status and error
 feedback, themes, accessibility controls, and a mount and teardown API.
 
 The current migration head is `20261211_04`, which adds conversation-scoped
-chat request idempotency. Phases 6.1 and 6.2 added and verified the public
-`Chatbot` package entry point. Phase 6.3 added the local demo and passed
-live acceptance with the SDK's Vite installation. The Docker demo also
-passed the locked Vite 6.4.6 build and browser startup checks.
+chat request idempotency. The private SDK package exports `Chatbot`,
+`ApiClient` and shared types. The [local demo](../../README.md#run-the-whole-demo-in-docker)
+runs in Docker or with host Vite. `DEMO_REPLIES=true` enables sample replies
+for the selected bot without calling a provider. The default is `false`.
 
 ## Verification evidence
 
-- **Backend:** The constraint-based Python 3.12 Linux run passed 229 tests
-  with one PostgreSQL-only test skipped. A previous run with PostgreSQL passed
-  all 223 tests of its suite, and Alembic upgraded from empty to `20261211_04`.
-  See `AUDIT-005` for the idempotency regression and hosted CI follow-up.
-- **SDK:** A clean lockfile install passed all 89 unit tests, 29 Chrome widget
-  tests, TypeScript checking, and ESM, CommonJS, and declaration builds. A
-  clean consumer installed and verified the Phase 6.1–6.2 SDK package.
+These are results from separate runs. Each work item lists its scope.
+
+- **Backend:** `PRE-DEMO-001` passed 252 tests with one PostgreSQL-only
+  skip. All 20 chat service tests then passed with PostgreSQL. The later
+  `LOCAL-REPLIES-001` run passed 122 targeted tests with one opt-in skip.
+- **SDK:** `PRE-DEMO-001` passed 91 Vitest and 29 Chrome widget tests,
+  type checking, builds and package checks. A clean consumer also verified
+  the Phase 6.1–6.2 package exports.
 - **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
-  against FastAPI, PostgreSQL/pgvector, and Redis with AI provider test doubles.
+  against FastAPI, PostgreSQL/pgvector and Redis with AI provider test doubles
+  at migration `20261203_03`. The backend runner needs updated schema
+  assertions before a rerun at the current head. See [AUDIT-032](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema).
 - **Phase 5:** The 2026-12-13 Chrome live flow and follow-up passed against FastAPI,
   PostgreSQL/pgvector, and Redis with AI provider test doubles. It covered
   widget sends and retry, anonymous revocation, and authenticated resumption.
@@ -39,19 +42,44 @@ passed the locked Vite 6.4.6 build and browser startup checks.
   pending in `P5.6-SDK-WIDGET-ACCESSIBILITY-001`.
 - **Phase 6:** On 2026-12-15 the demo ran in Chrome against local FastAPI,
   disposable Docker PostgreSQL/pgvector and Redis, and fake AI providers.
+  The subsequent Docker build used locked Vite 6.4.6. Chrome verified
+  sample replies, history and End chat at both loopback origins.
 - **Local tooling:** Windows Application Control blocked the host Psycopg
   driver again. Compose runs the API and optional demo with PostgreSQL
   and Redis. See `LOCAL-API-001` and `LOCAL-DEMO-001`.
 
 ## Current stop condition
 
-Phase 1–4 automated and consolidated Docker/live-service verification passed on
-2026-12-09. Phase 5 browser and consolidated Docker verification passed on
-2026-12-13. The built Phase 6.1–6.2 API passed a clean package-consumer check.
-The current scope is Phase 6.3. Phase 7, further audit remediation, and
-deployment require separate authorization.
+Phase 6.3 local acceptance is complete. Phase 7 has not started. Further
+implementation, audit remediation, publishing and deployment require separate
+authorization.
 
 ## Tracked work items
+
+### DOC-SYNC-001 — Align project documentation with Phase 6.3
+
+- Status: Complete for documentation.
+- Completed: Aligned the project overview, phase checklists, API and SDK
+  examples, setup guides and verification instructions with `9184211`.
+  Distinguished historical results from current checks. Clarified streaming
+  scope in `AUDIT-022` and recorded the live runner mismatch in `AUDIT-032`.
+- Files changed: `README.md`, `MASTER_IMPLEMENTATION_PLAN.md`, `project-structure.md`,
+  `PROJECT.md`, `DECISIONS.md`, this record, nine guides, three historical
+  planning inputs and five report files.
+- Verification: Checked 249 local Markdown references across 34 tracked files.
+  Parsed 36 PowerShell blocks. Type-checked all four README and plan examples
+  against SDK source with bundler resolution and built declarations with
+  NodeNext resolution. Checked npm scripts, lockfiles, test paths, JSON examples,
+  migration definitions and audit IDs. Compose configuration confirmed services,
+  health checks, loopback bindings and the API migration command across the
+  default, API and demo profiles. `git diff --check` passed. No services,
+  application tests or live acceptance flows were run for this documentation edit.
+- Remaining: None for documentation. The Phase 1–4 backend runner still
+  asserts the old revision and table count.
+- Blockers: None for documentation. `AUDIT-032` blocks a current Phase 1–4 rerun.
+- Next action: When test changes are authorized, align the runner with Alembic
+  head and verify the expected tables on a fresh disposable database.
+- Last update: 2026-12-16 (IST).
 
 ### LOCAL-REPLIES-001 — Temporary replies for the local demo bot
 

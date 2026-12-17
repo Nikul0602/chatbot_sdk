@@ -1,5 +1,10 @@
 # Connect PostgreSQL and Redis with Docker
 
+For an API that runs migrations automatically, use
+`docker compose up -d --build --wait api` after configuring the root `.env`.
+For the complete demo use [the four-service setup](local-development-commands.md).
+Both profiles use container service names for PostgreSQL and Redis internally.
+
 This guide starts the repository's local PostgreSQL and Redis services,
 configures the FastAPI backend to reach them, applies the database migrations,
 and verifies the real connections. Mock-based tests do not establish these
@@ -68,15 +73,17 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 AI-provider keys are not needed to verify PostgreSQL or Redis.
-Keep the other required settings from `.env.example`, including
-`ALLOWED_ORIGINS`.
+Before first API startup, set `OPERATOR_EMAIL` and uncomment and set
+`OPERATOR_BOOTSTRAP_PASSWORD`. Configure a separate `INSTALLATION_API_KEY`
+for the trusted demo server and include both demo origins in `ALLOWED_ORIGINS`.
+See [operator setup](phase-2.11-operator-setup.md).
 
 ## 3. Start the services
 
 Run this from the repository root:
 
 ```powershell
-docker compose up -d postgres redis
+docker compose up -d --wait postgres redis
 docker compose ps
 ```
 
@@ -117,13 +124,14 @@ installed. For the repository-root `venv`:
 
 If your virtual environment is in a different location, use its Python
 executable in place of `.\venv\Scripts\python.exe`. The current migration
-should be the head revision. List the tables created in PostgreSQL:
+should be `20261211_04 (head)`. List the tables created in PostgreSQL:
 
 ```powershell
 docker compose exec postgres psql -U postgres -d chatbot -c "\dt"
 ```
 
-The list should include the application tables and `alembic_version`.
+The list should include seven application tables, including `chat_requests`,
+plus `alembic_version`.
 
 ## 6. Verify connections through FastAPI
 
@@ -184,7 +192,9 @@ uses the database tables.
 
 ## Stop the services
 
-To stop the local containers while retaining the PostgreSQL data volume:
+Stop the host API first. If running the container API or demo, use
+`docker compose --profile demo stop` to stop the full stack and retain the
+database. For the data services alone use the following command.
 
 ```powershell
 docker compose stop postgres redis

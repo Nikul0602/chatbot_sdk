@@ -11,16 +11,14 @@ the bot or bots. Visitors to that operator's host applications use the chatbot
 as end users; they are not platform bot owners. One installation does not host
 multiple independent owners in the MVP.
 
-The MVP includes an operator-managed, bot-scoped knowledge base. Chat replies
-must retrieve relevant content only from the selected bot's knowledge base.
-The operator manages documents via protected operator JWT endpoints or the
-local backend CLI, backed by PostgreSQL `pgvector` and OpenAI, Gemini, or
-open-source `Qwen/Qwen3-Embedding-0.6B` embeddings (decided 2026-11-29;
-implementation pending Phase 3.3).
+Each bot has its own knowledge base. The operator manages documents through
+protected HTTP routes or the local CLI. PostgreSQL stores chunks and indexes
+their embeddings with `pgvector`. Embedding options include OpenAI, Gemini,
+local Qwen3 and an OpenAI-compatible server.
 
-There is no separate customer dashboard or administration frontend planned for
-the MVP. The SDK can still include an embeddable browser widget; “no frontend”
-does not mean that browser code may hold backend or provider secrets.
+The SDK provides a headless client and an embeddable browser widget. The local
+demo shows how to mount it and issue anonymous sessions. Operators manage
+the installation through backend configuration, the API and the CLI.
 
 ## Architecture
 
@@ -53,9 +51,18 @@ PostgreSQL Redis  Provider adapter
 - `.agents/skills/`: repository-local Codex skills
 - `.github/`: CI and GitHub Copilot instructions
 
+## Local development
+
+[Docker Compose](../../docker-compose.yml) starts PostgreSQL and Redis by
+default. Target `api` to add migrations and FastAPI or `demo` for the complete
+loopback stack. The [local commands](../guides/local-development-commands.md)
+also cover host development. The demo's server exchanges the installation
+key for an anonymous SDK token. Only the public API origin, bot ID and
+short-lived token reach browser code.
+
 ## Implementation authority
 
-`MASTER_IMPLEMENTATION_PLAN.md` defines phase order and scope. Earlier planning
-documents are reference material only. The technical issue report records known
-debt that will be addressed after the planned master implementation unless the
-user changes that priority.
+The [master plan](../../MASTER_IMPLEMENTATION_PLAN.md) defines scope and
+phase order. See [STATUS.md](STATUS.md) for verification and remaining work
+and the [implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+for individual findings. Earlier planning documents are historical inputs.

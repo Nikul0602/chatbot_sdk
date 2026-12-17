@@ -1,10 +1,28 @@
-# Phase 1–4 live acceptance tests
+# Live acceptance tests for Phases 1–6
 
-These opt-in runners use a running FastAPI HTTP server, real PostgreSQL/pgvector,
-real Redis, and the SDK's TypeScript source bundled for Node. Only LLM and
-embedding provider boundaries use deterministic test doubles. They require no
-provider credentials and make no paid API calls. Ordinary pytest/Vitest discovery
-does not execute these runners.
+Choose **one** flow per fresh fixture. Prepare the stack, run the relevant
+section, then clean up in the same terminal. Use [local development commands](local-development-commands.md)
+to try the regular application instead.
+
+| Flow | Scope | Requirements |
+|---|---|---|
+| Phases 1–4 | Backend HTTP and headless SDK | See the schema blocker below |
+| Phase 5 | Browser widget | Chrome and free port 3000 |
+| Phase 6 | Built demo and token exchange | Chrome and free port 5173 |
+
+> [!WARNING]
+> The [Phase 1–4 backend check](../../backend/tests/live/phase_1_to_4.py#L182)
+> expects revision `20261203_03` and seven public tables. A fresh migration
+> now reaches `20261211_04` and eight tables including `chat_requests` and
+> `alembic_version`. The check will stop before the SDK runner. Keep the
+> current schema and update the assertions before rerunning that section.
+> The [December 9 report](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
+> records the earlier schema. Phases 5 and 6 use `serve` independently of `check`.
+
+These opt-in runners use a FastAPI HTTP server, PostgreSQL/pgvector and
+Redis. The server forces `DEMO_REPLIES=false` and supplies deterministic
+generation and embedding doubles. No live AI credentials are required.
+Ordinary pytest and Vitest discovery excludes these acceptance runners.
 
 The temporary Linux Python container also avoids Windows Application Control
 restrictions on Psycopg DLLs. It is a verification environment, not a deployment
@@ -14,9 +32,9 @@ without the `chatbot_live_test_` prefix and Redis URLs without the dedicated
 container name.
 
 Run the following from the repository root in PowerShell 7.4 or later with
-Docker running. Activate the repository virtual environment with
-`.\venv\Scripts\Activate.ps1` so Node and npm are on `PATH`. The commands assume
-the default Compose project/network name `sdk`.
+Docker running. Put Node.js 24+ and npm on `PATH`. If installed in the
+repository virtual environment, run `.\venv\Scripts\Activate.ps1` first.
+The setup reads the Compose network name from the project configuration.
 Run each block as a unit. A failed command stops its block. If setup or a check
 fails, use the cleanup block before starting a new run.
 
@@ -33,18 +51,20 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
   $ErrorActionPreference = 'Stop'
   $PSNativeCommandUseErrorActionPreference = $true
 
+  $liveNetwork = (docker compose config --format json | ConvertFrom-Json).networks.default.name
+  if (-not $liveNetwork) { throw 'Missing Compose default network' }
   docker compose up -d --wait postgres redis
   docker compose ps
   docker compose exec -T postgres pg_isready -U postgres -d chatbot
   docker compose exec -T redis redis-cli ping
   docker pull python:3.12-slim
   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d postgres -c "CREATE DATABASE $liveTestDatabase TEMPLATE template0;"
-  docker run --detach --rm --name $liveTestRedis --network sdk_default redis:7
+  docker run --detach --rm --name $liveTestRedis --network $liveNetwork redis:7
 
   # The runner uses fake credentials and deterministic providers.
   $liveTestDockerArgs = @(
     'run', '--detach', '--name', $liveTestPython,
-    '--network', 'sdk_default', '--publish', "127.0.0.1:${liveTestPort}:18080",
+    '--network', $liveNetwork, '--publish', "127.0.0.1:${liveTestPort}:18080",
     '--volume', "${PWD}:/workspace", '--workdir', '/workspace/backend',
     '--env', 'CHATBOT_LIVE_TESTS=1',
     '--env', "DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/$liveTestDatabase",
@@ -85,6 +105,8 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
 
 ## Run the Phase 1–4 checks
 
+This section is blocked by the schema assertions described above.
+
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
@@ -100,15 +122,15 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
   $previousEndpoint = $env:CHATBOT_LIVE_ENDPOINT
   Push-Location sdk
   try {
-    & ../venv/Scripts/npm.cmd ci
-    & ../venv/Scripts/npm.cmd run typecheck
-    & ../venv/Scripts/npm.cmd test
-    & ../venv/Scripts/npm.cmd run build
-    & ../venv/Scripts/npm.cmd run test:package
-    & ../venv/Scripts/node.exe node_modules/esbuild/bin/esbuild tests/live/phase_4.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/phase4-live.mjs
+    npm.cmd ci
+    npm.cmd run typecheck
+    npm.cmd test
+    npm.cmd run build
+    npm.cmd run test:package
+    node.exe node_modules/esbuild/bin/esbuild tests/live/phase_4.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/phase4-live.mjs
     $env:CHATBOT_LIVE_TESTS = '1'
     $env:CHATBOT_LIVE_ENDPOINT = "http://127.0.0.1:$liveTestPort"
-    & ../venv/Scripts/node.exe node_modules/.cache/phase4-live.mjs
+    node.exe node_modules/.cache/phase4-live.mjs
   } finally {
     $env:CHATBOT_LIVE_TESTS = $previousLiveFlag
     $env:CHATBOT_LIVE_ENDPOINT = $previousEndpoint
@@ -118,7 +140,7 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
 ```
 
 Run the backend acceptance runner once on the fresh fixture database, then the
-SDK runner. Expected output is ten passing backend groups and six passing SDK
+SDK runner. The December 9 run passed ten backend groups and six SDK
 groups. They cover migrations/bootstrap, authorization/isolation, KB management
 and retrieval, chat/history persistence, error sanitization, message/body limits,
 refresh/resumption/revocation/cleanup, atomic rate limits, and SDK state/events.
@@ -139,11 +161,11 @@ anonymous session, and restores the authenticated transcript in a new widget.
   $previousChannel = $env:PLAYWRIGHT_CHANNEL
   Push-Location sdk
   try {
-    & ../venv/Scripts/npm.cmd ci
+    npm.cmd ci
     $env:CHATBOT_LIVE_TESTS = '1'
     $env:CHATBOT_LIVE_PORT = [string]$liveTestPort
     $env:PLAYWRIGHT_CHANNEL = 'chrome'
-    & ../venv/Scripts/node.exe node_modules/@playwright/test/cli.js test --config playwright.live.config.mjs
+    node.exe node_modules/@playwright/test/cli.js test --config playwright.live.config.mjs
   } finally {
     $env:CHATBOT_LIVE_TESTS = $previousLiveFlag
     $env:CHATBOT_LIVE_PORT = $previousPort
@@ -170,8 +192,10 @@ saved authenticated conversation, two messages, and one chat request.
 ## Phase 6 demo acceptance
 
 Use the setup block with fresh disposable services. Leave localhost port 5173
-free for the demo preview host. This check uses the public SDK build, a real
-host token exchange, the running API and the deterministic provider doubles.
+free for the demo preview host. If using the Docker demo, stop just that
+service with `docker compose --profile demo stop demo` before this check.
+The flow uses the public SDK build, a real host token exchange, the running
+API and deterministic provider doubles.
 It exercises recovery from an initial connection error, sending a message,
 mobile layout, End chat and rejection of the revoked session.
 

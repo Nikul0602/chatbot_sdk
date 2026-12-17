@@ -1,5 +1,9 @@
 # Implementation Plan: Small, Minimalist Chatbot SDK
 
+> Historical planning input. Use the [master plan](../../MASTER_IMPLEMENTATION_PLAN.md)
+> for current scope, the [README](../../README.md) for setup and the
+> [status record](../agent-context/STATUS.md) for implementation evidence.
+
 ## 1. Overview
 
 This project will provide an embeddable chatbot that developers can add to websites and applications with a small amount of JavaScript.

@@ -1,9 +1,26 @@
 # MVP Remaining Issues Report
 
-## Status
+## Current context
 
-The core MVP architecture is resolved. One major decision remains before the
-project tree is created, along with four optional hardening items.
+This report preserves the original design questions. As of December 16, 2026,
+the implementation addresses several of them.
+
+- The [Compose API](../../docker-compose.yml) applies Alembic migrations before
+  starting FastAPI. [Host development](../guides/local-development-commands.md)
+  runs migrations explicitly. Production rollout remains in Phase 8.
+- [ChatService](../../backend/app/services/chat_service.py) leases a request
+  ID within a conversation, calls providers outside write transactions and
+  saves both messages together. A completed retry with the same content
+  returns the saved pair. Quota treatment is tracked in `AUDIT-031`.
+- The [implementation audit](IMPLEMENTATION_AUDIT_2026-12-08.md) tracks
+  remaining provider and operational concerns, including embedding timeouts
+  in `AUDIT-029`. Local Docker verification does not establish production
+  readiness.
+
+## Original assessment
+
+The original review identified one migration decision and four optional
+hardening items before the project tree existed.
 
 ## Major remaining decision
 

@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-16 (IST)
+Last updated: 2026-12-17 (IST)
 
 ## Implementation state
 
@@ -30,7 +30,7 @@ These are results from separate runs. Each work item lists its scope.
 - **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
   against FastAPI, PostgreSQL/pgvector and Redis with AI provider test doubles
   at migration `20261203_03`. The backend runner needs updated schema
-  assertions before a rerun at the current head. See [AUDIT-032](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema).
+  assertions before a rerun at the current head. See [AUDIT-032](../reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema).
 - **Phase 5:** The 2026-12-13 Chrome live flow and follow-up passed against FastAPI,
   PostgreSQL/pgvector, and Redis with AI provider test doubles. It covered
   widget sends and retry, anonymous revocation, and authenticated resumption.
@@ -55,6 +55,91 @@ implementation, audit remediation, publishing and deployment require separate
 authorization.
 
 ## Tracked work items
+
+### AUDIT-033 — Scope concurrent ApiClient token updates and remove write-only conversationId
+
+- Status: Implemented and automated-verified; live-stack re-check pending.
+- Completed: Replaced the unscoped `tokenUpdate` slot in `ApiClient` with a
+  scoped task (`kind`, `targetConversationId`, `promise`), returned resolved
+  token strings directly to `authorizedRequest()` and
+  `renewAuthenticatedSession()`, serialized incompatible concurrent updates and
+  scope-mismatched retries cleanly via `tokenScopeMatches()`, and removed the
+  unused write-only `this.conversationId` field. Added mocked Vitest concurrency
+  tests covering expired mixed-scope parallel requests, distinct-conversation
+  concurrency, overlapping `renewAuthenticatedSession` vs unbound refresh,
+  concurrent `401 TOKEN_EXPIRED` retries, and removal of stored `conversationId`.
+- Files changed: `sdk/src/transport.ts`, `sdk/tests/transport.test.ts`,
+  `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`,
+  `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`, `docs/agent-context/STATUS.md`.
+- Verification: `sdk` `npm.cmd run typecheck` passed; `npm.cmd test` passed
+  (`4` files, `95` tests including `27` in `transport.test.ts`); `npm.cmd run
+  build` (`tsup`) passed; `npm.cmd run test:package` (`exports.mjs` and
+  `nodenext` consumer checks) passed. Live-stack acceptance was not run.
+- Remaining: Re-verify concurrent SDK flows once the consolidated live test
+  runner is updated under `AUDIT-032`.
+- Blockers: None for implementation or automated SDK verification.
+- Next action: Continue remaining authorized pre-Phase 7 audit fixes.
+- Last update: 2026-12-17 (IST).
+
+### AUDIT-027 — Wire runtime JSON logging and credential redaction
+
+- Status: Implemented and automated-verified; live-stack verification pending.
+- Completed: Added `redact_sensitive_text()`, optional `stream` support,
+  Uvicorn logger propagation/clearing (`uvicorn`, `uvicorn.error`,
+  `uvicorn.access`, including clearing `disabled` flags), and pytest-safe
+  `configure_runtime_logging()` in `logging.py`. Wired runtime logging into
+  `create_app()` and FastAPI `"startup"` (`main.py`), `run_server()` (`__main__.py`),
+  and `main()` (`kb.py`, logging to `stderr` + redacting CLI errors), and
+  updated Alembic `env.py` `fileConfig(..., disable_existing_loggers=False)`.
+- Files changed: `backend/app/core/logging.py`, `backend/app/main.py`,
+  `backend/app/__main__.py`, `backend/app/kb.py`,
+  `backend/app/migrations/env.py`, `backend/tests/unit/test_logging.py`,
+  `backend/tests/integration/test_main.py`,
+  `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`,
+  `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`, `docs/agent-context/STATUS.md`.
+- Verification: `ruff check app tests` and `ruff format --check` on all 7
+  modified Python files passed; `mypy --no-incremental --config-file pyproject.toml app`
+  passed with 0 issues across 57 source files; focused pytest (`test_logging.py`,
+  `test_main.py`, `test_errors.py`) passed (`33 passed in 28.33s`); full Windows
+  pytest ran `268 passed, 3 skipped, 1 failed` (the 1 failure is the known
+  Windows Application Control block on `psycopg_binary` DLL in `test_database.py`).
+- Remaining: Observe redacted JSON server and CLI logs during a live Docker /
+  Linux stack run.
+- Blockers: Native Windows Psycopg DLL loading remains blocked by Windows
+  Application Control.
+- Next action: Continue remaining authorized pre-Phase 7 audit fixes.
+- Last update: 2026-12-17 (IST).
+
+### AUDIT-DOC-SYNC-002 — Update audit reports with Phase 1–4 verification findings
+
+- Status: Complete for documentation.
+- Completed: Reconciled `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+  and `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md` against
+  `docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md`. Added
+  `AUDIT-041` (persistent local PostgreSQL volume collation-version mismatch
+  `2.41` vs `2.36`) and `AUDIT-042` (real AI-provider connectivity and
+  generated-answer quality untested), added Dec 9 Windows elevated `pytest`
+  temp-directory permission and SDK runner assertion notes to historical
+  verification context, restored interleaved sections from commit `7d6c66f`,
+  and updated relative file paths inside the `docs/reports/audit/` folder and
+  the `STATUS.md` `AUDIT-032` reference.
+- Files changed: `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`,
+  `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`, and
+  `docs/agent-context/STATUS.md`.
+- Verification: Python markdown-link, heading-anchor, line-anchor-bounds, and
+  unique `AUDIT-001`–`AUDIT-042` ID validation across both audit files and
+  `STATUS.md`, plus `git diff --check`. No code or test suites were run for
+  this documentation update.
+- Remaining: Track `AUDIT-041` under Pre-Phase 7 local DB maintenance and
+  `AUDIT-042` under Pre-Phase 8 live verification; external references to the
+  moved `IMPLEMENTATION_AUDIT_2026-12-08.md` in non-audit documents
+  (`MASTER_IMPLEMENTATION_PLAN.md`, `README.md`, `PROJECT.md`,
+  `phase-3.3-knowledge-base-design.md`, and historical reports) remain at their
+  prior paths until a broader docs link pass is authorized.
+- Blockers: None for audit documentation.
+- Next action: Proceed only when the next audit remediation, Phase 7, or doc
+  link-update task is authorized.
+- Last update: 2026-12-17 (IST).
 
 ### DOC-SYNC-001 — Align project documentation with Phase 6.3
 

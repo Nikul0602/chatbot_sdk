@@ -428,20 +428,168 @@ describe("ApiClient token renewal", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("preserves prior conversation_id when createConversation or getMessages fails", async () => {
+  it("does not store conversation_id state and keeps valid tokens intact when requests fail", async () => {
     const missingId = "00000000-0000-0000-0000-000000000999";
+    const validToken = makeToken(Math.floor(Date.now() / 1000) + 900);
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse(429, { error: { code: "RATE_LIMITED" } }))
-      .mockResolvedValueOnce(jsonResponse(404, { error: { code: "CONVERSATION_NOT_FOUND" } }));
+      .mockResolvedValueOnce(jsonResponse(404, { error: { code: "CONVERSATION_NOT_FOUND" } }))
+      .mockResolvedValueOnce(jsonResponse(201, conversationResponse()));
     vi.stubGlobal("fetch", fetchMock);
-    const client = makeClient({ conversation_id: conversationId });
+    const client = makeClient({ token: validToken, conversation_id: conversationId });
 
+    expect("conversationId" in client).toBe(false);
     await expect(client.createConversation()).rejects.toMatchObject({ code: "RATE_LIMITED" });
     await expect(client.getMessages(missingId)).rejects.toMatchObject({
       code: "CONVERSATION_NOT_FOUND",
     });
+    await expect(client.createConversation()).resolves.toMatchObject({
+      conversation_id: conversationId,
+    });
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${validToken}`);
+  });
 
-    expect((client as unknown as { conversationId?: string }).conversationId).toBe(conversationId);
+  it("isolates concurrent getMessages and createConversation on an expired token", async () => {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const expiredToken = makeToken(nowSeconds - 1);
+    const scopedToken = makeToken(nowSeconds + 900, "authenticated", conversationId);
+    const unboundToken = makeToken(nowSeconds + 900, "authenticated");
+    const tokenProvider = vi.fn(async (context: { conversation_id?: string }) => (
+      context.conversation_id ? scopedToken : unboundToken
+    ));
+    const fetchMock = vi.fn<typeof fetch>(async (url) => (
+      String(url).endsWith("/conversations")
+        ? jsonResponse(201, conversationResponse())
+        : jsonResponse(200, [])
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token: expiredToken, token_provider: tokenProvider });
+
+    const [messages, created] = await Promise.all([
+      client.getMessages(conversationId),
+      client.createConversation(),
+    ]);
+
+    expect(messages).toEqual([]);
+    expect(created.conversation_id).toBe(conversationId);
+    expect(tokenProvider).toHaveBeenCalledTimes(2);
+    expect(tokenProvider.mock.calls.map(([ctx]) => ctx)).toEqual([
+      { bot_id: botId, conversation_id: conversationId },
+      { bot_id: botId },
+    ]);
+    const historyCall = fetchMock.mock.calls.find(([url]) => String(url).includes("/messages"));
+    const createCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/conversations"));
+    expect(new Headers(historyCall?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${scopedToken}`);
+    expect(new Headers(createCall?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${unboundToken}`);
+  });
+
+  it("isolates concurrent expired requests targeting distinct conversations", async () => {
+    const otherConversationId = "00000000-0000-0000-0000-000000000003";
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const tokenA = makeToken(nowSeconds + 900, "authenticated", conversationId);
+    const tokenB = makeToken(nowSeconds + 900, "authenticated", otherConversationId);
+    const tokenProvider = vi.fn(async (context: { conversation_id?: string }) => (
+      context.conversation_id === conversationId ? tokenA : tokenB
+    ));
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(200, []));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token: makeToken(nowSeconds - 1), token_provider: tokenProvider });
+
+    await Promise.all([
+      client.getMessages(conversationId),
+      client.getMessages(otherConversationId),
+    ]);
+
+    expect(tokenProvider).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${tokenA}`);
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${tokenB}`);
+  });
+
+  it("does not coalesce renewAuthenticatedSession onto an in-flight unbound refresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T12:00:00Z"));
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const nearExpiryToken = makeToken(nowSeconds + 30);
+    const refreshedUnbound = makeToken(nowSeconds + 900);
+    const renewedScoped = makeToken(nowSeconds + 1200, "authenticated", conversationId);
+
+    let resolveRefresh!: (response: Response) => void;
+    const pendingRefresh = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    const tokenProvider = vi.fn().mockResolvedValue(renewedScoped);
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(pendingRefresh)
+      .mockResolvedValueOnce(jsonResponse(201, conversationResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token: nearExpiryToken, token_provider: tokenProvider });
+
+    const createPromise = client.createConversation();
+    const renewPromise = client.renewAuthenticatedSession(conversationId);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(tokenProvider).not.toHaveBeenCalled();
+
+    resolveRefresh(jsonResponse(200, {
+      session_token: refreshedUnbound,
+      token_type: "bearer",
+      expires_in: 900,
+      bot_id: botId,
+    }));
+
+    await Promise.all([createPromise, renewPromise]);
+
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    expect(tokenProvider).toHaveBeenCalledWith({
+      bot_id: botId,
+      conversation_id: conversationId,
+    });
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${refreshedUnbound}`);
+    expect((client as unknown as { token: string }).token).toBe(renewedScoped);
+  });
+
+  it("isolates concurrent 401 TOKEN_EXPIRED retries across different conversation scopes", async () => {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const oldToken = makeToken(nowSeconds + 900);
+    const scopedToken = makeToken(nowSeconds + 1200, "authenticated", conversationId);
+    const unboundToken = makeToken(nowSeconds + 1200, "authenticated");
+    const tokenProvider = vi.fn(async (context: { conversation_id?: string }) => (
+      context.conversation_id ? scopedToken : unboundToken
+    ));
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      const auth = new Headers(init?.headers).get("Authorization");
+      if (auth === `Bearer ${oldToken}`) {
+        return jsonResponse(401, { error: { code: "TOKEN_EXPIRED" } });
+      }
+      return String(url).endsWith("/conversations")
+        ? jsonResponse(201, conversationResponse())
+        : jsonResponse(200, []);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ token: oldToken, token_provider: tokenProvider });
+
+    const [messages, created] = await Promise.all([
+      client.getMessages(conversationId),
+      client.createConversation(),
+    ]);
+
+    expect(messages).toEqual([]);
+    expect(created.conversation_id).toBe(conversationId);
+    expect(tokenProvider).toHaveBeenCalledTimes(2);
+    const retryCalls = fetchMock.mock.calls.filter(
+      ([, init]) => new Headers(init?.headers).get("Authorization") !== `Bearer ${oldToken}`,
+    );
+    const retryHistory = retryCalls.find(([url]) => String(url).includes("/messages"));
+    const retryCreate = retryCalls.find(([url]) => String(url).endsWith("/conversations"));
+    expect(new Headers(retryHistory?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${scopedToken}`);
+    expect(new Headers(retryCreate?.[1]?.headers).get("Authorization"))
+      .toBe(`Bearer ${unboundToken}`);
   });
 });
 

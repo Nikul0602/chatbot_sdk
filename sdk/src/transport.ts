@@ -72,6 +72,14 @@ class ApiClientError extends Error implements ChatbotError {
   }
 }
 
+type TokenUpdateKind = "refresh" | "replace";
+
+interface TokenUpdateTask {
+  kind: TokenUpdateKind;
+  targetConversationId: string | undefined;
+  promise: Promise<string>;
+}
+
 /** Send typed requests to the chatbot API using a short-lived SDK token. */
 export class ApiClient {
   private readonly apiBaseUrl: string;
@@ -79,8 +87,7 @@ export class ApiClient {
   private readonly requestTimeoutMs: number;
   private readonly tokenProvider: ChatbotOptions["token_provider"];
   private token: string;
-  private conversationId: string | undefined;
-  private tokenUpdate: Promise<void> | null = null;
+  private tokenUpdate: TokenUpdateTask | null = null;
 
   constructor(options: ChatbotOptions, private readonly lifetime?: AbortSignal) {
     const endpoint = options.endpoint.trim().replace(/\/+$/, "");
@@ -101,21 +108,18 @@ export class ApiClient {
       : `${endpoint}${API_PREFIX}`;
     this.botId = options.bot_id;
     this.token = options.token;
-    this.conversationId = options.conversation_id;
     this.tokenProvider = options.token_provider;
     this.requestTimeoutMs = timeout;
   }
 
   /** Create a conversation using the bot identity verified by the SDK token. */
   async createConversation(): Promise<ConversationResponse> {
-    const response = await this.authorizedRequest<ConversationResponse>(
+    return this.authorizedRequest<ConversationResponse>(
       "POST",
       "/conversations",
       {},
       undefined,
     );
-    this.conversationId = response.conversation_id;
-    return response;
   }
 
   /** Persist a user message and return the resulting user/assistant pair. */
@@ -124,14 +128,12 @@ export class ApiClient {
     content: string,
     requestId = createMessageRequestId(),
   ): Promise<SendMessageResponse> {
-    const response = await this.authorizedRequest<SendMessageResponse>(
+    return this.authorizedRequest<SendMessageResponse>(
       "POST",
       `/conversations/${encodeURIComponent(conversationId)}/messages`,
       { content, request_id: requestId },
       conversationId,
     );
-    this.conversationId = conversationId;
-    return response;
   }
 
   /** Read a chronological page. Use its first message ID as before for older messages. */
@@ -143,14 +145,12 @@ export class ApiClient {
     if (page.limit !== undefined) params.set("limit", String(page.limit));
     if (page.before !== undefined) params.set("before", page.before);
     const query = params.toString();
-    const messages = await this.authorizedRequest<Message[]>(
+    return this.authorizedRequest<Message[]>(
       "GET",
       `/conversations/${encodeURIComponent(conversationId)}/messages${query ? "?" + query : ""}`,
       undefined,
       conversationId,
     );
-    this.conversationId = conversationId;
-    return messages;
   }
 
   /** End the current SDK session without requesting a replacement token. */
@@ -168,8 +168,8 @@ export class ApiClient {
     if (claims?.session_kind !== "authenticated") {
       throw new ApiClientError("UNAUTHORIZED", "An authenticated SDK session is required.", 401);
     }
-    await this.replaceAuthenticatedToken(this.token, claims, conversationId);
-    if ((decodeTokenClaims(this.token)?.conversation_id ?? undefined) !== conversationId) {
+    const token = await this.replaceAuthenticatedToken(this.token, claims, conversationId, true);
+    if ((decodeTokenClaims(token)?.conversation_id ?? undefined) !== conversationId) {
       throw new ApiClientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
     }
   }
@@ -180,8 +180,7 @@ export class ApiClient {
     body: unknown,
     targetConversationId: string | undefined,
   ): Promise<T> {
-    await this.ensureFreshToken(targetConversationId);
-    const token = this.token;
+    const token = await this.ensureFreshToken(targetConversationId);
     try {
       return await this.request<T>(method, path, token, body);
     } catch (error) {
@@ -196,52 +195,58 @@ export class ApiClient {
       if (claims?.session_kind !== "authenticated") {
         throw error;
       }
-      await this.replaceAuthenticatedToken(token, claims, targetConversationId);
-      return this.request<T>(method, path, this.token, body);
+      const replacementToken = await this.replaceAuthenticatedToken(
+        token,
+        claims,
+        targetConversationId,
+      );
+      return this.request<T>(method, path, replacementToken, body);
     }
   }
 
-  private async ensureFreshToken(targetConversationId: string | undefined): Promise<void> {
-    const claims = decodeTokenClaims(this.token);
-    const expiresAt = tokenExpiryMilliseconds(claims);
-    if (expiresAt === null) {
-      if (claims?.session_kind !== "authenticated") {
-        throw new ApiClientError("UNAUTHORIZED", "The SDK token is invalid.", 401);
+  private async ensureFreshToken(targetConversationId: string | undefined): Promise<string> {
+    while (true) {
+      const currentToken = this.token;
+      const claims = decodeTokenClaims(currentToken);
+      const kind = resolveTokenUpdateKind(
+        claims,
+        tokenExpiryMilliseconds(claims),
+        targetConversationId,
+        this.tokenProvider !== undefined,
+      );
+      if (kind === null) {
+        return currentToken;
       }
-      await this.replaceAuthenticatedToken(this.token, claims, targetConversationId);
-      return;
-    }
-    if (expiresAt - Date.now() > TOKEN_REFRESH_BUFFER_MS) {
-      return;
-    }
-
-    if (this.tokenUpdate === null) {
-      this.tokenUpdate = expiresAt <= Date.now()
-        ? this.obtainReplacementToken(claims, targetConversationId)
-        : this.refreshCurrentToken(claims, targetConversationId);
-    }
-
-    const update = this.tokenUpdate;
-    try {
-      await update;
-    } finally {
-      if (this.tokenUpdate === update) {
-        this.tokenUpdate = null;
+      if (this.tokenUpdate) {
+        if (
+          this.tokenUpdate.kind === kind
+          && this.tokenUpdate.targetConversationId === targetConversationId
+        ) {
+          return this.tokenUpdate.promise;
+        }
+        await this.tokenUpdate.promise.catch(() => undefined);
+        continue;
       }
+      return this.startTokenUpdate(kind, targetConversationId, () => (
+        kind === "replace"
+          ? this.obtainReplacementToken(claims, targetConversationId)
+          : this.refreshCurrentToken(currentToken, claims, targetConversationId)
+      ));
     }
   }
 
   private async refreshCurrentToken(
+    currentToken: string,
     claims: TokenClaims | null,
     targetConversationId: string | undefined,
-  ): Promise<void> {
+  ): Promise<string> {
     try {
       const response = await this.request<SessionTokenResponse>(
         "POST",
         "/auth/session_token/refresh",
-        this.token,
+        currentToken,
       );
-      this.acceptUpdatedToken(response.session_token);
+      return this.acceptUpdatedToken(response.session_token);
     } catch (error) {
       if (
         isChatbotError(error)
@@ -249,8 +254,7 @@ export class ApiClient {
         && error.code === "TOKEN_EXPIRED"
         && claims?.session_kind === "authenticated"
       ) {
-        await this.obtainReplacementToken(claims, targetConversationId);
-        return;
+        return this.obtainReplacementToken(claims, targetConversationId);
       }
       throw error;
     }
@@ -260,27 +264,66 @@ export class ApiClient {
     failedToken: string,
     claims: TokenClaims,
     targetConversationId: string | undefined,
-  ): Promise<void> {
-    if (this.token !== failedToken) {
-      return;
+    force = false,
+  ): Promise<string> {
+    while (true) {
+      const activeUpdate = this.tokenUpdate;
+      if (activeUpdate) {
+        if (
+          activeUpdate.kind === "replace"
+          && activeUpdate.targetConversationId === targetConversationId
+        ) {
+          return activeUpdate.promise;
+        }
+        await activeUpdate.promise.catch(() => undefined);
+        continue;
+      }
+
+      if (!force && this.token !== failedToken) {
+        const updatedToken = this.token;
+        const updatedClaims = decodeTokenClaims(updatedToken);
+        const updatedExpiry = tokenExpiryMilliseconds(updatedClaims);
+        if (
+          updatedExpiry !== null
+          && updatedExpiry > Date.now()
+          && tokenScopeMatches(updatedClaims, targetConversationId)
+        ) {
+          return updatedToken;
+        }
+        if (updatedClaims) {
+          claims = updatedClaims;
+        }
+      }
+
+      return this.startTokenUpdate("replace", targetConversationId, () =>
+        this.obtainReplacementToken(claims, targetConversationId),
+      );
     }
-    if (this.tokenUpdate === null) {
-      this.tokenUpdate = this.obtainReplacementToken(claims, targetConversationId);
-    }
-    const update = this.tokenUpdate;
-    try {
-      await update;
-    } finally {
+  }
+
+  private startTokenUpdate(
+    kind: TokenUpdateKind,
+    targetConversationId: string | undefined,
+    runner: () => Promise<string>,
+  ): Promise<string> {
+    const update: TokenUpdateTask = {
+      kind,
+      targetConversationId,
+      promise: Promise.resolve(""),
+    };
+    this.tokenUpdate = update;
+    update.promise = runner().finally(() => {
       if (this.tokenUpdate === update) {
         this.tokenUpdate = null;
       }
-    }
+    });
+    return update.promise;
   }
 
   private async obtainReplacementToken(
     claims: TokenClaims | null,
     targetConversationId: string | undefined,
-  ): Promise<void> {
+  ): Promise<string> {
     if (claims?.session_kind !== "authenticated") {
       throw new ApiClientError(
         "UNAUTHORIZED",
@@ -355,9 +398,10 @@ export class ApiClient {
       throw new ApiClientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
     }
     this.token = replacementToken;
+    return replacementToken;
   }
 
-  private acceptUpdatedToken(token: string): void {
+  private acceptUpdatedToken(token: string): string {
     if (!token.trim()) {
       throw new ApiClientError(
         "SERVER_ERROR",
@@ -365,6 +409,7 @@ export class ApiClient {
       );
     }
     this.token = token;
+    return token;
   }
 
   private async request<T>(
@@ -467,6 +512,48 @@ function tokenExpiryMilliseconds(claims: TokenClaims | null): number | null {
   return typeof claims?.exp === "number" && Number.isFinite(claims.exp)
     ? claims.exp * 1000
     : null;
+}
+
+function tokenConversationId(claims: TokenClaims | null): string | undefined {
+  return typeof claims?.conversation_id === "string" && claims.conversation_id.length > 0
+    ? claims.conversation_id
+    : undefined;
+}
+
+function tokenScopeMatches(
+  claims: TokenClaims | null,
+  targetConversationId: string | undefined,
+): boolean {
+  const currentScope = tokenConversationId(claims);
+  if (targetConversationId === undefined) {
+    return currentScope === undefined;
+  }
+  return currentScope === undefined || currentScope === targetConversationId;
+}
+
+function resolveTokenUpdateKind(
+  claims: TokenClaims | null,
+  expiresAt: number | null,
+  targetConversationId: string | undefined,
+  hasTokenProvider: boolean,
+): TokenUpdateKind | null {
+  if (expiresAt === null) {
+    if (claims?.session_kind !== "authenticated") {
+      throw new ApiClientError("UNAUTHORIZED", "The SDK token is invalid.", 401);
+    }
+    return "replace";
+  }
+
+  const scopeCompatible = tokenScopeMatches(claims, targetConversationId);
+  const expired = expiresAt <= Date.now();
+  const nearExpiry = expiresAt - Date.now() <= TOKEN_REFRESH_BUFFER_MS;
+  const needsScopeReplacement = !scopeCompatible
+    && claims?.session_kind === "authenticated"
+    && hasTokenProvider;
+  if (!nearExpiry && !needsScopeReplacement) {
+    return null;
+  }
+  return expired || needsScopeReplacement ? "replace" : "refresh";
 }
 
 function normalizeHttpError(status: number, payload: unknown): ApiClientError {

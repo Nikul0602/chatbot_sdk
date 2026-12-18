@@ -168,3 +168,44 @@ def test_get_settings_returns_cached_instance(monkeypatch: pytest.MonkeyPatch) -
         assert first is second
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "bad_origins",
+    [
+        ["*"],
+        ["https://*.example.test"],
+        ["http://*:5173"],
+        [""],
+        ["   "],
+        ["not-a-url"],
+        ["ftp://example.test"],
+        ["http://localhost:5173/path"],
+        ["http://localhost:5173?query=1"],
+        ["http://localhost:5173#frag"],
+        ["https://user:pass@example.test"],
+    ],
+)
+def test_allowed_origins_rejects_wildcards_and_invalid_origins(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_origins: list[str],
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, allowed_origins=bad_origins)
+
+
+def test_allowed_origins_strips_valid_explicit_http_origins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        allowed_origins=[" http://localhost:5173 ", "https://app.example.test:8443"],
+    )
+
+    assert settings.allowed_origins == ["http://localhost:5173", "https://app.example.test:8443"]

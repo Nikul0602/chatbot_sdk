@@ -3,9 +3,10 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import EmailStr, Field, SecretStr
+from pydantic import EmailStr, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -71,6 +72,35 @@ class Settings(BaseSettings):
     kb_retrieval_top_k: int = Field(default=5, gt=0)
     kb_retrieval_min_similarity: float = Field(default=0.30, ge=-1.0, le=1.0)
     kb_retrieval_max_context_chars: int = Field(default=6_000, gt=0)
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def validate_explicit_cors_origins(cls, origins: list[str]) -> list[str]:
+        """Require explicit http(s) origin values and reject wildcard origins."""
+        validated: list[str] = []
+        for raw_origin in origins:
+            origin = raw_origin.strip()
+            if not origin or "*" in origin:
+                raise ValueError(
+                    "ALLOWED_ORIGINS must specify explicit http(s) origins without wildcards."
+                )
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme.lower() not in {"http", "https"}
+                or not parsed.netloc
+                or parsed.hostname is None
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError(
+                    "Each entry in ALLOWED_ORIGINS must be an explicit origin "
+                    "(scheme and host, with optional port)."
+                )
+            validated.append(origin)
+        return validated
 
 
 @lru_cache

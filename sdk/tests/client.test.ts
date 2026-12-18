@@ -84,6 +84,48 @@ describe("Chatbot initialization and messages", () => {
     })).toThrow("token scope");
   });
 
+  it("validates and trims conversation_id and rejects anonymous conversation resumption with INVALID_REQUEST", () => {
+    for (const blankId of ["", "   "]) {
+      let caught: unknown;
+      try {
+        makeBot({ token: authenticatedToken(), conversation_id: blankId });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ name: "ChatbotError", code: "INVALID_REQUEST" });
+    }
+
+    for (const anonConversationId of [conversationId, "   "]) {
+      let caught: unknown;
+      try {
+        makeBot({ conversation_id: anonConversationId });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ name: "ChatbotError", code: "INVALID_REQUEST" });
+    }
+
+    const padded = makeBot({
+      token: authenticatedToken({ conversation_id: conversationId }),
+      conversation_id: `  ${conversationId}  `,
+    });
+    expect(padded.conversation_id).toBe(conversationId);
+
+    for (const invalidOptions of [
+      { endpoint: "   " },
+      { bot_id: "   " },
+      { token: "   " },
+    ]) {
+      let caught: unknown;
+      try {
+        makeBot(invalidOptions);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ name: "ChatbotError", code: "INVALID_REQUEST" });
+    }
+  });
+
   it("creates once, loads history, and coalesces concurrent initialization through the queue", async () => {
     const fetchMock = initialFetch([userMessage]);
     vi.stubGlobal("fetch", fetchMock);

@@ -6,12 +6,23 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import EmailStr, Field, SecretStr, field_validator
+from pydantic import EmailStr, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPOSITORY_ROOT = _BACKEND_DIR.parent
 DEFAULT_BOT_ID = UUID("00000000-0000-0000-0000-000000000002")
+
+
+def _reject_blank_edge_whitespace_or_newlines(value: str, field_name: str) -> str:
+    """Reject blank, edge-padded, or newline-containing configuration values."""
+    if not value.strip():
+        raise ValueError(f"{field_name} must not be empty or whitespace-only.")
+    if value != value.strip() or "\n" in value or "\r" in value:
+        raise ValueError(
+            f"{field_name} must not contain leading/trailing whitespace or line breaks."
+        )
+    return value
 
 
 class Settings(BaseSettings):
@@ -25,6 +36,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     database_url: str = Field(min_length=1)
@@ -76,7 +88,9 @@ class Settings(BaseSettings):
     @field_validator("allowed_origins")
     @classmethod
     def validate_explicit_cors_origins(cls, origins: list[str]) -> list[str]:
-        """Require explicit http(s) origin values and reject wildcard origins."""
+        """Require non-empty explicit http(s) origin values and reject wildcard origins."""
+        if not origins:
+            raise ValueError("ALLOWED_ORIGINS must specify at least one explicit origin.")
         validated: list[str] = []
         for raw_origin in origins:
             origin = raw_origin.strip()
@@ -101,6 +115,69 @@ class Settings(BaseSettings):
                 )
             validated.append(origin)
         return validated
+
+    @field_validator(
+        "jwt_secret",
+        "session_token_secret",
+        "installation_api_key",
+        "installation_api_key_previous",
+        "operator_bootstrap_password",
+        "openai_api_key",
+        "gemini_api_key",
+        "anthropic_api_key",
+        "openrouter_api_key",
+        "embedding_api_key",
+    )
+    @classmethod
+    def validate_secret_values(
+        cls,
+        value: SecretStr | None,
+        info: ValidationInfo,
+    ) -> SecretStr | None:
+        """Reject whitespace-only, edge-padded, or multiline secret strings."""
+        if value is None:
+            return None
+        raw = value.get_secret_value()
+        _reject_blank_edge_whitespace_or_newlines(raw, info.field_name or "secret")
+        return value
+
+    @field_validator("database_url", "redis_url", "embedding_base_url")
+    @classmethod
+    def validate_connection_urls(
+        cls,
+        value: str | None,
+        info: ValidationInfo,
+    ) -> str | None:
+        """Reject whitespace-only, edge-padded, or multiline URL values."""
+        if value is None:
+            return None
+        return _reject_blank_edge_whitespace_or_newlines(value, info.field_name or "url")
+
+    @field_validator(
+        "default_bot_name",
+        "default_bot_model",
+        "default_bot_system_prompt",
+        "openai_model",
+        "gemini_model",
+        "anthropic_model",
+        "openrouter_model",
+    )
+    @classmethod
+    def validate_and_strip_text_fields(
+        cls,
+        value: str | None,
+        info: ValidationInfo,
+    ) -> str | None:
+        """Trim outer whitespace and reject whitespace-only text configuration."""
+        if value is None:
+            return None
+        field_name = info.field_name or "value"
+        if field_name != "default_bot_system_prompt" and ("\n" in value or "\r" in value):
+            raise ValueError(f"{field_name} must not contain line breaks.")
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f"{field_name} must not be empty or whitespace-only.")
+        return stripped
 
 
 @lru_cache

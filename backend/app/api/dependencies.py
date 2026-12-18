@@ -78,22 +78,6 @@ async def _load_active_platform_user(token: str, session: AsyncSession) -> User 
     return user
 
 
-async def get_installation_credential(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None,
-        Depends(_installation_bearer),
-    ],
-) -> None:
-    """Authenticate a trusted host backend using a rotatable installation key."""
-    if get_settings().installation_api_key is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The installation credential is not configured.",
-        )
-    if credentials is None or not _matches_configured_installation_key(credentials.credentials):
-        raise _unauthorized()
-
-
 async def get_current_platform_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_platform_bearer)],
     session: Annotated[AsyncSession, Depends(get_session)],

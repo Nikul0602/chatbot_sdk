@@ -260,7 +260,7 @@ python -m app.kb delete --bot-id 00000000-0000-0000-0000-000000000002 --document
 
 ### API Endpoints Overview
 
-All application endpoints live under `/api/v1` and return normalized `{"error":{"code":"...","message":"..."}}` payloads on failure.
+All application endpoints live under `/api/v1` and return normalized `{"error":{"code":"...","message":"..."}}` payloads on failure with `X-Request-ID` correlation headers; OpenAPI advertises `ErrorResponse` for both `409` conflicts and `422` validation errors. See the [API error contract guide](docs/guides/api-error-contract.md) for status and `ChatbotErrorCode` mappings.
 
 | Area | Method & Path | Auth | Purpose |
 |---|---|---|---|
@@ -460,6 +460,7 @@ before rerunning it. The Phase 5 and 6 browser flows run independently.
 
 ### Further Reading
 - [Repository map](project-structure.md)
+- [API error contract & status mappings](docs/guides/api-error-contract.md)
 - [Local development commands](docs/guides/local-development-commands.md)
 - [Knowledge base checks](docs/guides/phase-3.3-testing-guide.md)
 - [Audit and verification reports](docs/reports/README.md)

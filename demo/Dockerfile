@@ -11,7 +11,9 @@ RUN npm --prefix sdk run build
 COPY demo/index.html demo/tsconfig.json demo/vite.config.mjs ./demo/
 COPY demo/server ./demo/server
 COPY demo/src ./demo/src
-RUN npm --prefix demo run build
+RUN npm --prefix demo run build \
+    && npm --prefix demo prune --omit=dev --no-audit --no-fund \
+    && rm -rf /workspace/demo/node_modules/@chatbot-platform/sdk
 
 FROM node:24-bookworm-slim
 WORKDIR /srv/demo

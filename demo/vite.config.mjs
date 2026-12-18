@@ -4,6 +4,32 @@ import { sessionMiddleware } from "./server/session.mjs";
 
 const local = { host: "127.0.0.1", port: 5173, strictPort: true, cors: false };
 
+function firstNonEmptySetting(...values) {
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
+export function resolveSessionConfig({
+  useComposeApi,
+  env = process.env,
+  settings = {},
+  port = local.port,
+}) {
+  return {
+    useComposeApi,
+    key: firstNonEmptySetting(env.INSTALLATION_API_KEY, settings.INSTALLATION_API_KEY),
+    endpoint: firstNonEmptySetting(env.DEMO_API_ENDPOINT, settings.DEMO_API_ENDPOINT),
+    botId: firstNonEmptySetting(env.DEMO_BOT_ID, settings.DEMO_BOT_ID),
+    port,
+  };
+}
+
 function installSessionRoute(server) {
   // Compose mounts only the installation key. The host dev server reads the root .env.
   const useComposeApi = process.env.DEMO_COMPOSE === "1";
@@ -15,13 +41,7 @@ function installSessionRoute(server) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  server.middlewares.use(sessionMiddleware({
-    useComposeApi,
-    key: process.env.INSTALLATION_API_KEY ?? settings.INSTALLATION_API_KEY,
-    endpoint: process.env.DEMO_API_ENDPOINT ?? settings.DEMO_API_ENDPOINT,
-    botId: process.env.DEMO_BOT_ID ?? settings.DEMO_BOT_ID,
-    port: local.port,
-  }));
+  server.middlewares.use(sessionMiddleware(resolveSessionConfig({ useComposeApi, settings })));
 }
 
 /** @type {import("vite").UserConfig} */

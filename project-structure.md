@@ -9,7 +9,7 @@ virtual environments and local secrets are omitted.
 |---|---|---|
 | Local services | [Compose](docker-compose.yml), [settings template](.env.example) | PostgreSQL with pgvector and Redis, plus optional API and demo profiles |
 | Backend | [Application](backend/app/main.py), [launcher](backend/app/__main__.py), [Dockerfile](backend/Dockerfile) | FastAPI startup, middleware and local server |
-| HTTP contracts | [Routes](backend/app/api/v1/), [dependencies](backend/app/api/dependencies.py), [schemas](backend/app/schemas/) | Operator login, SDK sessions, health, conversations, chat and knowledge |
+| HTTP contracts | [Routes](backend/app/api/v1/), [dependencies](backend/app/api/dependencies.py), [schemas](backend/app/schemas/), [error contract](docs/guides/api-error-contract.md) | Operator login, SDK sessions, health, conversations, chat and knowledge |
 | Backend logic | [Services](backend/app/services/), [integrations](backend/app/integrations/), [settings](backend/app/core/config.py) | Authentication, limits, chat, retrieval, Redis and provider adapters |
 | Storage | [Models](backend/app/models/), [database](backend/app/database/), [revisions](backend/app/migrations/versions/) | SQLAlchemy sessions, repositories and Alembic migrations |
 | Knowledge management | [CLI](backend/app/kb.py), [guide](docs/guides/phase-3.3-knowledge-base-design.md) | Operator ingestion, indexing, deletion and retrieval |

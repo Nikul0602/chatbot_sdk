@@ -209,3 +209,150 @@ def test_allowed_origins_strips_valid_explicit_http_origins(
     )
 
     assert settings.allowed_origins == ["http://localhost:5173", "https://app.example.test:8443"]
+
+
+def test_allowed_origins_rejects_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, allowed_origins=[])
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("jwt_secret", " " * 32),
+        ("jwt_secret", " " + "secret-leak-sentinel-" + "x" * 10),
+        ("jwt_secret", "secret-leak-sentinel-" + "x" * 11 + "\n"),
+        ("jwt_secret", "secret-leak-sentinel-" + "x" * 5 + "\r" + "y" * 6),
+        ("session_token_secret", "\t" * 32),
+        ("session_token_secret", "secret-leak-sentinel-" + "x" * 11 + " "),
+        ("installation_api_key", " " * 32),
+        ("installation_api_key", "secret-leak-sentinel-" + "x" * 11 + "\n"),
+        ("installation_api_key_previous", " " * 32),
+        ("installation_api_key_previous", "secret-leak-sentinel-" + "x" * 11 + "\r"),
+        ("operator_bootstrap_password", " " * 8),
+        ("operator_bootstrap_password", " secret-leak-sentinel "),
+        ("operator_bootstrap_password", "secret-leak-sentinel\n"),
+        ("openai_api_key", "   "),
+        ("openai_api_key", " secret-leak-sentinel"),
+        ("gemini_api_key", "\n\t"),
+        ("gemini_api_key", "secret-leak-sentinel\r"),
+        ("anthropic_api_key", "   "),
+        ("openrouter_api_key", "secret-leak-sentinel\n"),
+        ("embedding_api_key", "   "),
+    ],
+)
+def test_secret_fields_reject_whitespace_only_padding_and_newlines(
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+    bad_value: str,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **{field_name: bad_value})
+
+    assert "secret-leak-sentinel" not in str(exc_info.value)
+
+
+def test_passphrase_secrets_allow_internal_spaces_when_edge_clean(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        jwt_secret="correct horse battery staple now!",
+        installation_api_key="install key with internal spaces!",
+        operator_bootstrap_password="correct horse battery",
+    )
+
+    assert settings.jwt_secret.get_secret_value() == "correct horse battery staple now!"
+    assert settings.installation_api_key is not None
+    assert settings.installation_api_key.get_secret_value() == "install key with internal spaces!"
+    assert settings.operator_bootstrap_password is not None
+    assert settings.operator_bootstrap_password.get_secret_value() == "correct horse battery"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("database_url", "   "),
+        ("database_url", " postgresql+asyncpg://user:pass@localhost:5432/db"),
+        ("database_url", "postgresql+asyncpg://user:pass@localhost:5432/db\n"),
+        ("redis_url", "\t "),
+        ("redis_url", "redis://localhost:6379/0\r"),
+        ("embedding_base_url", "   "),
+        ("embedding_base_url", " https://embeddings.example.test/v1"),
+        ("embedding_base_url", "https://embeddings.example.test/v1\n"),
+    ],
+)
+def test_connection_urls_reject_whitespace_and_newlines(
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+    bad_value: str,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field_name: bad_value})
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("default_bot_name", "   "),
+        ("default_bot_name", "Bot\nName"),
+        ("default_bot_model", "\t "),
+        ("default_bot_model", "gpt-4o\r"),
+        ("default_bot_system_prompt", "  \n\t "),
+        ("openai_model", "   "),
+        ("openai_model", "gpt-4o\n"),
+        ("gemini_model", "\t "),
+        ("anthropic_model", "   "),
+        ("openrouter_model", "   "),
+    ],
+)
+def test_text_config_fields_reject_whitespace_only_and_invalid_newlines(
+    monkeypatch: pytest.MonkeyPatch,
+    field_name: str,
+    bad_value: str,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field_name: bad_value})
+
+
+def test_text_config_fields_trim_outer_whitespace_and_preserve_prompt_newlines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_settings_environment(monkeypatch)
+    _set_minimum_environment(monkeypatch)
+
+    settings = Settings(
+        _env_file=None,
+        default_bot_name="  Support Bot  ",
+        default_bot_model="  gpt-4o-mini  ",
+        default_bot_system_prompt="  You are helpful.\nBe concise.  ",
+        openai_model="  gpt-4o  ",
+        gemini_model="  gemini-2.5-flash  ",
+        anthropic_model="  claude-3-5-sonnet  ",
+        openrouter_model="  openai/gpt-4o  ",
+        embedding_base_url="https://embeddings.example.test/v1",
+    )
+
+    assert settings.default_bot_name == "Support Bot"
+    assert settings.default_bot_model == "gpt-4o-mini"
+    assert settings.default_bot_system_prompt == "You are helpful.\nBe concise."
+    assert settings.openai_model == "gpt-4o"
+    assert settings.gemini_model == "gemini-2.5-flash"
+    assert settings.anthropic_model == "claude-3-5-sonnet"
+    assert settings.openrouter_model == "openai/gpt-4o"
+    assert settings.embedding_base_url == "https://embeddings.example.test/v1"

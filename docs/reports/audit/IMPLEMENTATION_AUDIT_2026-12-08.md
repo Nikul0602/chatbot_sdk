@@ -40,15 +40,10 @@ absence of other defects.
 
 ## Findings at a glance
 
-### Open & pending audits by remediation phase (21 items)
+### Open & pending audits by remediation phase (16 items)
 
 | Audit Phase | ID | Severity | Finding | Evidence |
 |---|---|---|---|---|
-| **Audit Phase 1 — Security, Config & Boundaries** | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Pydantic reproduction and config review |
-| | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Code review and repository search |
-| | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Generated OpenAPI and HTTP check |
-| **Audit Phase 2 — SDK Client & Demo Host** | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Node probe on built SDK |
-| | [AUDIT-035](#audit-035--demo-host-settings-normalization-route-matching-unused-tls-dep-and-container-node_modules) | Medium | Demo host settings, query/loopback matching, unused TLS dep, and container `node_modules` gaps | Code review and Node middleware probe |
 | **Audit Phase 3 — Knowledge Base, Embeddings & CLI** | [AUDIT-008](#audit-008--retrieval-can-mix-incompatible-embedding-models) | Medium | Retrieval can mix incompatible embedding models | Code review |
 | | [AUDIT-012](#audit-012--local-qwen-models-initialize-repeatedly-during-requests) | Medium | Local Qwen models initialize repeatedly during requests | Code review; no model benchmark |
 | | [AUDIT-029](#audit-029--sync-pypdftext-extraction-blocks-event-loop-embedding-http-clients-lack-timeouts) | Medium | Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts | Code review |
@@ -66,20 +61,24 @@ absence of other defects.
 | **Audit Phase 6 — Production Deployment & Release** | [AUDIT-023](#audit-023--production-api-container-readiness-and-service-security) | Planned | Production API container, readiness, and service security | Master plan and Compose review |
 | | [AUDIT-024](#audit-024--package-root-api-public-release-and-installation-guide) | Planned | Package-root API, public release, and installation guide | Manifest, exports, and master plan |
 
-### Separated — fixed & implemented audits (21 items)
+### Separated — fixed & implemented audits (26 items)
 
-Ten fixed items (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`,
-`027`, `033`) still have `[ ] Live tests verified` unchecked; `AUDIT-019`,
-`AUDIT-020`, and `AUDIT-022` are settings-validation, tooling, or documentation
-resolutions where a live-stack service run does not apply.
+Eleven fixed items (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`,
+`017`, `027`, `033`, `036`) still have `[ ] Live tests verified` unchecked;
+`AUDIT-019`, `AUDIT-020`, `AUDIT-022`, `AUDIT-038`, and `AUDIT-040` are
+settings-validation, dead-code, tooling, or documentation resolutions where
+a live-stack service run does not apply.
 
 | Area | ID | Severity | Finding | Impl / Verified / Live tests |
 |---|---|---|---|---|
 | **Auth, Sessions & Middleware** | [AUDIT-003](#audit-003--operator-login-lacks-throttling-and-blocks-during-bcrypt) | High | Operator login lacks throttling and blocks during bcrypt | Done / Done / Done |
 | | [AUDIT-025](#audit-025--unthrottled-session-refresh--unbounded-anonymous-lifetime) | High | Unthrottled session refresh & unbounded anonymous lifetime | Done / Done / Done |
 | | [AUDIT-011](#audit-011--unexpected-500-responses-lack-cors-headers) | Medium | Unexpected 500 responses lack CORS headers | Done / Done / Pending |
+| | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Done / Done / Done |
 | | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Done / Done / Pending |
 | | [AUDIT-019](#audit-019--cors-settings-accept-wildcard-origins-with-credentials-enabled) | Medium | CORS settings accept wildcard origins with credentials enabled | Done / Done / N/A |
+| | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Done / Done / N/A |
+| | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Done / Done / N/A |
 | | [AUDIT-020](#audit-020--fresh-dependency-installs-can-resolve-different-versions) | Medium | Fresh dependency installs can resolve different versions | Done / Done / N/A |
 | **Runtime & Logging** | [AUDIT-027](#audit-027--configure_logging-json-formatting-and-credential-redaction-unused-at-runtime) | High | `configure_logging()` JSON formatting and credential redaction unused at runtime | Done / Done / Pending |
 | **Chat Persistence & Context** | [AUDIT-005](#audit-005--partial-chat-writes-and-retries-duplicate-messages) | High | Failed chat requests leave partial history; retries duplicate messages | Done / Done / Done |
@@ -91,6 +90,8 @@ resolutions where a live-stack service run does not apply.
 | | [AUDIT-009](#audit-009--concurrent-ingestion-can-exceed-knowledge-base-quotas) | Medium | Concurrent ingestion can exceed knowledge-base quotas | Done / Done / Done |
 | | [AUDIT-026](#audit-026--concurrent-filename-conflicts-raise-unhandled-integrityerror) | Medium | Concurrent filename conflicts raise unhandled `IntegrityError` (`500`) | Done / Done / Done |
 | **SDK & Widget Recovery** | [AUDIT-033](#audit-033--concurrent-apiclient-calls-share-an-unscoped-tokenupdate-slot) | High | Concurrent `ApiClient` calls share an unscoped `tokenUpdate` slot | Done / Done / Pending |
+| | [AUDIT-035](#audit-035--demo-host-settings-normalization-route-matching-unused-tls-dep-and-container-node_modules) | Medium | Demo host settings, query/loopback matching, unused TLS dep, and container `node_modules` gaps | Done / Done / Done |
+| | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Done / Done / Pending |
 | | [AUDIT-010](#audit-010--sdk-token-provider-callbacks-can-wait-indefinitely) | Medium | SDK token-provider callbacks can wait indefinitely | Done / Done / Pending |
 | | [AUDIT-013](#audit-013--authenticated-resumption-accepts-a-token-without-a-conversation-binding) | Medium | Authenticated resumption accepts a token without a conversation binding | Done / Done / Pending |
 | | [AUDIT-014](#audit-014--end-chat-cannot-retry-after-a-transient-request-failure) | Medium | End chat cannot retry after a transient request failure | Done / Done / Pending |
@@ -129,152 +130,13 @@ against real services where applicable). Checkboxes summarize recorded status;
 
 ## Audit Phase 1 — Security, Config & Boundaries
 
-### AUDIT-038 — `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins`
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — settings validation)*
-
-**Severity:** Low. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.** Beyond `embedding_model` in `AUDIT-030`,
-[Settings](../../../backend/app/core/config.py#L29-L65) checks raw `min_length`
-rather than stripped characters. It accepts `" " * 32` for `jwt_secret`,
-`session_token_secret`, and `installation_api_key`. Whitespace-only values also
-pass for `operator_bootstrap_password`, `installation_api_key_previous`,
-`default_bot_*`, `database_url`, and `redis_url`, and `allowed_origins` permits
-`[]` (wildcards remain tracked in `AUDIT-019`).
-
-**Likely solution.** Add Pydantic validators rejecting whitespace-only strings
-(enforcing minimum length after trimming and rejecting leading/trailing spaces or
-newlines on secrets/keys), and requiring a non-empty `allowed_origins` list.
-
-**Sources.** [config.py](../../../backend/app/core/config.py#L29-L65).
-
----
-
-### AUDIT-040 — Unused `get_installation_credential` dependency remains in auth dependencies
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — dead code / test cleanup)*
-
-**Severity:** Low. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.** Repository search showed
-[`get_installation_credential`](../../../backend/app/api/dependencies.py#L81-L95)
-is no longer referenced by any route (`/auth/session_token` uses
-`get_session_token_caller`) and is exercised only by
-[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py#L61-L103).
-
-**Likely solution.** Remove the unused dependency and its isolated tests unless
-an upcoming endpoint requires installation-key-only authentication.
-
-**Sources.** [dependencies.py](../../../backend/app/api/dependencies.py#L81-L95),
-[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py#L61-L103).
-
----
-
-### AUDIT-016 — OpenAPI advertises a different validation error schema from the API
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open.
-
-**Evidence and impact.** All 11 error codes match between the backend and SDK.
-The API returns the shared `ErrorResponse` envelope and carries the request ID
-in `X-Request-ID`. Generated OpenAPI for chat POST still advertises FastAPI's
-`HTTPValidationError` for 422, while an in-process validation request to login
-returned the shared envelope with `INVALID_REQUEST`. A client generated from
-the schema can expect a different response shape from the one it receives.
-
-**Likely solution.** Document the normalized error schema and the implemented
-HTTP status and code mappings. Document correlation through the response header,
-and align OpenAPI `422` validation schemas with `ErrorResponse`.
-
-**Regression checks.** Compare generated OpenAPI with representative runtime
-validation and authentication errors. Verify that the backend and SDK code
-declarations stay aligned.
-
-**Sources.** [Error handlers](../../../backend/app/core/errors.py#L39),
-[chat route](../../../backend/app/api/v1/chat.py#L63),
-[SDK error types](../../../sdk/src/types.ts#L43).
+*(All Audit Phase 1 items were implemented and automated-verified on 2026-12-18 and moved to [Part 2](#resolved--auth-sessions--middleware): `AUDIT-016`, `AUDIT-017`, `AUDIT-019`, `AUDIT-038`, and `AUDIT-040`.)*
 
 ---
 
 ## Audit Phase 2 — SDK Client & Demo Host
 
-*(Note: `AUDIT-033` was fixed and verified in mocked/unit SDK suites on 2026-12-17 and moved to [Part 2](#resolved--sdk--widget-recovery).)*
-
-### AUDIT-036 — `Chatbot` leaks `TypeError` on blank `conversation_id` and ignores anonymous scope; `ApiClient` omits `bot_id`/`token` checks
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(covered in Phase 7 unit/browser checks)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.**
-1. In [Chatbot](../../../sdk/src/client.ts#L43-L57), passing whitespace/empty
-   `options.conversation_id` reaches
-   [ConversationStore](../../../sdk/src/conversation_store.ts#L172-L178) and
-   throws an untyped `TypeError` instead of `ChatbotError("INVALID_REQUEST", ...)`,
-   and padded `conversation_id` triggers a false mismatch before trimming.
-2. Passing `conversation_id` alongside an anonymous token succeeds and silently
-   drops `conversation_id` (`store.conversationId === undefined`) instead of
-   rejecting invalid anonymous resumption.
-3. [ApiClient](../../../sdk/src/transport.ts#L85-L107) validates `endpoint` and
-   `token_provider`, but accepts blank `bot_id` and `token`.
-
-**Likely solution.** Trim and validate `options.conversation_id` (and reject it
-on anonymous sessions) with `INVALID_REQUEST` upfront in `Chatbot`, and reject
-empty trimmed `bot_id`/`token` in `ApiClient`.
-
-**Sources.** [client.ts](../../../sdk/src/client.ts#L43-L57),
-[conversation_store.ts](../../../sdk/src/conversation_store.ts#L172-L178),
-[transport.ts](../../../sdk/src/transport.ts#L85-L107).
-
----
-
-### AUDIT-035 — Demo host settings normalization, route matching, unused TLS dep, and container `node_modules`
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(verify under `LOCAL-DEMO-001` Compose build and Vite middleware suite)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.**
-1. [vite.config.mjs](../../../demo/vite.config.mjs#L12-L24) passes
-   `process.env.* ?? settings.*` without trimming or coercing empty strings:
-   blank `DEMO_BOT_ID=` overrides `defaultBot` in
-   [sessionMiddleware](../../../demo/server/session.mjs#L14) (`{"bot_id":""}` ->
-   `502`), blank `DEMO_API_ENDPOINT=` throws `TypeError: Invalid URL` at
-   startup, and reading `/run/secrets/installation_api_key` or `key` without
-   `.trim()` causes trailing `\n`/`\r` to fail `fetch` header validation (`502`)
-   and lets `" " * 32` pass `key.length < 32`.
-2. [sessionMiddleware](../../../demo/server/session.mjs#L23) checks
-   `req.url !== "/demo/session"` (missing query strings such as
-   `/demo/session?v=1`) and omits `[::1]:${port}` and `https:` from
-   `hosts`/`origin` even though `localEndpoint()` allows both.
-3. [demo/package.json](../../../demo/package.json#L16) includes unused
-   `@vitejs/plugin-basic-ssl`, and [demo/Dockerfile](../../../demo/Dockerfile#L18-L24)
-   copies all build `node_modules` (including `devDependencies` and the dangling
-   `@chatbot-platform/sdk -> ../../sdk` symlink without `/workspace/sdk`) into
-   the runtime stage.
-
-**Likely solution.** Trim and normalize non-empty `key`/`endpoint`/`botId`
-(validating `botId` UUID and trimmed `key`), match pathname cleanly, align
-loopback `hosts`/scheme checks, remove unused `@vitejs/plugin-basic-ssl`, and
-ship only runtime preview dependencies without dangling workspace symlinks in
-`demo/Dockerfile`.
-
-**Sources.** [vite.config.mjs](../../../demo/vite.config.mjs#L12-L24),
-[session.mjs](../../../demo/server/session.mjs#L14-L55),
-[demo/package.json](../../../demo/package.json#L16),
-[demo/Dockerfile](../../../demo/Dockerfile#L18-L24).
+*(All Audit Phase 2 items were implemented and automated-verified on 2026-12-18 and moved to [Part 2](#resolved--sdk--widget-recovery): `AUDIT-033`, `AUDIT-035`, and `AUDIT-036`.)*
 
 ---
 
@@ -869,11 +731,102 @@ validation in [conversation.py](../../../backend/app/schemas/conversation.py).
 `Settings.allowed_origins` entries and reject blank strings, wildcards (`*`),
 non-`http(s)` schemes, missing host/netloc, userinfo, paths, queries, and
 fragments via `urllib.parse.urlsplit`. Empty `allowed_origins` (`[]`) and
-general whitespace-only settings fields remain tracked under `AUDIT-038`.
+general whitespace-only settings fields were subsequently resolved under
+`AUDIT-038`.
 
 **Sources:** [config.py](../../../backend/app/core/config.py),
 [main.py](../../../backend/app/main.py),
 [test_config.py](../../../backend/tests/unit/test_config.py).
+
+---
+
+#### AUDIT-038 — `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins`
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — settings validation)*
+
+**Severity:** Low. **Status:** Fixed on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:** Updated [Settings](../../../backend/app/core/config.py) to:
+1. Require a non-empty `allowed_origins` list in `validate_explicit_cors_origins`.
+2. Reject whitespace-only values, leading/trailing whitespace, and `\r`/`\n` line
+   breaks across `SecretStr` secrets/API keys (`jwt_secret`,
+   `session_token_secret`, `installation_api_key`,
+   `installation_api_key_previous`, `operator_bootstrap_password`,
+   `openai_api_key`, `gemini_api_key`, `anthropic_api_key`,
+   `openrouter_api_key`, `embedding_api_key`) and connection URLs
+   (`database_url`, `redis_url`, `embedding_base_url`), while still allowing
+   edge-clean passphrases with internal spaces.
+3. Trim outer whitespace and reject whitespace-only values across
+   `default_bot_name`, `default_bot_model`, `default_bot_system_prompt`, and
+   optional LLM model fields (`openai_model`, `gemini_model`,
+   `anthropic_model`, `openrouter_model`), rejecting line breaks everywhere
+   except internal newlines inside `default_bot_system_prompt` (`embedding_model`
+   remains tracked in `AUDIT-030`).
+4. Enable `hide_input_in_errors=True` in `SettingsConfigDict` so Pydantic
+   `ValidationError` output never echoes rejected secrets or database URLs.
+
+Added focused unit tests in [test_config.py](../../../backend/tests/unit/test_config.py).
+
+**Sources:** [config.py](../../../backend/app/core/config.py),
+[test_config.py](../../../backend/tests/unit/test_config.py).
+
+---
+
+#### AUDIT-040 — Unused `get_installation_credential` dependency remains in auth dependencies
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — dead code / test cleanup)*
+
+**Severity:** Low. **Status:** Fixed on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:** Removed the unused `get_installation_credential` function
+from [dependencies.py](../../../backend/app/api/dependencies.py) and its two
+isolated unit tests from
+[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py),
+while extending `test_session_token_caller_accepts_installation_key_or_platform_jwt`
+to cover `installation_api_key_previous` rotation and rejected non-ASCII keys.
+
+**Sources:** [dependencies.py](../../../backend/app/api/dependencies.py),
+[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py).
+
+---
+
+#### AUDIT-016 — OpenAPI advertises a different validation error schema from the API
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on Docker Compose `sdk-api-1` at `/openapi.json` and live `422`/`401` routes on 2026-12-18)*
+
+**Severity:** Medium. **Status:** Fixed and live-verified on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:**
+1. Added `configure_openapi_error_responses()` and
+   `_replace_validation_error_refs()` in
+   [errors.py](../../../backend/app/core/errors.py), wired from
+   `register_exception_handlers()`, so generated OpenAPI schemas emit
+   `ErrorResponse` / `ErrorDetail` and point all `422` validation responses
+   across endpoints to `#/components/schemas/ErrorResponse` while dropping unused
+   `HTTPValidationError` / `ValidationError` schemas.
+2. Documented the normalized `ErrorResponse` schema, `X-Request-ID` correlation
+   and CORS/preserved headers, HTTP status mappings, and all 13 shared
+   `ChatbotErrorCode` values across backend and SDK in
+   [api-error-contract.md](../../guides/api-error-contract.md) (linked from
+   [README.md](../../../README.md#api-endpoints-overview) and
+   [project-structure.md](../../../project-structure.md)).
+3. Added regression checks in
+   [test_errors.py](../../../backend/tests/integration/test_errors.py) comparing
+   generated OpenAPI `422` schemas against runtime validation, authentication,
+   conflict, and provider failures and verifying exact parity across all 13
+   `ChatbotErrorCode` declarations in Python and `sdk/src/`.
+
+**Sources:** [errors.py](../../../backend/app/core/errors.py),
+[common.py](../../../backend/app/schemas/common.py),
+[test_errors.py](../../../backend/tests/integration/test_errors.py),
+[api-error-contract.md](../../guides/api-error-contract.md),
+[types.ts](../../../sdk/src/types.ts).
 
 ---
 
@@ -1077,6 +1030,74 @@ retries isolate conversation-bound tokens from unbound tokens.
 **Sources:** [transport.ts](../../../sdk/src/transport.ts),
 [transport.test.ts](../../../sdk/tests/transport.test.ts),
 [index.ts](../../../sdk/src/index.ts#L2).
+
+---
+
+#### AUDIT-036 — `Chatbot` leaks `TypeError` on blank `conversation_id` and ignores anonymous scope; `ApiClient` omits `bot_id`/`token` checks
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(covered in Phase 7 browser checks)*
+
+**Severity:** Medium. **Status:** Fixed and automated-verified on 2026-12-18 (pre-Phase 7 Audit Phase 2 remediation).
+
+**Evidence & fix:**
+1. Updated [Chatbot](../../../sdk/src/client.ts) to trim and validate
+   `endpoint`, `bot_id`, `token`, and `conversation_id` upfront, throwing
+   typed `ChatbotError("INVALID_REQUEST")` on blank `conversation_id` or when
+   `conversation_id` is passed with an anonymous SDK token, trimming padded
+   IDs before token-scope comparison, and trimming `token_provider` responses.
+2. Updated [ApiClient](../../../sdk/src/transport.ts) to trim and reject
+   blank `bot_id` and `token` in the constructor with `INVALID_REQUEST`, and to
+   trim replacement tokens in `obtainReplacementToken()`.
+3. Added Vitest coverage in [client.test.ts](../../../sdk/tests/client.test.ts)
+   and [transport.test.ts](../../../sdk/tests/transport.test.ts).
+
+**Sources:** [client.ts](../../../sdk/src/client.ts),
+[transport.ts](../../../sdk/src/transport.ts),
+[client.test.ts](../../../sdk/tests/client.test.ts),
+[transport.test.ts](../../../sdk/tests/transport.test.ts).
+
+---
+
+#### AUDIT-035 — Demo host settings normalization, route matching, unused TLS dep, and container `node_modules`
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified via Docker Compose `demo` build, runtime container filesystem check, `/demo/session?v=1`, and headless Chrome on both loopback origins on 2026-12-18)*
+
+**Severity:** Medium. **Status:** Fixed and live-verified on 2026-12-18 (`LOCAL-DEMO-001` Compose rebuild & Audit Phase 2).
+
+**Evidence & fix:**
+1. Added `firstNonEmptySetting()` and `resolveSessionConfig()` in
+   [vite.config.mjs](../../../demo/vite.config.mjs) and `nonEmptyTrimmed()` in
+   [session.mjs](../../../demo/server/session.mjs) to trim configured values,
+   coerce blank/whitespace overrides (`DEMO_BOT_ID=""`, `DEMO_API_ENDPOINT=""`,
+   `" " * 32`, newline-terminated secrets) cleanly to unset/defaults or `503`,
+   and validate `DEMO_BOT_ID` as a UUID.
+2. Updated [session.mjs](../../../demo/server/session.mjs) pathname matching via
+   `new URL(..., "http://localhost").pathname` (`/demo/session` including query
+   strings) and aligned loopback `hosts`/`origin` checks for `localhost`,
+   `127.0.0.1`, `[::1]`, `http:`, and `https:`.
+3. Removed unused `@vitejs/plugin-basic-ssl` from
+   [demo/package.json](../../../demo/package.json) and
+   [demo/package-lock.json](../../../demo/package-lock.json), placed `vite` in
+   `dependencies` for `vite preview`, and updated
+   [demo/Dockerfile](../../../demo/Dockerfile) to run
+   `npm --prefix demo prune --omit=dev` and remove the build-only
+   `/workspace/demo/node_modules/@chatbot-platform/sdk` symlink before copying
+   `node_modules` to the runtime stage.
+4. Added unit and Compose-packaging tests in
+   [session.test.mjs](../../../demo/tests/session.test.mjs) and
+   [test_local_compose.py](../../../backend/tests/integration/test_local_compose.py).
+
+**Sources:** [vite.config.mjs](../../../demo/vite.config.mjs),
+[session.mjs](../../../demo/server/session.mjs),
+[demo/package.json](../../../demo/package.json),
+[demo/package-lock.json](../../../demo/package-lock.json),
+[demo/Dockerfile](../../../demo/Dockerfile),
+[session.test.mjs](../../../demo/tests/session.test.mjs),
+[test_local_compose.py](../../../backend/tests/integration/test_local_compose.py).
 
 ---
 

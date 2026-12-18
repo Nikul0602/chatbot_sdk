@@ -61,6 +61,319 @@ authorization.
 
 ## Tracked work items
 
+### AUDIT-035 — Normalize demo host settings, route/origin matching, dependencies, and Docker image
+
+Status: Implemented, unit/build-verified, and Compose-live-verified.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 2 (SDK Client & Demo Host)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Added `firstNonEmptySetting()` and `resolveSessionConfig()` in
+  `demo/vite.config.mjs` and `nonEmptyTrimmed()` in `demo/server/session.mjs`
+  to trim configured values, coerce blank overrides (`DEMO_BOT_ID=""`,
+  `DEMO_API_ENDPOINT=""`, `" " * 32`, newline-terminated secrets) safely, and
+  validate `DEMO_BOT_ID` against UUID format.
+- Updated `demo/server/session.mjs` pathname matching via `URL.pathname`
+  (`/demo/session` including query strings, rejecting protocol-relative paths)
+  and extended loopback `hosts` / `origin` checks for `localhost`, `127.0.0.1`,
+  `[::1]`, `http:`, and `https:`.
+- Removed unused `@vitejs/plugin-basic-ssl` from `demo/package.json` and
+  `demo/package-lock.json`, moved runtime `vite` into `dependencies` (keeping
+  `typescript` in `devDependencies`), and updated `demo/Dockerfile` to run
+  `npm --prefix demo prune --omit=dev` and remove the build-only
+  `/workspace/demo/node_modules/@chatbot-platform/sdk` symlink before copying
+  `node_modules` into the final image stage.
+- Added Node tests in `demo/tests/session.test.mjs` and packaging/lockfile
+  regression checks in `backend/tests/integration/test_local_compose.py`.
+
+Files changed:
+
+- `demo/vite.config.mjs`
+- `demo/server/session.mjs`
+- `demo/package.json`
+- `demo/package-lock.json`
+- `demo/Dockerfile`
+- `demo/tests/session.test.mjs`
+- `backend/tests/integration/test_local_compose.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `demo` `node --test tests/session.test.mjs` (using Node `v24.11.1`) passed
+  all `7` tests (`7 passed, 0 failed`).
+- `demo` `tsc --noEmit` and `vite build` (`vite v6.4.6`) passed cleanly.
+- `backend` `pytest tests/integration/test_local_compose.py -p no:cacheprovider -rs -q`
+  with Docker Engine `29.9.3` running passed all `3` tests (`3 passed in 0.88s`,
+  0 skipped).
+- `docker compose up -d --build --wait demo` built `sdk-api` and `sdk-demo` cleanly
+  (running `npm --prefix demo ci`, `tsup`, `tsc --noEmit`, `vite build`,
+  `npm --prefix demo prune --omit=dev`, and symlink removal) with all `4`
+  services (`postgres`, `redis`, `api`, `demo`) healthy.
+- Container filesystem check inside `sdk-demo-1` verified runtime `vite` present
+  (`true`) and `typescript`, `@vitejs/plugin-basic-ssl`, and the
+  `@chatbot-platform/sdk` workspace symlink absent (`false`).
+- Live HTTP checks passed `GET /api/v1/health` (`200`), `GET http://127.0.0.1:5173/`
+  (`200`), `POST http://127.0.0.1:5173/demo/session?v=1` (`200`, `Cache-Control: no-store`,
+  default bot fallback), origin mismatch (`403`), and clean `DELETE /api/v1/auth/session` (`204`).
+- Headless Chrome verification (`playwright` Chrome) passed against both
+  `http://localhost:5173` and `http://127.0.0.1:5173` (`POST /demo/session` `200`,
+  editable composer, `End chat` -> `DELETE /api/v1/auth/session` `204` / `"Chat ended."`,
+  zero `pageerror`s, no AI-provider calls made).
+
+Remaining work: None.
+
+Blockers: None for Docker Compose verification (`npm` CLI remains absent on host `nvm`).
+
+Next action: Proceed with authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-030`, `AUDIT-037`, `AUDIT-039`).
+
+### AUDIT-036 — Validate Chatbot and ApiClient constructor options and anonymous scope
+
+Status: Implemented and automated-verified; Phase 7 browser E2E live check pending.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 2 (SDK Client & Demo Host)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Updated `Chatbot` in `sdk/src/client.ts` to trim and validate `endpoint`,
+  `bot_id`, `token`, and `conversation_id` upfront, throwing typed
+  `ChatbotError("INVALID_REQUEST")` on blank `conversation_id` or when
+  `conversation_id` is supplied on an anonymous session, trimming padded IDs
+  before token-scope comparison, and trimming `token_provider` responses.
+- Updated `ApiClient` in `sdk/src/transport.ts` to trim and reject blank
+  `endpoint`, `bot_id`, and `token` upfront with `INVALID_REQUEST`, and to trim
+  replacement tokens in `obtainReplacementToken()`.
+- Added Vitest tests in `sdk/tests/client.test.ts` and
+  `sdk/tests/transport.test.ts`.
+
+Files changed:
+
+- `sdk/src/client.ts`
+- `sdk/src/transport.ts`
+- `sdk/tests/client.test.ts`
+- `sdk/tests/transport.test.ts`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `sdk` `tsc --noEmit` (Node `v24.11.1`) passed with no errors.
+- `sdk` `vitest run` passed `4` files / `103` tests.
+- `sdk` `tsup` build and package verification (`tests/package/exports.mjs` +
+  `tsc --noEmit --strict --module nodenext --target es2022 tests/package/consumer.mts tests/package/consumer.cts`) passed.
+- `sdk` Playwright Chrome widget tests (`PLAYWRIGHT_CHANNEL=chrome`) passed
+  all `29` tests (`29 passed in 31.0s`).
+
+Remaining work:
+
+- Verify widget/client session flows against live Docker services during Phase 7.
+
+Blockers: None for SDK unit/widget/build checks (`npm` wrapper absent from host
+`PATH`, executed directly via Node `v24.11.1` against installed binaries).
+
+Next action: Run live Docker demo check or proceed with authorized Audit Phase 3 items.
+
+### AUDIT-016 — Align OpenAPI 422 validation schemas with ErrorResponse and document API error contract
+
+Status: Implemented, automated-verified, and live-API-verified (`sdk-api-1`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (Security, Config & API Contracts)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Added `configure_openapi_error_responses()`, `_replace_validation_error_refs()`,
+  and `_contains_schema_ref()` in `backend/app/core/errors.py`, wired from
+  `register_exception_handlers()`, so generated OpenAPI schemas advertise
+  `#/components/schemas/ErrorResponse` (with `ErrorDetail`) for all `422`
+  validation responses and omit unused `HTTPValidationError` /
+  `ValidationError` component schemas.
+- Added regression checks in `backend/tests/integration/test_errors.py`
+  verifying OpenAPI `422` alignment (`create_app` and `/openapi.json`),
+  `ErrorResponse` / `X-Request-ID` / control-header parity across runtime
+  validation, auth (`UNAUTHORIZED`, `TOKEN_EXPIRED`, `SESSION_INACTIVE`),
+  conflict (`MESSAGE_IN_PROGRESS`), and `AI_PROVIDER_ERROR` failures, and exact
+  synchronization across all 13 `ChatbotErrorCode` declarations in
+  `backend/app/schemas/common.py`, `sdk/src/types.ts`, and
+  `sdk/src/transport.ts`.
+- Documented the normalized `ErrorResponse` envelope, OpenAPI alignment,
+  `X-Request-ID` correlation, preserved headers, HTTP status mappings, and all
+  13 backend/SDK `ChatbotErrorCode` definitions in
+  `docs/guides/api-error-contract.md`, linked from `README.md` and
+  `project-structure.md`.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/tests/integration/test_errors.py`
+- `docs/guides/api-error-contract.md`
+- `README.md`
+- `project-structure.md`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check` passed on `app/api/dependencies.py`,
+  `app/core/errors.py`, `tests/unit/test_auth_dependencies.py`, and
+  `tests/integration/test_errors.py` (`4 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_auth_dependencies.py tests/integration/test_errors.py -p no:cacheprovider -q`
+  passed `22` tests (`22 passed in 3.87s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `323 passed`,
+  `3 skipped` (`tests/integration/test_local_compose.py:17: Docker Compose is unavailable` x2;
+  `tests/unit/test_chat_service.py:385: requires PostgreSQL` x1), and `8 failed`
+  (7 cases in `tests/integration/test_main.py` and 1 case in
+  `tests/unit/test_database.py`, all failing in SQLAlchemy engine creation
+  due to Windows Application Control blocking the `psycopg_binary` `pq` DLL).
+- `sdk` `npm run typecheck` / `npm test` did not run in the sandbox (`npm` not
+  in sandbox `PATH`; `sdk/` files were unmodified, and Python regression test
+  `test_backend_and_sdk_error_codes_stay_aligned` checked exact parity
+  against `sdk/src/types.ts` and `sdk/src/transport.ts`).
+- Live Docker FastAPI verification (`sdk-api-1` at `http://127.0.0.1:8000`)
+  passed: `GET /openapi.json` contained `ErrorResponse` and omitted
+  `HTTPValidationError`/`ValidationError`, all `422` responses referenced
+  `#/components/schemas/ErrorResponse`, invalid `POST /api/v1/auth/login`
+  returned `422 INVALID_REQUEST` echoing `X-Request-ID: live-422-check` without
+  echoing invalid email input, and unauthenticated message `POST` returned
+  `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer` and `X-Request-ID`
+  (additionally verified `413 INVALID_REQUEST` with CORS header and `422`
+  `CreateConversationRequest.metadata` depth check on live `sdk-api-1`).
+
+Remaining work: None.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Proceed with authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-030`, `AUDIT-037`, `AUDIT-039`).
+
+### AUDIT-040 — Remove unused get_installation_credential dependency
+
+Status: Implemented and unit-verified; live-stack check N/A (dead-code cleanup).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (Security, Config & API Contracts)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Removed the unused `get_installation_credential` dependency from
+  `backend/app/api/dependencies.py` (all installation-key session-token callers
+  use `get_session_token_caller` via `_matches_configured_installation_key`).
+- Removed the two isolated `get_installation_credential` tests from
+  `backend/tests/unit/test_auth_dependencies.py` and extended
+  `test_session_token_caller_accepts_installation_key_or_platform_jwt` to
+  verify `installation_api_key_previous` rotation, rejected non-ASCII keys
+  (`wrong-é-key`), and absence of `get_installation_credential`.
+
+Files changed:
+
+- `backend/app/api/dependencies.py`
+- `backend/tests/unit/test_auth_dependencies.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check` passed (`4 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_auth_dependencies.py tests/integration/test_errors.py -p no:cacheprovider -q`
+  passed `22` tests (`22 passed in 3.87s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `323 passed`,
+  `3 skipped`, and `8 failed` (`psycopg_binary` blocked by Windows Application
+  Control on this host).
+
+Remaining work: None.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Continue authorized pre-Phase 7 audit remediations (`AUDIT-036` / `AUDIT-035` in Audit Phase 2).
+
+### AUDIT-038 — Reject whitespace-only secrets, required strings, and empty `allowed_origins` in Settings
+
+Status: Implemented and unit-verified; live-stack check N/A (`Settings` validation).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (`Settings` security & config boundaries)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Updated `Settings.validate_explicit_cors_origins` in
+  `backend/app/core/config.py` to reject an empty `allowed_origins` list (`[]`).
+- Added shared validation `_reject_blank_edge_whitespace_or_newlines` and
+  `Settings.validate_secret_values` / `Settings.validate_connection_urls` to
+  reject whitespace-only values, leading/trailing whitespace, and `\r`/`\n`
+  line breaks across `SecretStr` secrets/API keys (`jwt_secret`,
+  `session_token_secret`, `installation_api_key`,
+  `installation_api_key_previous`, `operator_bootstrap_password`,
+  `openai_api_key`, `gemini_api_key`, `anthropic_api_key`,
+  `openrouter_api_key`, `embedding_api_key`) and connection URLs (`database_url`,
+  `redis_url`, `embedding_base_url`) while allowing edge-clean passphrases
+  with internal spaces.
+- Added `Settings.validate_and_strip_text_fields` to reject whitespace-only
+  values and trim outer whitespace across `default_bot_name`,
+  `default_bot_model`, `default_bot_system_prompt`, `openai_model`,
+  `gemini_model`, `anthropic_model`, and `openrouter_model`, rejecting line
+  breaks everywhere except internal newlines inside `default_bot_system_prompt`
+  (`embedding_model` remains scoped to `AUDIT-030`).
+- Enabled `hide_input_in_errors=True` in `Settings.model_config` so Pydantic
+  `ValidationError` messages never echo rejected secrets or database URLs.
+- Added unit tests in `backend/tests/unit/test_config.py`.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/tests/unit/test_config.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check app/core/config.py tests/unit/test_config.py`
+  passed (`2 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_config.py -p no:cacheprovider -q`
+  passed `60` tests (`60 passed in 0.58s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `322 passed`,
+  `3 skipped` (`tests/integration/test_local_compose.py:17: Docker Compose is unavailable` x2;
+  `tests/unit/test_chat_service.py:385: requires PostgreSQL` x1), and `8 failed`
+  (7 cases in `tests/integration/test_main.py` and 1 case in
+  `tests/unit/test_database.py`, all failing to import `psycopg_binary` `pq` DLL
+  on this Windows host due to an Application Control policy block).
+
+Remaining work:
+
+- None for `AUDIT-038` settings validation (`embedding_model` whitespace
+  handling remains tracked separately in `AUDIT-030`; Phase 7.5 security review
+  covers runtime CORS/config behavior).
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading `psycopg_binary`
+  (`pq` DLL) for SQLAlchemy PostgreSQL engine creation outside Linux/Compose.
+
+Next action: Continue authorized pre-Phase 7 audit remediations (`AUDIT-040` / `AUDIT-016` / remaining Audit Phase 1+ items).
+
 ### AUDIT-019 — Reject wildcard and non-explicit CORS origins in Settings
 
 Status: Implemented and automated-verified; live-stack check N/A (`Settings` validation).

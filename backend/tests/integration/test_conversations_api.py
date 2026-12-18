@@ -1,5 +1,6 @@
 """API tests for verified-claim conversation creation and history access."""
 
+import math
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
@@ -7,6 +8,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.api import dependencies as dependency_module
 from app.api.dependencies import get_rate_limited_session_claims, get_session_claims
@@ -15,6 +17,11 @@ from app.api.v1 import conversations as conversations_module
 from app.core.errors import register_exception_handlers
 from app.database.session import get_session
 from app.schemas.auth import SessionClaims
+from app.schemas.conversation import (
+    MAX_CONVERSATION_METADATA_BYTES,
+    MAX_CONVERSATION_METADATA_DEPTH,
+    CreateConversationRequest,
+)
 from app.services import conversation_service
 from app.services.rate_limit_service import RateLimitExceeded, RateLimitStoreUnavailable
 
@@ -188,3 +195,55 @@ def test_create_conversation_rejects_conversation_scoped_resumption_token(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_create_conversation_enforces_metadata_size_depth_and_json_values(
+    conversation_client: tuple[TestClient, SessionClaims],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, claims = conversation_client
+    conversation = SimpleNamespace(
+        id=uuid4(),
+        bot_id=claims.bot_id,
+        created_at=datetime.now(UTC),
+    )
+
+    async def create(_session: object, _claims: object, metadata: object) -> object:
+        assert metadata
+        return conversation
+
+    monkeypatch.setattr(conversations_module, "create_conversation", create)
+
+    max_depth_meta: dict[str, object] = {"leaf": "ok"}
+    for _ in range(MAX_CONVERSATION_METADATA_DEPTH - 1):
+        max_depth_meta = {"nested": max_depth_meta}
+    assert (
+        client.post("/api/v1/conversations", json={"metadata": max_depth_meta}).status_code == 201
+    )
+
+    too_deep_dict = {"extra": max_depth_meta}
+    too_deep_list = {"a": [{"b": [{"c": ["leaf"]}]}]}
+    for invalid_meta in (too_deep_dict, too_deep_list):
+        resp = client.post("/api/v1/conversations", json={"metadata": invalid_meta})
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "INVALID_REQUEST"
+
+    # Compact serialization {"k":"<padding>"} adds 8 bytes around the value.
+    exact_limit_value = "a" * (MAX_CONVERSATION_METADATA_BYTES - 8)
+    assert (
+        client.post(
+            "/api/v1/conversations",
+            json={"metadata": {"k": exact_limit_value}},
+        ).status_code
+        == 201
+    )
+
+    too_large_resp = client.post(
+        "/api/v1/conversations",
+        json={"metadata": {"k": exact_limit_value + "b"}},
+    )
+    assert too_large_resp.status_code == 422
+    assert too_large_resp.json()["error"]["code"] == "INVALID_REQUEST"
+
+    with pytest.raises(ValidationError):
+        CreateConversationRequest(metadata={"bad": math.nan})

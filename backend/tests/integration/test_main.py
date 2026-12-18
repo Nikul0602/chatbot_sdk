@@ -141,12 +141,140 @@ def test_chat_message_body_limit_rejects_oversized_content_length(main_module) -
     response = client.post(
         f"/api/v1/conversations/{uuid4()}/messages",
         json={"content": "x" * 70_000},
-        headers={"X-Request-ID": "oversized-chat-body"},
+        headers={"X-Request-ID": "oversized-chat-body", "Origin": "http://localhost:5173"},
     )
 
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "INVALID_REQUEST"
     assert response.headers["x-request-id"] == "oversized-chat-body"
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/auth/login",
+        "/api/v1/auth/session_token",
+        "/api/v1/conversations",
+        f"/api/v1/conversations/{uuid4()}/messages",
+        f"/api/v1/bots/{uuid4()}/knowledge/reindex",
+        "/api/v1/test-large-body",
+    ],
+)
+def test_request_body_limit_covers_json_and_non_upload_routes_with_cors(
+    main_module,
+    path: str,
+) -> None:
+    application = main_module.create_app(_settings())
+
+    @application.post("/api/v1/test-large-body")
+    async def accept_large_body(payload: dict[str, str]) -> dict[str, int]:
+        return {"length": len(payload["content"])}
+
+    client = TestClient(application)
+    base_json = json.dumps({"content": "x"}, separators=(",", ":")).encode()
+    exact_limit_body = base_json + b" " * (65_536 - len(base_json))
+    over_limit_body = exact_limit_body + b" "
+
+    ok = client.post(
+        path,
+        content=exact_limit_body,
+        headers={"Content-Type": "application/json", "Origin": "http://localhost:5173"},
+    )
+    if path == "/api/v1/test-large-body":
+        assert ok.status_code == 200
+        assert ok.json() == {"length": 1}
+
+    declared_too_large = client.post(
+        path,
+        content=over_limit_body,
+        headers={
+            "Content-Type": "application/json",
+            "Origin": "http://localhost:5173",
+            "X-Request-ID": "req-413-declared",
+        },
+    )
+    assert declared_too_large.status_code == 413
+    assert declared_too_large.json()["error"]["code"] == "INVALID_REQUEST"
+    assert declared_too_large.headers["x-request-id"] == "req-413-declared"
+    assert declared_too_large.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+    if path != f"/api/v1/bots/{uuid4()}/knowledge/reindex" and "/knowledge/" not in path:
+        streamed = client.post(
+            path,
+            content=iter([over_limit_body[:40_000], over_limit_body[40_000:]]),
+            headers={"Content-Type": "application/json", "Origin": "http://localhost:5173"},
+        )
+        assert streamed.status_code == 413
+        assert streamed.json()["error"]["code"] == "INVALID_REQUEST"
+        assert streamed.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_knowledge_uploads_keep_pre_auth_check_and_multipart_ceiling(
+    main_module,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.api.dependencies import get_operator_user
+    from app.api.v1 import knowledge as knowledge_module
+    from app.database.session import get_session
+    from app.models.user import User
+
+    application = main_module.create_app(_settings())
+    url = f"/api/v1/bots/{uuid4()}/knowledge/documents"
+    if method == "PUT":
+        url += f"/{uuid4()}"
+
+    # Without auth, > 64 KiB upload reaches get_operator_user and fails with 401 before parsing.
+    unauth_client = TestClient(application)
+    unauth_response = unauth_client.request(
+        method,
+        url,
+        files={"file": ("large.txt", b"x" * 70_000, "text/plain")},
+    )
+    assert unauth_response.status_code == 401
+
+    now_iso = "2026-12-18T12:00:00Z"
+    sample_doc = {
+        "id": uuid4(),
+        "bot_id": uuid4(),
+        "filename": "large.txt",
+        "source_format": "txt",
+        "content_sha256": "a" * 64,
+        "embedding_model": "fake-embed",
+        "chunk_count": 1,
+        "document_metadata": {},
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+
+    class FakeKBService:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        async def create_document(self, *_args: object, **_kwargs: object):
+            return type("Doc", (), sample_doc)()
+
+        async def update_document(self, *_args: object, **_kwargs: object):
+            return type("Doc", (), sample_doc)()
+
+    monkeypatch.setattr(knowledge_module, "KnowledgeService", FakeKBService)
+    application.dependency_overrides[get_operator_user] = lambda: User(id=uuid4())
+    application.dependency_overrides[get_session] = lambda: object()
+    application.dependency_overrides[knowledge_module.get_embedding_provider] = lambda: type(
+        "FakeProvider", (), {"embed_texts": AsyncMock(), "aclose": AsyncMock()}
+    )()
+
+    auth_client = TestClient(application)
+    accepted = auth_client.request(
+        method,
+        url,
+        files={"file": ("large.txt", b"x" * 70_000, "text/plain")},
+    )
+    assert accepted.status_code == (201 if method == "POST" else 200)
 
 
 def test_chat_message_body_limit_counts_streamed_chunks(main_module) -> None:
@@ -163,20 +291,6 @@ def test_chat_message_body_limit_counts_streamed_chunks(main_module) -> None:
 
     assert response.status_code == 413
     assert response.json()["error"]["code"] == "INVALID_REQUEST"
-
-
-def test_chat_body_limit_does_not_restrict_other_request_bodies(main_module) -> None:
-    application = main_module.create_app(_settings())
-
-    @application.post("/api/v1/test-large-body")
-    async def accept_large_body(payload: dict[str, str]) -> dict[str, int]:
-        return {"length": len(payload["content"])}
-
-    client = TestClient(application)
-    response = client.post("/api/v1/test-large-body", json={"content": "x" * 70_000})
-
-    assert response.status_code == 200
-    assert response.json() == {"length": 70_000}
 
 
 @pytest.mark.parametrize("origin", ["http://localhost:5173", "https://untrusted.example", None])

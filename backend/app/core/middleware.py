@@ -4,22 +4,25 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from fastapi import Request
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.errors import _error_response
 from app.core.logging import reset_request_id, set_request_id
 
 _REQUEST_ID_HEADER = b"x-request-id"
-CHAT_MESSAGE_BODY_LIMIT_BYTES = 64 * 1024
+DEFAULT_REQUEST_BODY_LIMIT_BYTES = 64 * 1024
+CHAT_MESSAGE_BODY_LIMIT_BYTES = DEFAULT_REQUEST_BODY_LIMIT_BYTES
 
 
-class ChatRequestBodySizeLimitMiddleware:
-    """Bound chat-message bodies before FastAPI parses their JSON payloads."""
+class RequestBodySizeLimitMiddleware:
+    """Bound JSON and non-upload request bodies while preserving KB upload limits."""
 
     def __init__(
         self,
         app: ASGIApp,
-        max_body_bytes: int = CHAT_MESSAGE_BODY_LIMIT_BYTES,
+        max_body_bytes: int = DEFAULT_REQUEST_BODY_LIMIT_BYTES,
     ) -> None:
         if max_body_bytes <= 0:
             raise ValueError("The request body limit must be positive.")
@@ -27,16 +30,18 @@ class ChatRequestBodySizeLimitMiddleware:
         self.max_body_bytes = max_body_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not self._is_chat_message_request(scope):
+        if scope["type"] != "http" or self._is_knowledge_upload_request(scope):
             await self.app(scope, receive, send)
             return
 
         if self._declared_body_is_too_large(scope):
-
-            async def reject_declared_body() -> Message:
-                raise HTTPException(status_code=413, detail="Request body is too large.")
-
-            await self.app(scope, reject_declared_body, send)
+            response = _error_response(
+                Request(scope),
+                413,
+                "INVALID_REQUEST",
+                "The request could not be processed.",
+            )
+            await response(scope, receive, send)
             return
 
         received_bytes = 0
@@ -56,14 +61,21 @@ class ChatRequestBodySizeLimitMiddleware:
         await self.app(scope, receive_with_limit, send)
 
     @staticmethod
-    def _is_chat_message_request(scope: Scope) -> bool:
+    def _is_knowledge_upload_request(scope: Scope) -> bool:
+        """Exempt multipart KB upload endpoints, which check auth before bounded streaming."""
         path_parts = [part for part in scope.get("path", "").split("/") if part]
-        return (
-            scope.get("method") == "POST"
-            and len(path_parts) == 5
-            and path_parts[:3] == ["api", "v1", "conversations"]
-            and path_parts[4] == "messages"
-        )
+        method = scope.get("method")
+        if len(path_parts) == 6 and method == "POST":
+            return path_parts[:3] == ["api", "v1", "bots"] and path_parts[4:] == [
+                "knowledge",
+                "documents",
+            ]
+        if len(path_parts) == 7 and method == "PUT":
+            return path_parts[:3] == ["api", "v1", "bots"] and path_parts[4:6] == [
+                "knowledge",
+                "documents",
+            ]
+        return False
 
     def _declared_body_is_too_large(self, scope: Scope) -> bool:
         for name, value in scope.get("headers", []):
@@ -74,6 +86,9 @@ class ChatRequestBodySizeLimitMiddleware:
                 except ValueError:
                     continue
         return False
+
+
+ChatRequestBodySizeLimitMiddleware = RequestBodySizeLimitMiddleware
 
 
 class RequestIDMiddleware:

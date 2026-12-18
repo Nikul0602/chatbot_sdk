@@ -33,6 +33,42 @@ Do not create duplicate entries and do not use completion percentages. A task is
 complete only when its acceptance criteria have evidence; otherwise keep its
 entry in progress or blocked with the remaining work stated.
 
+Use the same format for every entry, including audits, planning and local setup.
+Keep the existing heading and ID when updating a record. For work outside a
+numbered phase, describe the scope in the phase field. List each file once
+per entry, one repository-relative path per bullet. Put details about moves,
+deletions and commits under completed work.
+
+```markdown
+### <stable ID> — <title>
+
+Status: <current state>
+
+Phase: <phase number and name or scope>
+
+Last updated: YYYY-MM-DD (IST)
+
+Completed work:
+
+- <change>
+
+Files changed:
+
+- `path/to/file`
+
+Verification:
+
+- <check and result, or reason it could not run>
+
+Remaining work:
+
+- <outstanding work or None>
+
+Blockers: <blocker or None>
+
+Next action: <next step or None>
+```
+
 ## Change discipline
 
 - Inspect the current worktree before editing.

@@ -14,7 +14,7 @@ from app.api.router import router as api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_runtime_logging
-from app.core.middleware import ChatRequestBodySizeLimitMiddleware, RequestIDMiddleware
+from app.core.middleware import RequestBodySizeLimitMiddleware, RequestIDMiddleware
 from app.integrations.redis_client import close_redis_client
 from app.services.auth_service import AnonymousSessionCleanupRunner
 from app.services.startup_service import startup_service
@@ -54,7 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configured_settings = settings or get_settings()
     cleanup_runner = AnonymousSessionCleanupRunner()
     application = _ChatbotAPI(configured_settings.allowed_origins)
-    application.add_middleware(ChatRequestBodySizeLimitMiddleware)
+    application.add_middleware(RequestBodySizeLimitMiddleware)
     application.include_router(api_router)
     application.router.add_event_handler("startup", configure_runtime_logging)
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))

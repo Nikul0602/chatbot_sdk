@@ -40,13 +40,11 @@ absence of other defects.
 
 ## Findings at a glance
 
-### Open & pending audits by remediation phase (23 items)
+### Open & pending audits by remediation phase (21 items)
 
 | Audit Phase | ID | Severity | Finding | Evidence |
 |---|---|---|---|---|
-| **Audit Phase 1 — Security, Config & Boundaries** | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Schema and middleware review |
-| | [AUDIT-019](#audit-019--cors-settings-accept-wildcard-origins-with-credentials-enabled) | Medium | CORS settings accept wildcard origins with credentials enabled | Settings check and middleware review |
-| | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Pydantic reproduction and config review |
+| **Audit Phase 1 — Security, Config & Boundaries** | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Pydantic reproduction and config review |
 | | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Code review and repository search |
 | | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Generated OpenAPI and HTTP check |
 | **Audit Phase 2 — SDK Client & Demo Host** | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Node probe on built SDK |
@@ -68,18 +66,20 @@ absence of other defects.
 | **Audit Phase 6 — Production Deployment & Release** | [AUDIT-023](#audit-023--production-api-container-readiness-and-service-security) | Planned | Production API container, readiness, and service security | Master plan and Compose review |
 | | [AUDIT-024](#audit-024--package-root-api-public-release-and-installation-guide) | Planned | Package-root API, public release, and installation guide | Manifest, exports, and master plan |
 
-### Separated — fixed & implemented audits (19 items)
+### Separated — fixed & implemented audits (21 items)
 
-Nine fixed items (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `027`,
-`033`) still have `[ ] Live tests verified` unchecked; `AUDIT-020` and
-`AUDIT-022` are tooling/documentation resolutions where a live-stack service run
-does not apply.
+Ten fixed items (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`,
+`027`, `033`) still have `[ ] Live tests verified` unchecked; `AUDIT-019`,
+`AUDIT-020`, and `AUDIT-022` are settings-validation, tooling, or documentation
+resolutions where a live-stack service run does not apply.
 
 | Area | ID | Severity | Finding | Impl / Verified / Live tests |
 |---|---|---|---|---|
 | **Auth, Sessions & Middleware** | [AUDIT-003](#audit-003--operator-login-lacks-throttling-and-blocks-during-bcrypt) | High | Operator login lacks throttling and blocks during bcrypt | Done / Done / Done |
 | | [AUDIT-025](#audit-025--unthrottled-session-refresh--unbounded-anonymous-lifetime) | High | Unthrottled session refresh & unbounded anonymous lifetime | Done / Done / Done |
 | | [AUDIT-011](#audit-011--unexpected-500-responses-lack-cors-headers) | Medium | Unexpected 500 responses lack CORS headers | Done / Done / Pending |
+| | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Done / Done / Pending |
+| | [AUDIT-019](#audit-019--cors-settings-accept-wildcard-origins-with-credentials-enabled) | Medium | CORS settings accept wildcard origins with credentials enabled | Done / Done / N/A |
 | | [AUDIT-020](#audit-020--fresh-dependency-installs-can-resolve-different-versions) | Medium | Fresh dependency installs can resolve different versions | Done / Done / N/A |
 | **Runtime & Logging** | [AUDIT-027](#audit-027--configure_logging-json-formatting-and-credential-redaction-unused-at-runtime) | High | `configure_logging()` JSON formatting and credential redaction unused at runtime | Done / Done / Pending |
 | **Chat Persistence & Context** | [AUDIT-005](#audit-005--partial-chat-writes-and-retries-duplicate-messages) | High | Failed chat requests leave partial history; retries duplicate messages | Done / Done / Done |
@@ -128,65 +128,6 @@ against real services where applicable). Checkboxes summarize recorded status;
 ## Part 1 — Open & Pending Audits (Audit Phases 1–6)
 
 ## Audit Phase 1 — Security, Config & Boundaries
-
-### AUDIT-017 — Conversation metadata and other JSON routes lack dedicated body limits
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open, with broader JSON limiting planned in Phase 7.5.
-
-**Evidence and impact.** Chat enforces 4,000 characters and a 64 KiB request
-body limit. The body limiter currently applies only to chat-message POSTs.
-Conversation creation accepts a metadata dictionary without a dedicated size or
-depth limit, and other JSON routes (`/api/v1/auth/*`, `POST /api/v1/conversations`)
-lack an application-level ceiling. Large payloads can consume memory during
-parsing or inflate stored metadata. *(Multipart uploads are bounded separately
-under `AUDIT-002`.)*
-
-**Likely solution.** Generalize `ChatRequestBodySizeLimitMiddleware` into a
-path-aware JSON request body limiter with a 64 KiB default while preserving
-pre-parse operator auth and the separate multipart ceiling on knowledge routes;
-add size/depth validation on conversation metadata.
-
-**Regression checks.** Cover valid metadata, the configured size and depth
-boundaries, chunked request bodies, and normalized `413` responses across
-`test_main.py` and route tests. Reuse the verified chat boundary cases when
-testing the generalized limiter.
-
-**Sources.** [Conversation schema](../../../backend/app/schemas/conversation.py#L7),
-[Limiter route match](../../../backend/app/core/middleware.py#L58),
-[Phase 7.5](../../../MASTER_IMPLEMENTATION_PLAN.md#L1028).
-
----
-
-### AUDIT-019 — CORS settings accept wildcard origins with credentials enabled
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — settings validation)*
-
-**Severity:** Medium. **Status:** Open, tracked under Phase 7.5 hardening.
-
-**Evidence and impact.** `allowed_origins` now parses as a list. Explicit
-origins passed live acceptance. A settings check confirmed that `['*']` is
-also accepted, and the app passes it to `CORSMiddleware` with credentials
-enabled. This allows a configuration that fails the plan's explicit-origin
-requirement. `AUDIT-011` covers the separate issue of missing CORS headers on
-unexpected errors.
-
-**Likely solution.** Validate configured origins during settings loading and
-reject wildcards for the credentialed API.
-
-**Regression checks.** Verify that `['*']` is rejected and that configured
-origins still receive the expected preflight and response headers.
-
-**Sources.** [Settings](../../../backend/app/core/config.py#L45),
-[CORS middleware](../../../backend/app/main.py#L30-L37),
-[Phase 7.5](../../../MASTER_IMPLEMENTATION_PLAN.md#L1026).
-
----
 
 ### AUDIT-038 — `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins`
 
@@ -690,7 +631,7 @@ Docker Compose PostgreSQL volume before Phase 7/8 live-stack testing when data
 preservation is not needed.
 
 **Sources.** [December 9 verification report](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L93-L96),
-[STATUS.md](../../agent-context/STATUS.md#L2419-L2435),
+[Phase 4.4 database checks](../../agent-context/STATUS.md#p44-sdk-chatbot-client-001--implement-headless-chatbot-client),
 [Live acceptance guide](../../guides/phase-1-to-4-live-tests.md#L259-L261).
 
 ---
@@ -756,9 +697,12 @@ the target environment.
 
 ### AUDIT-024 — Package-root API, public release, and installation guide
 
-- [ ] Implemented *(Phases 6.1–6.2 root exports complete; Phase 8 manifest/docs remaining)*
-- [x] Verified (automated / focused checks) *(Phases 6.1–6.3 ESM/CJS/NodeNext, clean tarball, and demo checks passed)*
-- [x] Verified the local demo with the private package in Phase 6.3.
+- [ ] Implemented for public release *(Phase 8 package configuration and installation guide pending)*
+- [x] Verified the [Phase 6.1 exports](../../agent-context/STATUS.md#p61-sdk-exports-001--export-the-public-sdk-api)
+  and [Phase 6.2 build](../../agent-context/STATUS.md#p62-sdk-build-001--build-and-verify-the-sdk-package)
+  with automated package checks.
+- [x] Verified the [Phase 6.3 local demo](../../agent-context/STATUS.md#p63-demo-001--run-the-public-sdk-against-a-local-backend)
+  with the private package.
 - [ ] Live tests verified *(registry release pending Phase 8)*
 
 **Severity:** Planned (Master Plan Phases 6 and 8). **Status:** Phases 6.1–6.3
@@ -773,7 +717,9 @@ installation documentation, `v0.1.0` tagging, and registry verification.
 
 **Sources.** [Package manifest](../../../sdk/package.json),
 [Package exports](../../../sdk/src/index.ts),
-[Phase 6.1](../../../MASTER_IMPLEMENTATION_PLAN.md#L920),
+[Phase 6.1](../../../MASTER_IMPLEMENTATION_PLAN.md#61-package-exports-indexts),
+[Phase 6.2](../../../MASTER_IMPLEMENTATION_PLAN.md#62-sdk-build),
+[Phase 6.3](../../../MASTER_IMPLEMENTATION_PLAN.md#63-demo-application),
 [Phase 8.2](../../../MASTER_IMPLEMENTATION_PLAN.md#L1051).
 
 ---
@@ -781,7 +727,7 @@ installation documentation, `v0.1.0` tagging, and registry verification.
 ## Part 2 — Fixed & Implemented Audits (Separated)
 
 > [!NOTE]
-> The items below are already **Implemented** and **Verified** in automated/focused suites across Phases 1–6 / `PRE-DEMO-001` / post-6.3 remediations. Each entry preserves its three checkboxes so any pending live-stack acceptance runs (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `027`, `033`) remain visible.
+> The items below are already **Implemented** and **Verified** in automated/focused suites across Phases 1–6 / `PRE-DEMO-001` / post-6.3 remediations. Each entry preserves its three checkboxes so any pending live-stack acceptance runs (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`, `027`, `033`) remain visible (`AUDIT-019`, `020`, `022` are `N/A` for separate live-stack runs).
 
 ### Resolved — Runtime & Logging
 
@@ -873,6 +819,61 @@ allowed origins.
 
 **Sources:** [main.py](../../../backend/app/main.py#L22-L38),
 [errors.py](../../../backend/app/core/errors.py#L124).
+
+---
+
+#### AUDIT-017 — Conversation metadata and other JSON routes lack dedicated body limits
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified
+
+**Severity:** Medium. **Status:** Fixed on 2026-12-18 (pre-Phase 7 remediation of Phase 7.5 security scope).
+
+**Evidence & fix:** Generalized `ChatRequestBodySizeLimitMiddleware` into
+`RequestBodySizeLimitMiddleware` (`DEFAULT_REQUEST_BODY_LIMIT_BYTES = 64 * 1024`,
+retaining backward-compatible aliases) in
+[middleware.py](../../../backend/app/core/middleware.py) and registered it in
+[main.py](../../../backend/app/main.py). The middleware bounds non-upload HTTP
+requests (including `/api/v1/auth/login`, `/api/v1/auth/session_token`,
+`POST /api/v1/conversations`, `POST /api/v1/conversations/{id}/messages`, and
+`POST /api/v1/bots/{id}/knowledge/reindex`), returning normalized
+`413 INVALID_REQUEST` via `_error_response()` with `X-Request-ID` and CORS headers
+on oversized `Content-Length` headers and `HTTPException(413)` on
+streamed/chunked overflow, while exempting multipart KB uploads
+(`POST /api/v1/bots/{bot_id}/knowledge/documents` and
+`PUT /api/v1/bots/{bot_id}/knowledge/documents/{document_id}`) so pre-parse
+operator auth and bounded upload streaming remain intact. Added iterative depth
+(`MAX_CONVERSATION_METADATA_DEPTH = 5`), compact UTF-8 size
+(`MAX_CONVERSATION_METADATA_BYTES = 4_096`), string-key, and `allow_nan=False`
+validation in [conversation.py](../../../backend/app/schemas/conversation.py).
+
+**Sources:** [middleware.py](../../../backend/app/core/middleware.py),
+[main.py](../../../backend/app/main.py),
+[conversation.py](../../../backend/app/schemas/conversation.py),
+[test_main.py](../../../backend/tests/integration/test_main.py),
+[test_conversations_api.py](../../../backend/tests/integration/test_conversations_api.py).
+
+---
+
+#### AUDIT-019 — CORS settings accept wildcard origins with credentials enabled
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — settings validation)*
+
+**Severity:** Medium. **Status:** Fixed on 2026-12-18 (pre-Phase 7 remediation of Phase 7.5 security scope).
+
+**Evidence & fix:** Added `validate_explicit_cors_origins` in
+[config.py](../../../backend/app/core/config.py) to trim configured
+`Settings.allowed_origins` entries and reject blank strings, wildcards (`*`),
+non-`http(s)` schemes, missing host/netloc, userinfo, paths, queries, and
+fragments via `urllib.parse.urlsplit`. Empty `allowed_origins` (`[]`) and
+general whitespace-only settings fields remain tracked under `AUDIT-038`.
+
+**Sources:** [config.py](../../../backend/app/core/config.py),
+[main.py](../../../backend/app/main.py),
+[test_config.py](../../../backend/tests/unit/test_config.py).
 
 ---
 

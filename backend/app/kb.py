@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import UUID
 
 from app.core.config import get_settings
+from app.core.logging import configure_runtime_logging, redact_sensitive_text
 from app.database.session import get_engine, get_session_factory
 from app.integrations.embedding_provider import create_embedding_provider
 from app.schemas.knowledge import KnowledgeDocumentResponse
@@ -126,12 +127,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and run the knowledge-base command cleanly on any OS."""
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    configure_runtime_logging(stream=sys.stderr)
     try:
         if sys.platform == "win32":
             return asyncio.run(_run_command(args), loop_factory=asyncio.SelectorEventLoop)
         return asyncio.run(_run_command(args))
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {redact_sensitive_text(str(exc))}", file=sys.stderr)
         return 1
 
 

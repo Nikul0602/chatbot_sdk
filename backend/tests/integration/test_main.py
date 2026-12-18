@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
+import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,7 +13,9 @@ import pytest
 from fastapi import APIRouter, HTTPException
 from fastapi.testclient import TestClient
 
+from app import __main__ as app_cli
 from app.__main__ import build_uvicorn_args
+from app.core import logging as logging_module
 from app.core.config import Settings, get_settings
 
 
@@ -249,3 +253,95 @@ def test_build_uvicorn_args_configures_windows_loop_and_app_dir(tmp_path: Path) 
 
     help_args = build_uvicorn_args(["--help"], platform="win32", backend_dir=backend_dir)
     assert help_args == ["--help"]
+
+
+def test_create_app_registers_runtime_logging_and_preserves_caplog(
+    main_module, caplog: pytest.LogCaptureFixture
+) -> None:
+    root_logger = logging.getLogger()
+    handlers_before = root_logger.handlers.copy()
+
+    application = main_module.create_app(_settings())
+    assert any(
+        getattr(handler, "func", handler) is main_module.configure_runtime_logging
+        for handler in application.router.on_startup
+    )
+
+    with caplog.at_level(logging.INFO, logger="chatbot.test.isolation"):
+        with TestClient(application):
+            logging.getLogger("chatbot.test.isolation").info("isolated test record")
+
+    assert root_logger.handlers == handlers_before
+    assert "isolated test record" in caplog.text
+
+
+def test_create_app_configures_json_redaction_outside_pytest(
+    main_module, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root_logger = logging.getLogger()
+    original_handlers = root_logger.handlers.copy()
+    original_level = root_logger.level
+    uvicorn_state = {
+        name: (logging.getLogger(name).handlers.copy(), logging.getLogger(name).propagate)
+        for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
+    }
+
+    monkeypatch.setattr(logging_module, "_is_test_logging_active", lambda _logger: False)
+    try:
+        application = main_module.create_app(_settings())
+
+        @application.get("/api/v1/log-check")
+        async def log_check() -> dict[str, bool]:
+            logging.getLogger("chatbot.route").info("Authorization: Bearer secret-route-token")
+            return {"ok": True}
+
+        with TestClient(application) as client:
+            response = client.get("/api/v1/log-check", headers={"X-Request-ID": "req-log-1"})
+
+        assert response.status_code == 200
+        records = [
+            json.loads(line)
+            for line in capsys.readouterr().out.strip().splitlines()
+            if line.strip()
+        ]
+        matching = [item for item in records if item["logger"] == "chatbot.route"]
+        assert len(matching) == 1
+        assert matching[0]["request_id"] == "req-log-1"
+        assert "secret-route-token" not in matching[0]["message"]
+        assert "[REDACTED]" in matching[0]["message"]
+    finally:
+        root_logger.handlers.clear()
+        root_logger.handlers.extend(original_handlers)
+        root_logger.setLevel(original_level)
+        for name, (handlers, propagate) in uvicorn_state.items():
+            target = logging.getLogger(name)
+            target.handlers.clear()
+            target.handlers.extend(handlers)
+            target.propagate = propagate
+
+
+def test_run_server_configures_runtime_logging_before_uvicorn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[tuple[str, object]] = []
+
+    class FakeUvicornCLI:
+        @staticmethod
+        def main(*, args, prog_name: str, standalone_mode: bool) -> int:
+            events.append(("uvicorn", (args, prog_name, standalone_mode)))
+            return 0
+
+    monkeypatch.setattr(
+        app_cli,
+        "configure_runtime_logging",
+        lambda: events.append(("logging", True)) or True,
+    )
+    monkeypatch.setattr(app_cli, "uvicorn_cli", FakeUvicornCLI)
+
+    assert app_cli.run_server(["--help"]) == 0
+    assert events[0][0] == "uvicorn"
+
+    events.clear()
+    assert app_cli.run_server(["--host", "127.0.0.1"]) == 0
+    assert events[0] == ("logging", True)
+    assert events[1][0] == "uvicorn"

@@ -10,6 +10,8 @@ from typing import Any, cast
 
 from uvicorn.main import main as uvicorn_cli
 
+from app.core.logging import configure_runtime_logging
+
 _DEFAULT_APP_TARGET = "app.main:app"
 _WINDOWS_LOOP_FACTORY = "app.main:create_event_loop"
 
@@ -48,8 +50,11 @@ def run_server(argv: Sequence[str] | None = None) -> int:
         sys.path.insert(0, backend_dir)
 
     os.environ.setdefault("UVICORN_APP", _DEFAULT_APP_TARGET)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if not any(flag in raw_argv for flag in ("--help", "-h", "--version")):
+        configure_runtime_logging()
     args = build_uvicorn_args(
-        sys.argv[1:] if argv is None else argv,
+        raw_argv,
         backend_dir=backend_dir,
     )
     cli = cast(Any, uvicorn_cli)

@@ -13,6 +13,7 @@ from starlette.types import ASGIApp
 from app.api.router import router as api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
+from app.core.logging import configure_runtime_logging
 from app.core.middleware import ChatRequestBodySizeLimitMiddleware, RequestIDMiddleware
 from app.integrations.redis_client import close_redis_client
 from app.services.auth_service import AnonymousSessionCleanupRunner
@@ -49,11 +50,13 @@ def create_event_loop() -> asyncio.AbstractEventLoop:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create the configured API application."""
 
+    configure_runtime_logging()
     configured_settings = settings or get_settings()
     cleanup_runner = AnonymousSessionCleanupRunner()
     application = _ChatbotAPI(configured_settings.allowed_origins)
     application.add_middleware(ChatRequestBodySizeLimitMiddleware)
     application.include_router(api_router)
+    application.router.add_event_handler("startup", configure_runtime_logging)
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))
     application.router.add_event_handler("startup", cleanup_runner.start)
     application.router.add_event_handler("shutdown", cleanup_runner.stop)

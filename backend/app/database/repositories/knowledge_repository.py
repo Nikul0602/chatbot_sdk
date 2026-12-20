@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
@@ -68,6 +68,26 @@ class KnowledgeRepository:
         )
         return chunk_id is not None
 
+    async def list_indexed_embedding_identities(self, bot_id: UUID) -> list[tuple[str, str | None]]:
+        """Return distinct (embedding_model, embedding_fingerprint) for indexed bot chunks."""
+        statement = (
+            select(
+                KnowledgeDocument.embedding_model,
+                KnowledgeDocument.embedding_fingerprint,
+            )
+            .join(KnowledgeChunk, KnowledgeChunk.document_id == KnowledgeDocument.id)
+            .where(
+                KnowledgeChunk.bot_id == bot_id,
+                KnowledgeDocument.bot_id == bot_id,
+            )
+            .distinct()
+        )
+        result = await self._session.execute(statement)
+        return [
+            (str(model), str(fingerprint) if fingerprint is not None else None)
+            for model, fingerprint in result.all()
+        ]
+
     async def list_documents_for_bot(self, bot_id: UUID) -> list[KnowledgeDocument]:
         """Return all knowledge documents owned by one bot in deterministic order."""
         statement = (
@@ -105,6 +125,7 @@ class KnowledgeRepository:
         raw_content: str,
         content_sha256: str,
         embedding_model: str,
+        embedding_fingerprint: str | None = None,
         metadata: dict[str, Any],
         chunks: list[ChunkInsertRecord],
     ) -> KnowledgeDocument:
@@ -116,6 +137,7 @@ class KnowledgeRepository:
             raw_content=raw_content,
             content_sha256=content_sha256,
             embedding_model=embedding_model,
+            embedding_fingerprint=embedding_fingerprint,
             document_metadata=metadata,
             chunk_count=len(chunks),
         )
@@ -134,6 +156,7 @@ class KnowledgeRepository:
         raw_content: str,
         content_sha256: str,
         embedding_model: str,
+        embedding_fingerprint: str | None = None,
         metadata: dict[str, Any],
         chunks: list[ChunkInsertRecord],
     ) -> KnowledgeDocument:
@@ -149,6 +172,7 @@ class KnowledgeRepository:
         document.raw_content = raw_content
         document.content_sha256 = content_sha256
         document.embedding_model = embedding_model
+        document.embedding_fingerprint = embedding_fingerprint
         document.document_metadata = metadata
         document.chunk_count = len(chunks)
         document.updated_at = datetime.now(UTC)
@@ -181,8 +205,10 @@ class KnowledgeRepository:
         *,
         top_k: int,
         min_similarity: float,
+        embedding_model: str | None = None,
+        embedding_fingerprint: str | None = None,
     ) -> list[RetrievedChunkRow]:
-        """Search cosine similarity strictly within one bot's indexed chunks."""
+        """Search cosine similarity strictly within one bot's compatible indexed chunks."""
         if top_k <= 0:
             return []
 
@@ -193,6 +219,26 @@ class KnowledgeRepository:
         similarity = (1.0 - distance).label("similarity")
         max_distance = 1.0 - min_similarity
 
+        filters = [
+            KnowledgeChunk.bot_id == bot_id,
+            KnowledgeDocument.bot_id == bot_id,
+            distance <= max_distance,
+        ]
+        if embedding_fingerprint and embedding_model:
+            filters.append(
+                or_(
+                    KnowledgeDocument.embedding_fingerprint == embedding_fingerprint,
+                    and_(
+                        KnowledgeDocument.embedding_fingerprint.is_(None),
+                        KnowledgeDocument.embedding_model == embedding_model,
+                    ),
+                )
+            )
+        elif embedding_fingerprint:
+            filters.append(KnowledgeDocument.embedding_fingerprint == embedding_fingerprint)
+        elif embedding_model:
+            filters.append(KnowledgeDocument.embedding_model == embedding_model)
+
         statement = (
             select(
                 KnowledgeChunk,
@@ -201,11 +247,7 @@ class KnowledgeRepository:
                 similarity,
             )
             .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
-            .where(
-                KnowledgeChunk.bot_id == bot_id,
-                KnowledgeDocument.bot_id == bot_id,
-                distance <= max_distance,
-            )
+            .where(*filters)
             .order_by(distance.asc(), KnowledgeChunk.chunk_index.asc())
             .limit(top_k)
         )

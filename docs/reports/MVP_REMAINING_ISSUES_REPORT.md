@@ -11,11 +11,12 @@ the implementation addresses several of them.
 - [ChatService](../../backend/app/services/chat_service.py) leases a request
   ID within a conversation, calls providers outside write transactions and
   saves both messages together. A completed retry with the same content
-  returns the saved pair. Quota treatment is tracked in `AUDIT-031`.
-- The [implementation audit](IMPLEMENTATION_AUDIT_2026-12-08.md) tracks
-  remaining provider and operational concerns, including embedding timeouts
-  in `AUDIT-029`. Local Docker verification does not establish production
-  readiness.
+  returns the saved pair. Completed replays and `409` conflicts bypass AI
+  request quota charging (`AUDIT-031`, resolved 2026-12-20).
+- The [implementation audit](audit/IMPLEMENTATION_AUDIT_2026-12-08.md) tracks
+  remaining findings and verification gaps (`AUDIT-029` embedding timeouts and
+  off-loop parsing were resolved and live-verified on 2026-12-20). Local Docker
+  verification does not establish production readiness.
 
 ## Original assessment
 

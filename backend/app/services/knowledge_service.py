@@ -19,7 +19,14 @@ from app.database.repositories.knowledge_repository import (
 )
 from app.database.session import get_session_factory
 from app.integrations.ai_provider import AIProviderError
-from app.integrations.embedding_provider import EmbeddingProvider, create_embedding_provider
+from app.integrations.embedding_provider import (
+    EMBEDDING_REQUEST_TIMEOUT_SECONDS,
+    EmbeddingProvider,
+    create_embedding_provider,
+    get_embedding_fingerprint,
+    get_embedding_provider_async,
+    resolve_settings_embedding_identity,
+)
 from app.models.bot import Bot
 from app.models.knowledge import KnowledgeDocument
 from app.schemas.knowledge import (
@@ -37,6 +44,7 @@ from app.services.knowledge_chunking import (
 )
 
 _EMBEDDING_BATCH_SIZE = 64
+EMBEDDING_INGESTION_DEADLINE_SECONDS = 120.0
 
 
 class KnowledgeBotNotFoundError(LookupError):
@@ -53,6 +61,34 @@ class KnowledgeDocumentConflictError(Exception):
 
 class KnowledgeLimitExceededError(Exception):
     """Raised when a document or bot exceeds configured knowledge-base limits."""
+
+
+class EmbeddingModelMismatchError(AIProviderError):
+    """Raised when indexed KB vectors do not match the active embedding configuration."""
+
+
+def _assert_embedding_compatible(
+    identities: list[tuple[str, str | None]],
+    *,
+    active_model: str | None,
+    active_fingerprint: str | None,
+) -> None:
+    """Fail closed when indexed documents mix or mismatch the active embedding space."""
+    for doc_model, doc_fingerprint in identities:
+        if active_fingerprint is not None:
+            if doc_fingerprint is not None:
+                compatible = doc_fingerprint == active_fingerprint
+            else:
+                compatible = active_model is not None and doc_model == active_model
+        elif active_model:
+            compatible = doc_model == active_model
+        else:
+            compatible = True
+        if not compatible:
+            raise EmbeddingModelMismatchError(
+                "Knowledge base embeddings do not match the active embedding configuration. "
+                "Reindex this bot's knowledge base."
+            )
 
 
 async def _require_bot(
@@ -88,13 +124,19 @@ def _translate_filename_conflict(exc: IntegrityError) -> None:
 async def _embed_chunks_before_write(
     provider: EmbeddingProvider,
     chunks: list[ChunkDraft],
+    *,
+    deadline_seconds: float = EMBEDDING_INGESTION_DEADLINE_SECONDS,
 ) -> list[ChunkInsertRecord]:
     texts = [chunk.content for chunk in chunks]
     vectors: list[list[float]] = []
-    for start in range(0, len(texts), _EMBEDDING_BATCH_SIZE):
-        batch = texts[start : start + _EMBEDDING_BATCH_SIZE]
-        batch_vectors = await provider.embed_texts(batch, task_type="document")
-        vectors.extend(batch_vectors)
+    try:
+        async with asyncio.timeout(deadline_seconds):
+            for start in range(0, len(texts), _EMBEDDING_BATCH_SIZE):
+                batch = texts[start : start + _EMBEDDING_BATCH_SIZE]
+                batch_vectors = await provider.embed_texts(batch, task_type="document")
+                vectors.extend(batch_vectors)
+    except TimeoutError:
+        raise AIProviderError("Embedding ingestion timed out.") from None
 
     if len(vectors) != len(chunks):
         raise AIProviderError("Embedding provider returned an unexpected vector count.")
@@ -232,7 +274,8 @@ class KnowledgeService:
         """Validate, embed, and store a new bot knowledge document (or replace by filename)."""
         await _require_bot(session, bot_id, owner_id=owner_id)
         normalized_metadata = _normalize_metadata(metadata)
-        parsed = parse_and_chunk_bytes(
+        parsed = await asyncio.to_thread(
+            parse_and_chunk_bytes,
             filename,
             raw_bytes,
             max_bytes=self._settings.kb_max_document_bytes,
@@ -279,6 +322,7 @@ class KnowledgeService:
                 raw_content=parsed.raw_content,
                 content_sha256=parsed.content_sha256,
                 embedding_model=embedding_provider.model_name,
+                embedding_fingerprint=get_embedding_fingerprint(embedding_provider),
                 metadata=normalized_metadata,
                 chunks=prepared_chunks,
             )
@@ -312,7 +356,8 @@ class KnowledgeService:
             raise KnowledgeDocumentNotFoundError("Knowledge document not found.")
 
         normalized_metadata = _normalize_metadata(metadata)
-        parsed = parse_and_chunk_bytes(
+        parsed = await asyncio.to_thread(
+            parse_and_chunk_bytes,
             filename,
             raw_bytes,
             max_bytes=self._settings.kb_max_document_bytes,
@@ -356,11 +401,18 @@ class KnowledgeService:
         metadata: dict[str, Any],
         embedding_provider: EmbeddingProvider,
     ) -> KnowledgeDocument:
+        active_fingerprint = get_embedding_fingerprint(embedding_provider)
+        fingerprint_matches = (
+            existing.embedding_fingerprint == active_fingerprint
+            if active_fingerprint is not None
+            else existing.embedding_fingerprint is None
+        )
         if (
             existing.filename == filename
             and existing.content_sha256 == content_sha256
             and existing.document_metadata == metadata
             and embedding_provider.model_name in ("", existing.embedding_model)
+            and fingerprint_matches
         ):
             return existing
 
@@ -392,6 +444,7 @@ class KnowledgeService:
                 raw_content=raw_content,
                 content_sha256=content_sha256,
                 embedding_model=embedding_provider.model_name,
+                embedding_fingerprint=active_fingerprint,
                 metadata=metadata,
                 chunks=prepared_chunks,
             )
@@ -464,7 +517,11 @@ class KnowledgeService:
         ) in snapshots:
             source_format: KnowledgeSourceFormat = raw_format  # type: ignore[assignment]
             try:
-                chunks = chunk_normalized_content(raw_content, source_format=source_format)
+                chunks = await asyncio.to_thread(
+                    chunk_normalized_content,
+                    raw_content,
+                    source_format=source_format,
+                )
                 if not chunks:
                     raise KnowledgeValidationError("Stored document produced no indexable chunks.")
 
@@ -499,6 +556,7 @@ class KnowledgeService:
                         raw_content=raw_content,
                         content_sha256=sha256,
                         embedding_model=embedding_provider.model_name,
+                        embedding_fingerprint=get_embedding_fingerprint(embedding_provider),
                         metadata=meta,
                         chunks=prepared,
                     )
@@ -570,21 +628,47 @@ class KnowledgeService:
 
         repo = KnowledgeRepository(session)
         async with session.begin():
-            if not await repo.has_indexed_chunks(bot_id):
+            identities = await repo.list_indexed_embedding_identities(bot_id)
+            if not identities:
                 return KnowledgeRetrievalResult(chunks=[], formatted_context=None)
+
+        if embedding_provider is not None:
+            active_model: str | None = embedding_provider.model_name
+            active_fingerprint: str | None = get_embedding_fingerprint(embedding_provider)
+        else:
+            active_model, active_fingerprint = resolve_settings_embedding_identity(self._settings)
+        _assert_embedding_compatible(
+            identities,
+            active_model=active_model,
+            active_fingerprint=active_fingerprint,
+        )
 
         owns_provider = embedding_provider is None
         if embedding_provider is not None:
             provider = embedding_provider
-        elif self._settings.embedding_provider == "qwen3_local":
-            # Model construction is synchronous and may download weights on first use.
-            provider = await asyncio.to_thread(create_embedding_provider, self._settings)
         else:
-            provider = create_embedding_provider(self._settings)
+            provider = await get_embedding_provider_async(
+                self._settings,
+                provider_factory=create_embedding_provider,
+            )
+            active_model = provider.model_name
+            active_fingerprint = get_embedding_fingerprint(provider)
+            try:
+                _assert_embedding_compatible(
+                    identities,
+                    active_model=active_model,
+                    active_fingerprint=active_fingerprint,
+                )
+            except BaseException:
+                await provider.aclose()
+                raise
         try:
-            vectors = await provider.embed_texts([normalized_query], task_type="query")
+            async with asyncio.timeout(EMBEDDING_REQUEST_TIMEOUT_SECONDS):
+                vectors = await provider.embed_texts([normalized_query], task_type="query")
         except AIProviderError:
             raise
+        except TimeoutError:
+            raise AIProviderError("Query embedding request timed out.") from None
         except Exception:
             raise AIProviderError("Query embedding request failed.") from None
         finally:
@@ -595,11 +679,21 @@ class KnowledgeService:
             raise AIProviderError("Query embedding provider returned no vector.")
 
         async with session.begin():
+            current_identities = await repo.list_indexed_embedding_identities(bot_id)
+            if not current_identities:
+                return KnowledgeRetrievalResult(chunks=[], formatted_context=None)
+            _assert_embedding_compatible(
+                current_identities,
+                active_model=active_model,
+                active_fingerprint=active_fingerprint,
+            )
             rows = await repo.search_similar_chunks(
                 bot_id,
                 vectors[0],
                 top_k=self._settings.kb_retrieval_top_k,
                 min_similarity=self._settings.kb_retrieval_min_similarity,
+                embedding_model=active_model,
+                embedding_fingerprint=active_fingerprint,
             )
             matches, formatted = _format_retrieval_context(
                 rows, max_context_chars=self._settings.kb_retrieval_max_context_chars

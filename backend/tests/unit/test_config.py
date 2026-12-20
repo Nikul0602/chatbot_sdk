@@ -316,6 +316,8 @@ def test_connection_urls_reject_whitespace_and_newlines(
         ("gemini_model", "\t "),
         ("anthropic_model", "   "),
         ("openrouter_model", "   "),
+        ("embedding_model", "   "),
+        ("embedding_model", "model\nname"),
     ],
 )
 def test_text_config_fields_reject_whitespace_only_and_invalid_newlines(
@@ -345,6 +347,7 @@ def test_text_config_fields_trim_outer_whitespace_and_preserve_prompt_newlines(
         gemini_model="  gemini-2.5-flash  ",
         anthropic_model="  claude-3-5-sonnet  ",
         openrouter_model="  openai/gpt-4o  ",
+        embedding_model="  text-embedding-3-small  ",
         embedding_base_url="https://embeddings.example.test/v1",
     )
 
@@ -355,4 +358,5 @@ def test_text_config_fields_trim_outer_whitespace_and_preserve_prompt_newlines(
     assert settings.gemini_model == "gemini-2.5-flash"
     assert settings.anthropic_model == "claude-3-5-sonnet"
     assert settings.openrouter_model == "openai/gpt-4o"
+    assert settings.embedding_model == "text-embedding-3-small"
     assert settings.embedding_base_url == "https://embeddings.example.test/v1"

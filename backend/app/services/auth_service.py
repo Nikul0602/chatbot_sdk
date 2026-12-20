@@ -377,25 +377,28 @@ async def cleanup_expired_anonymous_sessions(
             if await is_anonymous_session_active(bot_id, session_id, now_ts=now_ts):
                 continue
 
-            deleted_conversations += await delete_anonymous_session_conversations(
-                session, bot_id, session_id
-            )
+            async with session.begin():
+                deleted_conversations += await delete_anonymous_session_conversations(
+                    session, bot_id, session_id, commit=False
+                )
             await redis.zrem(ANONYMOUS_SESSION_EXPIRIES_KEY, member)
 
         remaining = batch_size - len(due_members)
         if remaining > 0:
-            stale_pairs = await ConversationRepository(session).list_stale_anonymous_sessions(
-                inactivity_cutoff,
-                limit=remaining,
-            )
+            async with session.begin():
+                stale_pairs = await ConversationRepository(session).list_stale_anonymous_sessions(
+                    inactivity_cutoff,
+                    limit=remaining,
+                )
             for bot_id, session_id in stale_pairs:
                 if (bot_id, session_id) in processed_sessions:
                     continue
                 if await is_anonymous_session_active(bot_id, session_id, now_ts=now_ts):
                     continue
-                deleted_conversations += await delete_anonymous_session_conversations(
-                    session, bot_id, session_id
-                )
+                async with session.begin():
+                    deleted_conversations += await delete_anonymous_session_conversations(
+                        session, bot_id, session_id, commit=False
+                    )
     except RedisError as exc:
         raise SessionStoreUnavailable from exc
 

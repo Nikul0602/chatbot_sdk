@@ -16,6 +16,7 @@ from app.integrations import (
     openrouter_provider,
 )
 from app.integrations.ai_provider import (
+    LLM_REQUEST_TIMEOUT_SECONDS,
     AIProviderConfigurationError,
     AIProviderError,
     prepare_chat_request,
@@ -68,7 +69,7 @@ async def test_openai_provider_passes_normalized_messages_and_system_prompt(
     constructor = Mock(return_value=client)
     monkeypatch.setattr(openai_provider, "AsyncOpenAI", constructor)
     provider = OpenAIProvider(_settings())
-    assert constructor.call_args.kwargs["timeout"] == 90.0
+    assert constructor.call_args.kwargs["timeout"] == LLM_REQUEST_TIMEOUT_SECONDS
     assert constructor.call_args.kwargs["max_retries"] == 0
 
     result = await provider.generate_response(
@@ -107,8 +108,12 @@ async def test_gemini_provider_maps_assistant_history_and_system_instruction(
             aclose=AsyncMock(),
         )
     )
-    monkeypatch.setattr(gemini_provider.genai, "Client", lambda **_kwargs: client)
+    client_ctor = Mock(return_value=client)
+    monkeypatch.setattr(gemini_provider.genai, "Client", client_ctor)
     provider = GeminiProvider(_settings())
+    http_options = client_ctor.call_args.kwargs["http_options"]
+    assert http_options.timeout == int(LLM_REQUEST_TIMEOUT_SECONDS * 1000)
+    assert http_options.retry_options.attempts == 1
 
     result = await provider.generate_response(
         [
@@ -145,8 +150,11 @@ async def test_anthropic_provider_passes_system_separately_and_returns_text_bloc
         )
     )
     client = SimpleNamespace(messages=SimpleNamespace(create=create), close=AsyncMock())
-    monkeypatch.setattr(anthropic_provider, "AsyncAnthropic", lambda **_kwargs: client)
+    client_ctor = Mock(return_value=client)
+    monkeypatch.setattr(anthropic_provider, "AsyncAnthropic", client_ctor)
     provider = AnthropicProvider(_settings())
+    assert client_ctor.call_args.kwargs["timeout"] == LLM_REQUEST_TIMEOUT_SECONDS
+    assert client_ctor.call_args.kwargs["max_retries"] == 0
 
     result = await provider.generate_response(
         [{"role": "user", "content": "Question"}],
@@ -186,6 +194,8 @@ async def test_openrouter_provider_uses_compatible_endpoint_and_provider_model(
     assert constructor_args == {
         "api_key": "openrouter-test-secret",
         "base_url": openrouter_provider.OPENROUTER_BASE_URL,
+        "timeout": LLM_REQUEST_TIMEOUT_SECONDS,
+        "max_retries": 0,
     }
     assert client.chat.completions.create.await_args.kwargs == {
         "model": "openrouter-test-model",

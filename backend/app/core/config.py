@@ -161,6 +161,7 @@ class Settings(BaseSettings):
         "gemini_model",
         "anthropic_model",
         "openrouter_model",
+        "embedding_model",
     )
     @classmethod
     def validate_and_strip_text_fields(

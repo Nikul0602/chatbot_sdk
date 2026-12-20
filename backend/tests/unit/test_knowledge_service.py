@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from threading import get_ident
@@ -19,6 +20,7 @@ from app.integrations.ai_provider import AIProviderError
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.services import knowledge_service as kb_service_module
 from app.services.knowledge_service import (
+    EmbeddingModelMismatchError,
     KnowledgeDocumentConflictError,
     KnowledgeDocumentNotFoundError,
     KnowledgeLimitExceededError,
@@ -474,8 +476,8 @@ async def test_retrieval_skips_empty_kb_fails_closed_for_indexed_kb_and_bounds_c
         def __init__(self, _session: object) -> None:
             pass
 
-        async def has_indexed_chunks(self, *_args: object) -> bool:
-            return bool(state["has_chunks"])
+        async def list_indexed_embedding_identities(self, *_args: object):
+            return [("fake-embed-v1", None)] if state["has_chunks"] else []
 
         async def search_similar_chunks(self, *_args: object, **_kwargs: object):
             return state["rows"]
@@ -543,10 +545,18 @@ async def test_retrieval_skips_empty_kb_fails_closed_for_indexed_kb_and_bounds_c
 
 @pytest.mark.asyncio
 async def test_local_query_provider_initializes_off_the_event_loop(monkeypatch):
+    from app.integrations.embedding_provider import (
+        DEFAULT_QWEN3_EMBEDDING_MODEL,
+        compute_embedding_fingerprint,
+    )
+
     event_loop_thread = get_ident()
-    provider = FakeEmbeddingProvider()
+    local_fp = compute_embedding_fingerprint("qwen3_local", DEFAULT_QWEN3_EMBEDDING_MODEL, 1024)
+    provider = FakeEmbeddingProvider(DEFAULT_QWEN3_EMBEDDING_MODEL)
     repo = SimpleNamespace(
-        has_indexed_chunks=AsyncMock(return_value=True),
+        list_indexed_embedding_identities=AsyncMock(
+            return_value=[(DEFAULT_QWEN3_EMBEDDING_MODEL, local_fp)]
+        ),
         search_similar_chunks=AsyncMock(return_value=[]),
     )
 
@@ -574,7 +584,14 @@ async def test_repository_search_sql_enforces_bot_id_cosine_threshold_and_iterat
 
     bot_id = uuid4()
     repo = KnowledgeRepository(RecordingSession())  # type: ignore[arg-type]
-    rows = await repo.search_similar_chunks(bot_id, [0.1] * 1024, top_k=5, min_similarity=0.30)
+    rows = await repo.search_similar_chunks(
+        bot_id,
+        [0.1] * 1024,
+        top_k=5,
+        min_similarity=0.30,
+        embedding_model="text-embedding-3-small",
+        embedding_fingerprint="f" * 64,
+    )
 
     assert rows == []
     assert len(executed) == 2
@@ -582,6 +599,8 @@ async def test_repository_search_sql_enforces_bot_id_cosine_threshold_and_iterat
     compiled_sql = str(executed[1])
     assert "knowledge_chunks.bot_id = :bot_id_1" in compiled_sql
     assert "knowledge_documents.bot_id = :bot_id_2" in compiled_sql
+    assert "knowledge_documents.embedding_fingerprint =" in compiled_sql
+    assert "knowledge_documents.embedding_fingerprint IS NULL" in compiled_sql
     assert "knowledge_chunks.embedding <=>" in compiled_sql
     assert "LIMIT :param_" in compiled_sql
 
@@ -659,3 +678,257 @@ def test_kb_cli_dispatches_commands_and_disposes_engine(
     assert kb_cli.main(["query", "--bot-id", str(bot_id), "hello"]) == 0
     assert kb_cli.main(["delete", "--bot-id", str(bot_id), "--document-id", str(doc_id)]) == 0
     assert fake_dispose.await_count == 5
+
+
+@pytest.mark.asyncio
+async def test_embed_chunks_before_write_enforces_deadline() -> None:
+    from app.services.knowledge_chunking import ChunkDraft
+
+    class SlowProvider(FakeEmbeddingProvider):
+        async def embed_texts(self, texts, *, task_type="document"):
+            await asyncio.sleep(0.2)
+            return await super().embed_texts(texts, task_type=task_type)
+
+    chunks = [ChunkDraft(chunk_index=0, content="Slow chunk.", metadata={})]
+    with pytest.raises(AIProviderError, match="Embedding ingestion timed out.") as raised:
+        await kb_service_module._embed_chunks_before_write(
+            SlowProvider(),
+            chunks,
+            deadline_seconds=0.02,
+        )
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.asyncio
+async def test_retrieve_relevant_context_times_out_slow_query_embedding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = SimpleNamespace(
+        list_indexed_embedding_identities=AsyncMock(return_value=[("fake-embed-v1", None)]),
+        search_similar_chunks=AsyncMock(return_value=[]),
+    )
+
+    class SlowProvider(FakeEmbeddingProvider):
+        async def embed_texts(self, texts, *, task_type="document"):
+            await asyncio.sleep(0.2)
+            return await super().embed_texts(texts, task_type=task_type)
+
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _session: repo)
+    monkeypatch.setattr(kb_service_module, "EMBEDDING_REQUEST_TIMEOUT_SECONDS", 0.02)
+
+    with pytest.raises(AIProviderError, match="Query embedding request timed out.") as raised:
+        await KnowledgeService(_settings()).retrieve_relevant_context(
+            _fake_session(), uuid4(), "slow query", SlowProvider()
+        )
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.asyncio
+async def test_parse_and_rechunk_run_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event_loop_thread = get_ident()
+    recorded_threads: dict[str, list[int]] = {"parse": [], "rechunk": []}
+    real_parse = kb_service_module.parse_and_chunk_bytes
+    real_rechunk = kb_service_module.chunk_normalized_content
+
+    def spy_parse(*args, **kwargs):
+        recorded_threads["parse"].append(get_ident())
+        return real_parse(*args, **kwargs)
+
+    def spy_rechunk(*args, **kwargs):
+        recorded_threads["rechunk"].append(get_ident())
+        return real_rechunk(*args, **kwargs)
+
+    bot_id = uuid4()
+    doc_id = uuid4()
+    now = datetime.now(UTC)
+    existing_doc = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="guide.txt",
+        source_format="txt",
+        raw_content="Original guide content.",
+        content_sha256="a" * 64,
+        embedding_model="old-model",
+        document_metadata={},
+        chunk_count=1,
+        updated_at=now,
+    )
+
+    class FakeSessionCtx:
+        async def __aenter__(self) -> SimpleNamespace:
+            return _fake_session()
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    repo = AsyncMock()
+    repo.get_document_by_filename.return_value = None
+    repo.count_documents_for_bot.return_value = 0
+    repo.count_chunks_for_bot.return_value = 0
+    repo.get_document.return_value = existing_doc
+    repo.list_documents_for_bot.return_value = [existing_doc]
+    repo.create_document_with_chunks.return_value = existing_doc
+    repo.replace_document_with_chunks.return_value = existing_doc
+
+    monkeypatch.setattr(kb_service_module, "parse_and_chunk_bytes", spy_parse)
+    monkeypatch.setattr(kb_service_module, "chunk_normalized_content", spy_rechunk)
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _session: repo)
+
+    service = KnowledgeService(_settings())
+    provider = FakeEmbeddingProvider("new-model")
+
+    await service.create_document(_fake_session(), bot_id, "guide.txt", b"Guide text.", provider)
+    await service.update_document(
+        _fake_session(), bot_id, doc_id, "guide.txt", b"Updated guide text.", provider
+    )
+    summary = await service.reindex_bot(
+        bot_id,
+        provider,
+        session_factory=lambda: FakeSessionCtx(),  # type: ignore[arg-type]
+    )
+
+    assert summary.reindexed_count == 1
+    assert len(recorded_threads["parse"]) == 2
+    assert all(thread_id != event_loop_thread for thread_id in recorded_threads["parse"])
+    assert len(recorded_threads["rechunk"]) == 1
+    assert recorded_threads["rechunk"][0] != event_loop_thread
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "provider_switch",
+        "same_model_different_provider",
+        "partial_reindex_mixed",
+        "legacy_null_match",
+        "legacy_null_mismatch",
+        "concurrent_switch_after_embed",
+    ],
+)
+async def test_retrieval_enforces_embedding_compatibility_and_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    from app.integrations.embedding_provider import compute_embedding_fingerprint
+
+    openai_fp = compute_embedding_fingerprint("openai", "text-embedding-3-small", 1024)
+    gemini_fp = compute_embedding_fingerprint("gemini", "gemini-embedding-001", 1024)
+    local_fp = compute_embedding_fingerprint("qwen3_local", "Qwen/Qwen3-Embedding-0.6B", 1024)
+    compat_fp = compute_embedding_fingerprint(
+        "openai_compatible", "Qwen/Qwen3-Embedding-0.6B", 1024
+    )
+
+    class FingerprintedProvider(FakeEmbeddingProvider):
+        def __init__(self, model_name: str, fingerprint: str) -> None:
+            super().__init__(model_name)
+            self.embedding_fingerprint = fingerprint
+
+    provider = FingerprintedProvider("text-embedding-3-small", openai_fp)
+    if case == "provider_switch":
+        first_identities = [("text-embedding-3-small", openai_fp)]
+        second_identities = first_identities
+        provider = FingerprintedProvider("gemini-embedding-001", gemini_fp)
+    elif case == "same_model_different_provider":
+        first_identities = [("Qwen/Qwen3-Embedding-0.6B", local_fp)]
+        second_identities = first_identities
+        provider = FingerprintedProvider("Qwen/Qwen3-Embedding-0.6B", compat_fp)
+    elif case == "partial_reindex_mixed":
+        first_identities = [
+            ("gemini-embedding-001", gemini_fp),
+            ("text-embedding-3-small", openai_fp),
+        ]
+        second_identities = first_identities
+        provider = FingerprintedProvider("gemini-embedding-001", gemini_fp)
+    elif case == "legacy_null_match":
+        first_identities = [("text-embedding-3-small", None)]
+        second_identities = first_identities
+    elif case == "legacy_null_mismatch":
+        first_identities = [("old-model", None)]
+        second_identities = first_identities
+    else:
+        first_identities = [("text-embedding-3-small", openai_fp)]
+        second_identities = [("gemini-embedding-001", gemini_fp)]
+
+    repo = SimpleNamespace(
+        list_indexed_embedding_identities=AsyncMock(
+            side_effect=[first_identities, second_identities]
+        ),
+        search_similar_chunks=AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _session: repo)
+    service = KnowledgeService(_settings())
+
+    if case == "legacy_null_match":
+        await service.retrieve_relevant_context(_fake_session(), uuid4(), "returns", provider)
+        assert provider.calls == [(["returns"], "query")]
+        assert repo.search_similar_chunks.await_args.kwargs["embedding_model"] == (
+            "text-embedding-3-small"
+        )
+        assert repo.search_similar_chunks.await_args.kwargs["embedding_fingerprint"] == openai_fp
+        return
+
+    with pytest.raises(EmbeddingModelMismatchError) as raised:
+        await service.retrieve_relevant_context(_fake_session(), uuid4(), "returns", provider)
+    assert isinstance(raised.value, AIProviderError)
+    repo.search_similar_chunks.assert_not_awaited()
+    if case == "concurrent_switch_after_embed":
+        assert provider.calls == [(["returns"], "query")]
+    else:
+        assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_update_reembeds_when_fingerprint_changes_with_same_model_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.integrations.embedding_provider import compute_embedding_fingerprint
+    from app.services.knowledge_chunking import compute_content_sha256
+
+    bot_id = uuid4()
+    doc_id = uuid4()
+    local_fp = compute_embedding_fingerprint("qwen3_local", "Qwen/Qwen3-Embedding-0.6B", 1024)
+    compat_fp = compute_embedding_fingerprint(
+        "openai_compatible", "Qwen/Qwen3-Embedding-0.6B", 1024
+    )
+    existing_doc = KnowledgeDocument(
+        id=doc_id,
+        bot_id=bot_id,
+        filename="policy.txt",
+        source_format="txt",
+        raw_content="Same policy.",
+        content_sha256=compute_content_sha256("Same policy."),
+        embedding_model="Qwen/Qwen3-Embedding-0.6B",
+        embedding_fingerprint=local_fp,
+        document_metadata={"env": "prod"},
+        chunk_count=1,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+
+    class FingerprintedProvider(FakeEmbeddingProvider):
+        def __init__(self) -> None:
+            super().__init__("Qwen/Qwen3-Embedding-0.6B")
+            self.embedding_fingerprint = compat_fp
+
+    repo = AsyncMock()
+    repo.get_document.return_value = existing_doc
+    repo.count_chunks_for_bot.return_value = 0
+    repo.replace_document_with_chunks.return_value = existing_doc
+    monkeypatch.setattr(kb_service_module, "KnowledgeRepository", lambda _session: repo)
+
+    provider = FingerprintedProvider()
+    await KnowledgeService(_settings()).update_document(
+        _fake_session(),
+        bot_id,
+        doc_id,
+        "policy.txt",
+        b"Same policy.",
+        provider,
+        metadata={"env": "prod"},
+    )
+
+    assert len(provider.calls) == 1
+    assert repo.replace_document_with_chunks.await_args.kwargs["embedding_fingerprint"] == compat_fp

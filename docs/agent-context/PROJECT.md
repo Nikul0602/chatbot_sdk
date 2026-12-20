@@ -64,5 +64,5 @@ short-lived token reach browser code.
 
 The [master plan](../../MASTER_IMPLEMENTATION_PLAN.md) defines scope and
 phase order. See [STATUS.md](STATUS.md) for verification and remaining work
-and the [implementation audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+and the [implementation audit](../reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md)
 for individual findings. Earlier planning documents are historical inputs.

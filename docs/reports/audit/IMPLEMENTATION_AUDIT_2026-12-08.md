@@ -40,62 +40,65 @@ absence of other defects.
 
 ## Findings at a glance
 
-### Open & pending audits by remediation phase (21 items)
+### Open & pending audits by remediation phase (3 items)
 
 | Audit Phase | ID | Severity | Finding | Evidence |
 |---|---|---|---|---|
-| **Audit Phase 1 — Security, Config & Boundaries** | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Pydantic reproduction and config review |
-| | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Code review and repository search |
-| | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Generated OpenAPI and HTTP check |
-| **Audit Phase 2 — SDK Client & Demo Host** | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Node probe on built SDK |
-| | [AUDIT-035](#audit-035--demo-host-settings-normalization-route-matching-unused-tls-dep-and-container-node_modules) | Medium | Demo host settings, query/loopback matching, unused TLS dep, and container `node_modules` gaps | Code review and Node middleware probe |
-| **Audit Phase 3 — Knowledge Base, Embeddings & CLI** | [AUDIT-008](#audit-008--retrieval-can-mix-incompatible-embedding-models) | Medium | Retrieval can mix incompatible embedding models | Code review |
-| | [AUDIT-012](#audit-012--local-qwen-models-initialize-repeatedly-during-requests) | Medium | Local Qwen models initialize repeatedly during requests | Code review; no model benchmark |
-| | [AUDIT-029](#audit-029--sync-pypdftext-extraction-blocks-event-loop-embedding-http-clients-lack-timeouts) | Medium | Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts | Code review |
-| | [AUDIT-030](#audit-030--blank-embedding_model-bypasses-fallback-in-adapters-windows-backslash-filenames) | Low | Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows backslashes in names | Config/chunker reproduction |
-| | [AUDIT-037](#audit-037--operator-kb-cli-appkb-loads-embeddings-eagerly-reads-unbounded-files-and-lacks-tests) | Medium | Operator KB CLI (`app.kb`) loads embeddings eagerly, reads unbounded files, and has zero tests | Code review and test inspection |
-| | [AUDIT-039](#audit-039--utf-8-bom-ufeff-breaks-json-kb-uploads-and-skips-first-line-markdown-headings) | Low | UTF-8 BOM breaks `.json` KB uploads and skips first-line Markdown headings | Python chunker reproduction |
-| **Audit Phase 4 — Runtime, Providers, Logging & Cleanup** | [AUDIT-034](#audit-034--non-openai-llm-adapters-omit-http-timeouts-and-max_retries0) | Medium | Non-OpenAI LLM adapters omit HTTP timeouts and `max_retries=0` | Code review and client inspection |
-| | [AUDIT-028](#audit-028--anonymous-session-cleanup-holds-db-transactions-open-across-redis-calls) | Medium | Anonymous session cleanup holds DB transactions open across Redis calls | Cleanup loop transaction inspection |
-| | [AUDIT-021](#audit-021--readiness-has-no-overall-deadline-or-separate-liveness-probe) | Medium | Readiness has no overall deadline or separate liveness probe | Health endpoint and client review |
-| | [AUDIT-031](#audit-031--chat-rate-limits-charged-before-completed-replay-or-409-in-progress-checks) | Low | Chat rate limits charged before completed replay or `409` in-progress checks | `ChatService` flow review |
-| **Audit Phase 5 — Verification Runners & Acceptance** | [AUDIT-032](#audit-032--phase-14-live-runner-expects-the-previous-schema) | Blocker | Phase 1–4 backend check expects the previous `20261203_03` schema | Runner and migrations compared |
-| | [AUDIT-018](#audit-018--bootstrap-has-no-concurrent-postgresql-acceptance-test) | Verification | Bootstrap has no concurrent PostgreSQL acceptance test | Startup code and live runner review |
-| | [AUDIT-041](#audit-041--existing-local-postgresql-volume-collation-version-mismatch-241-vs-236) | Low | Existing local PostgreSQL volume has an un-rebuilt collation-version mismatch (`2.41` vs `2.36`) | Live DB readiness check (2026-12-05 / 2026-12-09) |
-| | [AUDIT-042](#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested) | Verification | Real AI-provider connectivity and generated-answer quality remain untested | Phase 1–4 live verification boundary (2026-12-09) |
+| **Audit Phase 5 — Verification Runners & Acceptance** | [AUDIT-042](#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested) | Verification | Real AI-provider connectivity and generated-answer quality remain untested | Blocked on missing real provider credentials in `.env` (checked 2026-12-20) |
 | **Audit Phase 6 — Production Deployment & Release** | [AUDIT-023](#audit-023--production-api-container-readiness-and-service-security) | Planned | Production API container, readiness, and service security | Master plan and Compose review |
 | | [AUDIT-024](#audit-024--package-root-api-public-release-and-installation-guide) | Planned | Package-root API, public release, and installation guide | Manifest, exports, and master plan |
 
-### Separated — fixed & implemented audits (21 items)
+### Separated — fixed & implemented audits (39 items)
 
-Ten fixed items (`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`,
-`027`, `033`) still have `[ ] Live tests verified` unchecked; `AUDIT-019`,
-`AUDIT-020`, and `AUDIT-022` are settings-validation, tooling, or documentation
-resolutions where a live-stack service run does not apply.
+Eleven fixed items (`AUDIT-001`, `002`, `010`, `011`, `012`, `013`, `014`,
+`015`, `017`, `033`, `036`) still have `[ ] Live tests verified` unchecked;
+`AUDIT-019`, `AUDIT-020`, `AUDIT-022`, `AUDIT-030`, `AUDIT-034`, `AUDIT-037`,
+`AUDIT-038`, `AUDIT-039`, and `AUDIT-040` are settings-validation,
+client-configuration, chunker/adapter validation, CLI mocked/unit, dead-code,
+tooling, or documentation resolutions where a live-stack service run does not
+apply.
 
 | Area | ID | Severity | Finding | Impl / Verified / Live tests |
 |---|---|---|---|---|
 | **Auth, Sessions & Middleware** | [AUDIT-003](#audit-003--operator-login-lacks-throttling-and-blocks-during-bcrypt) | High | Operator login lacks throttling and blocks during bcrypt | Done / Done / Done |
 | | [AUDIT-025](#audit-025--unthrottled-session-refresh--unbounded-anonymous-lifetime) | High | Unthrottled session refresh & unbounded anonymous lifetime | Done / Done / Done |
 | | [AUDIT-011](#audit-011--unexpected-500-responses-lack-cors-headers) | Medium | Unexpected 500 responses lack CORS headers | Done / Done / Pending |
+| | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Done / Done / Done |
 | | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Done / Done / Pending |
 | | [AUDIT-019](#audit-019--cors-settings-accept-wildcard-origins-with-credentials-enabled) | Medium | CORS settings accept wildcard origins with credentials enabled | Done / Done / N/A |
+| | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Done / Done / N/A |
+| | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Done / Done / N/A |
 | | [AUDIT-020](#audit-020--fresh-dependency-installs-can-resolve-different-versions) | Medium | Fresh dependency installs can resolve different versions | Done / Done / N/A |
-| **Runtime & Logging** | [AUDIT-027](#audit-027--configure_logging-json-formatting-and-credential-redaction-unused-at-runtime) | High | `configure_logging()` JSON formatting and credential redaction unused at runtime | Done / Done / Pending |
+| **Runtime & Logging** | [AUDIT-021](#audit-021--readiness-has-no-overall-deadline-or-separate-liveness-probe) | Medium | Readiness has no overall deadline or separate liveness probe | Done / Done / Done |
+| | [AUDIT-027](#audit-027--configure_logging-json-formatting-and-credential-redaction-unused-at-runtime) | High | `configure_logging()` JSON formatting and credential redaction unused at runtime | Done / Done / Done |
+| | [AUDIT-028](#audit-028--anonymous-session-cleanup-holds-db-transactions-open-across-redis-calls) | Medium | Anonymous session cleanup holds DB transactions open across Redis calls | Done / Done / Done |
+| | [AUDIT-034](#audit-034--non-openai-llm-adapters-omit-http-timeouts-and-max_retries0) | Medium | Non-OpenAI LLM adapters omit HTTP timeouts and `max_retries=0` | Done / Done / N/A |
 | **Chat Persistence & Context** | [AUDIT-005](#audit-005--partial-chat-writes-and-retries-duplicate-messages) | High | Failed chat requests leave partial history; retries duplicate messages | Done / Done / Done |
 | | [AUDIT-006](#audit-006--database-connections-stay-held-during-ai-calls) | High | Database connections remain held during AI calls | Done / Done / Done |
 | | [AUDIT-007](#audit-007--history-and-model-input-grow-without-bounds) | High | History and model input grow without bounds | Done / Done / Done |
+| | [AUDIT-031](#audit-031--chat-rate-limits-charged-before-completed-replay-or-409-in-progress-checks) | Low | Chat rate limits charged before completed replay or `409` in-progress checks | Done / Done / Done |
 | **Knowledge Base & Quotas** | [AUDIT-001](#audit-001--oversized-faq-entries-can-hang-the-api-worker) | High | Oversized FAQ entries can hang the API worker | Done / Done / Pending |
 | | [AUDIT-002](#audit-002--unauthenticated-uploads-consume-resources-before-rejection) | High | Unauthenticated uploads consume resources before rejection | Done / Done / Pending |
 | | [AUDIT-004](#audit-004--reindexing-can-overwrite-a-newer-document-update) | High | Reindexing can overwrite a concurrent document update | Done / Done / Done |
+| | [AUDIT-008](#audit-008--retrieval-can-mix-incompatible-embedding-models) | Medium | Retrieval can mix incompatible embedding models | Done / Done / Done |
 | | [AUDIT-009](#audit-009--concurrent-ingestion-can-exceed-knowledge-base-quotas) | Medium | Concurrent ingestion can exceed knowledge-base quotas | Done / Done / Done |
+| | [AUDIT-012](#audit-012--local-qwen-models-initialize-repeatedly-during-requests) | Medium | Local Qwen models initialize repeatedly during requests | Done / Done / Pending |
 | | [AUDIT-026](#audit-026--concurrent-filename-conflicts-raise-unhandled-integrityerror) | Medium | Concurrent filename conflicts raise unhandled `IntegrityError` (`500`) | Done / Done / Done |
+| | [AUDIT-029](#audit-029--sync-pypdftext-extraction-blocks-event-loop-embedding-http-clients-lack-timeouts) | Medium | Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts | Done / Done / Done |
+| | [AUDIT-030](#audit-030--blank-embedding_model-bypasses-fallback-in-adapters-windows-backslash-filenames) | Low | Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows backslashes in names | Done / Done / N/A |
+| | [AUDIT-037](#audit-037--operator-kb-cli-appkb-loads-embeddings-eagerly-reads-unbounded-files-and-lacks-tests) | Medium | Operator KB CLI (`app.kb`) loads embeddings eagerly, reads unbounded files, and has zero tests | Done / Done / N/A |
+| | [AUDIT-039](#audit-039--utf-8-bom-ufeff-breaks-json-kb-uploads-and-skips-first-line-markdown-headings) | Low | UTF-8 BOM breaks `.json` KB uploads and skips first-line Markdown headings | Done / Done / N/A |
 | **SDK & Widget Recovery** | [AUDIT-033](#audit-033--concurrent-apiclient-calls-share-an-unscoped-tokenupdate-slot) | High | Concurrent `ApiClient` calls share an unscoped `tokenUpdate` slot | Done / Done / Pending |
+| | [AUDIT-035](#audit-035--demo-host-settings-normalization-route-matching-unused-tls-dep-and-container-node_modules) | Medium | Demo host settings, query/loopback matching, unused TLS dep, and container `node_modules` gaps | Done / Done / Done |
+| | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Done / Done / Pending |
 | | [AUDIT-010](#audit-010--sdk-token-provider-callbacks-can-wait-indefinitely) | Medium | SDK token-provider callbacks can wait indefinitely | Done / Done / Pending |
 | | [AUDIT-013](#audit-013--authenticated-resumption-accepts-a-token-without-a-conversation-binding) | Medium | Authenticated resumption accepts a token without a conversation binding | Done / Done / Pending |
 | | [AUDIT-014](#audit-014--end-chat-cannot-retry-after-a-transient-request-failure) | Medium | End chat cannot retry after a transient request failure | Done / Done / Pending |
 | **Docs & Acceptance Tooling** | [AUDIT-015](#audit-015--the-live-test-guide-can-continue-after-a-prerequisite-or-check-fails) | Low | Live-test guide can continue after a prerequisite or check fails | Done / Done / Pending |
+| | [AUDIT-018](#audit-018--bootstrap-has-no-concurrent-postgresql-acceptance-test) | Verification | Bootstrap has no concurrent PostgreSQL acceptance test | N/A / Done / Done |
 | | [AUDIT-022](#audit-022--historical-streaming-examples-conflict-with-the-v02-roadmap) | Doc | Historical streaming examples conflict with the v0.2 roadmap | Done / Done / N/A |
+| | [AUDIT-032](#audit-032--phase-14-live-runner-expects-the-previous-schema) | Blocker | Phase 1–4 backend check expects the previous `20261203_03` schema | Done / Done / Done |
+| | [AUDIT-041](#audit-041--existing-local-postgresql-volume-collation-version-mismatch-241-vs-236) | Low | Existing local PostgreSQL volume collation-version mismatch (`2.41` vs `2.36`) | N/A / Done / Done |
 
 ### Cross-reference from Technical Documentation Issues Report
 
@@ -129,512 +132,31 @@ against real services where applicable). Checkboxes summarize recorded status;
 
 ## Audit Phase 1 — Security, Config & Boundaries
 
-### AUDIT-038 — `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins`
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — settings validation)*
-
-**Severity:** Low. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.** Beyond `embedding_model` in `AUDIT-030`,
-[Settings](../../../backend/app/core/config.py#L29-L65) checks raw `min_length`
-rather than stripped characters. It accepts `" " * 32` for `jwt_secret`,
-`session_token_secret`, and `installation_api_key`. Whitespace-only values also
-pass for `operator_bootstrap_password`, `installation_api_key_previous`,
-`default_bot_*`, `database_url`, and `redis_url`, and `allowed_origins` permits
-`[]` (wildcards remain tracked in `AUDIT-019`).
-
-**Likely solution.** Add Pydantic validators rejecting whitespace-only strings
-(enforcing minimum length after trimming and rejecting leading/trailing spaces or
-newlines on secrets/keys), and requiring a non-empty `allowed_origins` list.
-
-**Sources.** [config.py](../../../backend/app/core/config.py#L29-L65).
-
----
-
-### AUDIT-040 — Unused `get_installation_credential` dependency remains in auth dependencies
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — dead code / test cleanup)*
-
-**Severity:** Low. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.** Repository search showed
-[`get_installation_credential`](../../../backend/app/api/dependencies.py#L81-L95)
-is no longer referenced by any route (`/auth/session_token` uses
-`get_session_token_caller`) and is exercised only by
-[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py#L61-L103).
-
-**Likely solution.** Remove the unused dependency and its isolated tests unless
-an upcoming endpoint requires installation-key-only authentication.
-
-**Sources.** [dependencies.py](../../../backend/app/api/dependencies.py#L81-L95),
-[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py#L61-L103).
-
----
-
-### AUDIT-016 — OpenAPI advertises a different validation error schema from the API
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open.
-
-**Evidence and impact.** All 11 error codes match between the backend and SDK.
-The API returns the shared `ErrorResponse` envelope and carries the request ID
-in `X-Request-ID`. Generated OpenAPI for chat POST still advertises FastAPI's
-`HTTPValidationError` for 422, while an in-process validation request to login
-returned the shared envelope with `INVALID_REQUEST`. A client generated from
-the schema can expect a different response shape from the one it receives.
-
-**Likely solution.** Document the normalized error schema and the implemented
-HTTP status and code mappings. Document correlation through the response header,
-and align OpenAPI `422` validation schemas with `ErrorResponse`.
-
-**Regression checks.** Compare generated OpenAPI with representative runtime
-validation and authentication errors. Verify that the backend and SDK code
-declarations stay aligned.
-
-**Sources.** [Error handlers](../../../backend/app/core/errors.py#L39),
-[chat route](../../../backend/app/api/v1/chat.py#L63),
-[SDK error types](../../../sdk/src/types.ts#L43).
+*(All Audit Phase 1 items were implemented and automated-verified on 2026-12-18 and moved to [Part 2](#resolved--auth-sessions--middleware): `AUDIT-016`, `AUDIT-017`, `AUDIT-019`, `AUDIT-038`, and `AUDIT-040`.)*
 
 ---
 
 ## Audit Phase 2 — SDK Client & Demo Host
 
-*(Note: `AUDIT-033` was fixed and verified in mocked/unit SDK suites on 2026-12-17 and moved to [Part 2](#resolved--sdk--widget-recovery).)*
-
-### AUDIT-036 — `Chatbot` leaks `TypeError` on blank `conversation_id` and ignores anonymous scope; `ApiClient` omits `bot_id`/`token` checks
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(covered in Phase 7 unit/browser checks)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.**
-1. In [Chatbot](../../../sdk/src/client.ts#L43-L57), passing whitespace/empty
-   `options.conversation_id` reaches
-   [ConversationStore](../../../sdk/src/conversation_store.ts#L172-L178) and
-   throws an untyped `TypeError` instead of `ChatbotError("INVALID_REQUEST", ...)`,
-   and padded `conversation_id` triggers a false mismatch before trimming.
-2. Passing `conversation_id` alongside an anonymous token succeeds and silently
-   drops `conversation_id` (`store.conversationId === undefined`) instead of
-   rejecting invalid anonymous resumption.
-3. [ApiClient](../../../sdk/src/transport.ts#L85-L107) validates `endpoint` and
-   `token_provider`, but accepts blank `bot_id` and `token`.
-
-**Likely solution.** Trim and validate `options.conversation_id` (and reject it
-on anonymous sessions) with `INVALID_REQUEST` upfront in `Chatbot`, and reject
-empty trimmed `bot_id`/`token` in `ApiClient`.
-
-**Sources.** [client.ts](../../../sdk/src/client.ts#L43-L57),
-[conversation_store.ts](../../../sdk/src/conversation_store.ts#L172-L178),
-[transport.ts](../../../sdk/src/transport.ts#L85-L107).
-
----
-
-### AUDIT-035 — Demo host settings normalization, route matching, unused TLS dep, and container `node_modules`
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(verify under `LOCAL-DEMO-001` Compose build and Vite middleware suite)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.**
-1. [vite.config.mjs](../../../demo/vite.config.mjs#L12-L24) passes
-   `process.env.* ?? settings.*` without trimming or coercing empty strings:
-   blank `DEMO_BOT_ID=` overrides `defaultBot` in
-   [sessionMiddleware](../../../demo/server/session.mjs#L14) (`{"bot_id":""}` ->
-   `502`), blank `DEMO_API_ENDPOINT=` throws `TypeError: Invalid URL` at
-   startup, and reading `/run/secrets/installation_api_key` or `key` without
-   `.trim()` causes trailing `\n`/`\r` to fail `fetch` header validation (`502`)
-   and lets `" " * 32` pass `key.length < 32`.
-2. [sessionMiddleware](../../../demo/server/session.mjs#L23) checks
-   `req.url !== "/demo/session"` (missing query strings such as
-   `/demo/session?v=1`) and omits `[::1]:${port}` and `https:` from
-   `hosts`/`origin` even though `localEndpoint()` allows both.
-3. [demo/package.json](../../../demo/package.json#L16) includes unused
-   `@vitejs/plugin-basic-ssl`, and [demo/Dockerfile](../../../demo/Dockerfile#L18-L24)
-   copies all build `node_modules` (including `devDependencies` and the dangling
-   `@chatbot-platform/sdk -> ../../sdk` symlink without `/workspace/sdk`) into
-   the runtime stage.
-
-**Likely solution.** Trim and normalize non-empty `key`/`endpoint`/`botId`
-(validating `botId` UUID and trimmed `key`), match pathname cleanly, align
-loopback `hosts`/scheme checks, remove unused `@vitejs/plugin-basic-ssl`, and
-ship only runtime preview dependencies without dangling workspace symlinks in
-`demo/Dockerfile`.
-
-**Sources.** [vite.config.mjs](../../../demo/vite.config.mjs#L12-L24),
-[session.mjs](../../../demo/server/session.mjs#L14-L55),
-[demo/package.json](../../../demo/package.json#L16),
-[demo/Dockerfile](../../../demo/Dockerfile#L18-L24).
+*(All Audit Phase 2 items were implemented and automated-verified on 2026-12-18 and moved to [Part 2](#resolved--sdk--widget-recovery): `AUDIT-033`, `AUDIT-035`, and `AUDIT-036`.)*
 
 ---
 
 ## Audit Phase 3 — Knowledge Base, Embeddings & CLI
 
-### AUDIT-008 — Retrieval can mix incompatible embedding models
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open.
-
-**Evidence and cause:** Documents store `embedding_model`, but query retrieval
-does not verify model compatibility or filter by an active embedding version.
-The query vector comes from the current provider settings. Switching models or
-partially failing a reindex can leave documents encoded by different models.
-
-**Impact:** Retrieval can silently return irrelevant or missing passages.
-Having 1,024 dimensions in every vector is a shape requirement, not proof that
-different models produce comparable vector spaces. This is a retrieval-quality
-and grounding risk; no cross-bot disclosure was demonstrated.
-
-**Likely solution:** Track an embedding configuration/version fingerprint that
-includes the provider/model and relevant preprocessing, dimensions, and revision
-where available. Require queries and indexed chunks to use a compatible active
-version. At minimum, detect mismatches and return an explicit safe operational
-error (or filter to compatible chunks until reindexed atomically). For model
-migrations, build a new index version and switch atomically only when ready,
-retaining the old working version until then.
-
-**Regression checks:** Switch providers/models with unchanged dimensions;
-simulate partial reindex failure; verify incompatible vectors are not silently
-mixed; and test activation and rollback of an index version.
-
-**Sources:** [knowledge_service.py](../../../backend/app/services/knowledge_service.py#L496),
-[knowledge_repository.py](../../../backend/app/database/repositories/knowledge_repository.py#L177),
-[knowledge.py model](../../../backend/app/models/knowledge.py#L56).
-
----
-
-### AUDIT-012 — Local Qwen models initialize repeatedly during requests
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open.
-
-**Evidence and cause:** When no provider is supplied, retrieval creates one for
-each request. `Qwen3LocalEmbeddingProvider.__init__()` synchronously constructs
-`SentenceTransformer`; that initialization is not cached by the application.
-Encoding is offloaded to a thread, but model construction is not.
-
-**Impact:** Local-Qwen requests repeatedly perform expensive model construction
-and block the event loop during initialization. Concurrent work can create
-additional model instances and memory pressure. This follows from the wiring;
-the review did not download a model or benchmark CPU/GPU behavior.
-
-**Likely solution:** Manage a reusable model/provider per process and embedding
-configuration through application lifecycle management or controlled lazy
-initialization. Offload initialization, serialize concurrent first use, bound
-inference concurrency, and define shutdown/configuration-change behavior.
-Account for each API worker owning its own model when sizing deployments.
-
-**Regression checks:** Substitute a fake encoder and assert repeated queries
-reuse one instance, concurrent first requests load it only once, initialization
-failure can recover, and lifecycle cleanup works. Keep routine tests offline;
-benchmark an actual model only as a separately scoped acceptance activity.
-
-**Sources:** [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py#L250),
-[knowledge_service.py](../../../backend/app/services/knowledge_service.py#L512).
-
----
-
-### AUDIT-029 — Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open (Tier 2).
-
-**Evidence and cause:** `parse_and_chunk_bytes()` (`pypdf.PdfReader`) executes
-synchronously on the FastAPI async event loop, and OpenAI, Gemini, and
-OpenAI-compatible embedding clients configure no HTTP request timeout,
-`max_retries=0`, or overall ingestion deadline (nor do timeouts normalize
-consistently to `502 AI_PROVIDER_ERROR`).
-
-**Likely solution:** Offload parsing and chunking with `asyncio.to_thread()`
-and configure explicit provider HTTP timeouts, `max_retries=0` / bounded
-retries, overall ingestion deadlines, and timeout normalization to
-`502 AI_PROVIDER_ERROR`.
-
-**Sources.** [knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py#L110),
-[embedding_provider.py](../../../backend/app/integrations/embedding_provider.py#L99-L248).
-
----
-
-### AUDIT-030 — Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows backslash filenames
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — config and chunker validation)*
-
-**Severity:** Low. **Status:** Open (Tier 2).
-
-**Evidence and cause:** While `_LazyEmbeddingProvider.model_name` now strips
-whitespace before default fallback, `Settings.embedding_model`,
-`OpenAICompatibleEmbeddingProvider`, and `Qwen3LocalEmbeddingProvider` still
-accept whitespace-only strings (`""`), and `detect_source_format()`
-(`Path(filename.strip()).name`) does not strip Windows `\` prefixes on Linux.
-
-**Likely solution.** Normalize/strip `embedding_model` in `Settings` and
-normalize `\` to `/` before extracting basename in `detect_source_format()`.
-
-**Sources.** [config.py](../../../backend/app/core/config.py#L62),
-[embedding_provider.py](../../../backend/app/integrations/embedding_provider.py#L198-L263),
-[knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py#L91-L102).
-
----
-
-### AUDIT-037 — Operator KB CLI (`app.kb`) loads embeddings eagerly, reads unbounded files, and lacks tests
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — CLI mocked/unit suite)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.**
-1. [kb.py](../../../backend/app/kb.py#L75-L120) calls `create_embedding_provider(settings)`
-   eagerly before checking file existence (`is_file()`), size limits
-   (`kb_max_document_bytes`), `--metadata` validity, or `has_indexed_chunks`
-   for `query` (unnecessarily loading `qwen3_local` models or failing when
-   `EMBEDDING_PROVIDER` is unset).
-2. Line 78 executes `args.file_path.read_bytes()`, loading arbitrarily large files
-   into RAM before `parse_and_chunk_bytes` enforces `kb_max_document_bytes`
-   (unlike bounded streaming in [`_read_bounded_upload`](../../../backend/app/api/v1/knowledge.py#L143)).
-3. **Test gap:** `backend/app/kb.py` has zero unit or integration tests in
-   `backend/tests/`.
-
-**Likely solution.** Reuse a lazy `EmbeddingProvider` wrapper in `kb.py`, enforce
-`is_file()` and a `max_bytes + 1` bounded file read plus metadata validation
-before provider creation, and add `backend/tests/unit/test_kb.py` covering all
-CLI subcommands, exit codes, and error cases.
-
-**Sources.** [kb.py](../../../backend/app/kb.py#L75-L120),
-[knowledge.py](../../../backend/app/api/v1/knowledge.py#L143).
-
----
-
-### AUDIT-039 — UTF-8 BOM (`\ufeff`) breaks `.json` KB uploads and skips first-line Markdown headings
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — unit chunking validation)*
-
-**Severity:** Low. **Status:** Open (identified at `761fe12`).
-
-**Evidence and impact.** A Python chunker check showed
-[parse_and_chunk_bytes()](../../../backend/app/services/knowledge_chunking.py#L130-L135)
-decodes text uploads with `"utf-8"`, retaining `\ufeff`. Valid UTF-8-with-BOM
-`.json` files fail `json.loads()` (`Invalid JSON document.`), and `.md` files
-starting with `# Heading` miss `_MARKDOWN_HEADING_RE` (`chunk.metadata == {}`).
-
-**Likely solution.** Decode UTF-8 text uploads with `"utf-8-sig"` and add BOM
-unit tests in `test_knowledge_chunking.py`.
-
-**Sources.** [knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py#L130-L135),
-[knowledge_chunking.py headings](../../../backend/app/services/knowledge_chunking.py#L367-L370).
+*(All Audit Phase 3 items were implemented and unit-verified on 2026-12-20 and moved to [Part 2](#resolved--knowledge-base--quotas): `AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-030`, `AUDIT-037`, and `AUDIT-039`.)*
 
 ---
 
 ## Audit Phase 4 — Runtime, Providers, Logging & Cleanup
 
-*(Note: `AUDIT-027` was fixed and verified in unit/integration tests on 2026-12-17 and moved to [Part 2](#resolved--runtime--logging).)*
-
-### AUDIT-034 — Non-OpenAI LLM adapters omit HTTP timeouts and `max_retries=0`
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified *(N/A — mocked/unit client configuration check)*
-
-**Severity:** Medium. **Status:** Open (identified at `761fe12`; separate from `AUDIT-029` embedding clients).
-
-**Evidence and impact.** Unlike [OpenAIProvider](../../../backend/app/integrations/openai_provider.py#L19-L34)
-(`timeout=90.0`, `max_retries=0`), [AnthropicProvider](../../../backend/app/integrations/anthropic_provider.py#L32),
-[OpenRouterProvider](../../../backend/app/integrations/openrouter_provider.py#L32),
-and [GeminiProvider](../../../backend/app/integrations/gemini_provider.py#L28)
-configure neither explicit HTTP request timeouts nor `max_retries=0`.
-`AsyncAnthropic` and `OpenRouterProvider`'s `AsyncOpenAI` default to
-`max_retries=2` and a 600s read/write timeout, risking duplicate billable LLM
-requests or exhausting `ChatService`'s 120s deadline instead of failing fast to
-`502` and letting callers retry safely with `request_id`.
-
-**Likely solution.** Configure `90.0s` HTTP timeouts and `max_retries=0`
-across `AnthropicProvider`, `OpenRouterProvider`, and `GeminiProvider`
-(`http_options`), updating constructor assertions in
-[test_ai_provider.py](../../../backend/tests/unit/test_ai_provider.py#L100-L195).
-
-**Sources.** [openai_provider.py](../../../backend/app/integrations/openai_provider.py#L19-L34),
-[anthropic_provider.py](../../../backend/app/integrations/anthropic_provider.py#L32),
-[openrouter_provider.py](../../../backend/app/integrations/openrouter_provider.py#L32),
-[gemini_provider.py](../../../backend/app/integrations/gemini_provider.py#L28).
-
----
-
-### AUDIT-028 — Anonymous session cleanup holds DB transactions open across Redis calls
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open (Tier 2).
-
-**Evidence and impact.** `cleanup_expired_anonymous_sessions()`
-([auth_service.py](../../../backend/app/services/auth_service.py#L342-L402)) keeps
-an implicit SQLAlchemy transaction open across `redis.get()` (`is_anonymous_session_active`)
-checks during stale fallback loops and zero-row deletions.
-
-**Likely solution.** Scope each DB query/deletion to short explicit
-`async with session.begin():` blocks separate from Redis network I/O.
-
-**Sources.** [auth_service.py](../../../backend/app/services/auth_service.py#L342-L402).
-
----
-
-### AUDIT-021 — Readiness has no overall deadline or separate liveness probe
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Medium. **Status:** Open.
-
-**Evidence and impact.** `/api/v1/health` checks PostgreSQL and Redis in
-parallel and returns `200` or `503`. Redis has socket timeouts, but the API does
-not set an overall deadline for the two probes or expose a process-only liveness
-check. A slow backing service can delay the response, and using this route for
-liveness would misreport a backing-service outage as a container process failure.
-
-**Likely solution.** Bound `/api/v1/health` readiness with an overall
-`asyncio.timeout`, decide whether a separate `/live` process probe is needed for
-Phase 8 hosting, and document probe roles.
-
-**Regression checks.** Simulate a stalled DB/Redis check and assert bounded
-`503`; confirm liveness responds during dependency outage if added.
-
-**Sources.** [Health route](../../../backend/app/api/v1/health.py#L27-L61),
-[Redis client timeouts](../../../backend/app/integrations/redis_client.py#L14-L18).
-
----
-
-### AUDIT-031 — Chat rate limits charged before completed replay or `409` in-progress checks
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Low. **Status:** Open (Tier 2).
-
-**Evidence and impact.** `ChatService.send_message()`
-([chat_service.py](../../../backend/app/services/chat_service.py#L71-L101)) charges
-`enforce_session_request_limits` before inspecting `ChatRequest` for completed
-idempotent replays or `MESSAGE_IN_PROGRESS` (`409`) conflicts, counting safe
-client retries against session and daily limits.
-
-**Likely solution.** Decide and document retry-quota policy cleanly; if
-completed replays / `409` conflicts should bypass quota consumption (or have
-separate caps), adjust lookup/reservation ordering and `test_chat_service.py`.
-
-**Sources.** [chat_service.py](../../../backend/app/services/chat_service.py#L71-L101).
+*(All Audit Phase 4 items were implemented and unit-verified — `AUDIT-027` on 2026-12-17; `AUDIT-021`, `AUDIT-028`, `AUDIT-031`, and `AUDIT-034` on 2026-12-20 — and moved to [Part 2 — Runtime & Logging](#resolved--runtime--logging) and [Chat Persistence, Concurrency & Context Bounds](#resolved--chat-persistence-concurrency--context-bounds).)*
 
 ---
 
 ## Audit Phase 5 — Verification Runners & Acceptance
 
-### AUDIT-032 — Phase 1–4 live runner expects the previous schema
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Blocker for rerunning Phase 1–4 live suite. **Status:** Open.
-Identified by source comparison on 2026-12-16. No new live run was performed
-during the documentation review.
-
-**Evidence and impact.** The [backend check](../../../backend/tests/live/phase_1_to_4.py#L182)
-asserts `20261203_03` and seven public tables. The
-[chat request migration](../../../backend/app/migrations/versions/20261211_04_add_chat_requests.py)
-adds `chat_requests`, so `upgrade head` reaches `20261211_04` with seven
-application tables plus `alembic_version`. Running `check` stops at the revision
-assertion before executing headless SDK live tests. Phase 5 and 6 browser tests
-use `serve` separately.
-
-**Likely solution.** Compare the installed revision to the Alembic head and
-check the expected application tables by name. Verify the revised runner with
-disposable data using the [live guide](../../guides/phase-1-to-4-live-tests.md)
-(keeping the [December 9 report](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
-scoped to `20261203_03`).
-
-**Sources.** [phase_1_to_4.py](../../../backend/tests/live/phase_1_to_4.py#L182-L185),
-[20261211_04_add_chat_requests.py](../../../backend/app/migrations/versions/20261211_04_add_chat_requests.py).
-
----
-
-### AUDIT-018 — Bootstrap has no concurrent PostgreSQL acceptance test
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Verification gap. **Status:** Verification pending.
-
-**Evidence and impact.** `startup_service()` uses stable UUIDs and PostgreSQL
-conflict handling for the operator and default bot. The live runner bootstraps
-twice in sequence and verifies one user and one bot, establishing repeatability
-for that sequence. The outcome of overlapping startup on an empty database
-has not been independently verified.
-
-**Verification.** Start multiple bootstrap attempts against a fresh disposable
-PostgreSQL database. Check that each succeeds and that exactly one operator
-owns exactly one default bot when all attempts finish.
-
-**Sources.** [Startup service](../../../backend/app/services/startup_service.py#L50),
-[Live bootstrap check](../../../backend/tests/live/phase_1_to_4.py#L166).
-
----
-
-### AUDIT-041 — Existing local PostgreSQL volume collation-version mismatch (`2.41` vs `2.36`)
-
-- [ ] Implemented
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
-
-**Severity:** Low (local infrastructure maintenance). **Status:** Open (surfaced
-in `STATUS.md` on 2026-12-05/12-09 and preserved in
-[PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L93-L96)).
-
-**Evidence and impact.** The persistent local Docker `chatbot` PostgreSQL volume
-reports stored collation version `2.41` while the active `pgvector/pgvector:pg16`
-container OS image provides glibc library version `2.36`. Existing database
-collation metadata and text indexes have not been rebuilt or altered (acceptance
-runs isolated fresh disposable databases from `template0` so they do not inherit
-the mismatch). Running queries or upgrades against the persistent local `chatbot`
-volume continues to emit PostgreSQL collation warnings and risks stale index
-ordering until refreshed.
-
-**Likely solution.** Rebuild dependent indexes and refresh the collation metadata
-on the persistent local database (`REINDEX DATABASE chatbot;` followed by
-`ALTER DATABASE chatbot REFRESH COLLATION VERSION;`), or recreate the local
-Docker Compose PostgreSQL volume before Phase 7/8 live-stack testing when data
-preservation is not needed.
-
-**Sources.** [December 9 verification report](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L93-L96),
-[Phase 4.4 database checks](../../agent-context/STATUS.md#p44-sdk-chatbot-client-001--implement-headless-chatbot-client),
-[Live acceptance guide](../../guides/phase-1-to-4-live-tests.md#L259-L261).
-
----
+*(Note: `AUDIT-032`, `AUDIT-018`, and `AUDIT-041` were resolved/verified on 2026-12-20 and moved to [Part 2 — Docs & Acceptance Tooling](#resolved--docs--acceptance-tooling).)*
 
 ### AUDIT-042 — Real AI-provider connectivity and generated-answer quality untested
 
@@ -642,8 +164,11 @@ preservation is not needed.
 - [ ] Verified (automated / focused checks) *(N/A — routine tests intentionally mock external providers)*
 - [ ] Live tests verified
 
-**Severity:** Verification gap. **Status:** Open (recorded in
-[PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L12-L13)).
+**Severity:** Verification gap. **Status:** Open / Blocked on credentials
+(checked 2026-12-20: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`,
+`OPENROUTER_API_KEY`, and `EMBEDDING_API_KEY` are unset, all `*_MODEL` entries
+are `replace-me`, `EMBEDDING_PROVIDER` is unset, `DEMO_REPLIES=true` in `.env`,
+and `backend/.env` does not exist).
 
 **Evidence and impact.** Consolidated Phase 1–4 acceptance and subsequent Phase
 5–6 local live checks replaced LLM and embedding provider boundaries with
@@ -731,11 +256,40 @@ installation documentation, `v0.1.0` tagging, and registry verification.
 
 ### Resolved — Runtime & Logging
 
+#### AUDIT-021 — Readiness has no overall deadline or separate liveness probe
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on disposable Docker FastAPI + PostgreSQL 16/pgvector + Redis 7 on 2026-12-20 with `docker pause`: Redis stall → `/live` `200` in `0.035s`, `/health` `503` in `2.009s`; PG stall → `/live` `200` in `0.02s`, `/health` `503` in `5.004s` and fast-fail retry `503` in `0.002s`; unpaused recovery → `200`)*
+
+**Severity:** Medium. **Status:** Fixed and live-verified on 2026-12-20 (pre-Phase 7 Audit Phase 4 remediation).
+
+**Evidence & fix:**
+1. Bounded `/api/v1/health` parallel PostgreSQL/Redis readiness checks with
+   `HEALTH_CHECK_TIMEOUT_SECONDS = 5.0` in
+   [health.py](../../../backend/app/api/v1/health.py), switching from
+   `asyncio.timeout()` to `asyncio.wait(..., timeout=...)` plus per-loop
+   in-flight probe tracking (`WeakKeyDictionary` + `functools.partial`) after
+   live `docker pause` testing revealed `psycopg` query cancellation blocking
+   for an extra `5s` (`10s` total) on stalled TCP sockets. Pending probes are
+   cancelled and drained in the background without blocking the `503` response
+   or piling up duplicate connections.
+2. Added a process-only liveness probe at `GET /api/v1/live` returning
+   `200 {"status": "ok"}` without querying PostgreSQL or Redis.
+3. Added stalled-DB/Redis timeout cancellation, slow-cleanup non-blocking
+   retry, and dependency-free `/live` coverage in
+   [test_health.py](../../../backend/tests/integration/test_health.py).
+
+**Sources:** [health.py](../../../backend/app/api/v1/health.py),
+[test_health.py](../../../backend/tests/integration/test_health.py).
+
+---
+
 #### AUDIT-027 — `configure_logging()` JSON formatting and credential redaction unused at runtime
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(verified on disposable Docker FastAPI + PostgreSQL 16 + Redis 7 on 2026-12-20: all Uvicorn/app log lines structured JSON with `request_id` correlation, zero tracebacks or leaked secrets, and `app.kb` stderr redacted `SuperSecretPass123` on failed connection)*
 
 **Severity:** High. **Status:** Fixed on 2026-12-17.
 
@@ -758,6 +312,71 @@ and preserving pytest `caplog`/`capsys` logger isolation.
 [env.py](../../../backend/app/migrations/env.py#L15-L16),
 [test_logging.py](../../../backend/tests/unit/test_logging.py),
 [test_main.py](../../../backend/tests/integration/test_main.py).
+
+---
+
+#### AUDIT-028 — Anonymous session cleanup holds DB transactions open across Redis calls
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on disposable Docker PostgreSQL 16 + Redis 7 on 2026-12-20: `deleted_conversations=2`, `redis_calls_checked=7`, `max_idle_in_tx=0` via both SQLAlchemy `in_transaction()` and PostgreSQL `pg_stat_activity`, expired & zero-row ZSET entries removed, active session preserved)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 4 remediation).
+
+**Evidence & fix:**
+1. Added keyword-only `commit: bool = True` to
+   `delete_anonymous_session_conversations()` in
+   [conversation_service.py](../../../backend/app/services/conversation_service.py),
+   closing the implicit read transaction via `await session.rollback()` on
+   zero-row exits when `commit=True`.
+2. Wrapped every database delete and `list_stale_anonymous_sessions()` call
+   inside `cleanup_expired_anonymous_sessions()` in
+   [auth_service.py](../../../backend/app/services/auth_service.py) with short
+   explicit `async with session.begin():` blocks (`commit=False`), keeping all
+   Redis `zrangebyscore`, `get`, and `zrem` calls strictly outside open DB
+   transactions.
+3. Updated unit tests in
+   [test_auth_service.py](../../../backend/tests/unit/test_auth_service.py) and
+   [test_conversation_service.py](../../../backend/tests/unit/test_conversation_service.py)
+   asserting `session.in_transaction is False` across every Redis operation
+   (including zero-row deletes and stale fallback loops).
+
+**Sources:** [auth_service.py](../../../backend/app/services/auth_service.py),
+[conversation_service.py](../../../backend/app/services/conversation_service.py),
+[test_auth_service.py](../../../backend/tests/unit/test_auth_service.py),
+[test_conversation_service.py](../../../backend/tests/unit/test_conversation_service.py).
+
+---
+
+#### AUDIT-034 — Non-OpenAI LLM adapters omit HTTP timeouts and `max_retries=0`
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — mocked/unit client configuration check)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 4 remediation).
+
+**Evidence & fix:** Added shared `LLM_REQUEST_TIMEOUT_SECONDS = 90.0` in
+[ai_provider.py](../../../backend/app/integrations/ai_provider.py) and applied
+it with zero SDK auto-retries across all four LLM adapters:
+- [openai_provider.py](../../../backend/app/integrations/openai_provider.py):
+  `timeout=LLM_REQUEST_TIMEOUT_SECONDS, max_retries=0`
+- [anthropic_provider.py](../../../backend/app/integrations/anthropic_provider.py):
+  `timeout=LLM_REQUEST_TIMEOUT_SECONDS, max_retries=0`
+- [openrouter_provider.py](../../../backend/app/integrations/openrouter_provider.py):
+  `timeout=LLM_REQUEST_TIMEOUT_SECONDS, max_retries=0`
+- [gemini_provider.py](../../../backend/app/integrations/gemini_provider.py):
+  `types.HttpOptions(timeout=90_000, retry_options=types.HttpRetryOptions(attempts=1))`
+
+Updated constructor assertions for all four providers in
+[test_ai_provider.py](../../../backend/tests/unit/test_ai_provider.py).
+
+**Sources:** [ai_provider.py](../../../backend/app/integrations/ai_provider.py),
+[openai_provider.py](../../../backend/app/integrations/openai_provider.py),
+[anthropic_provider.py](../../../backend/app/integrations/anthropic_provider.py),
+[openrouter_provider.py](../../../backend/app/integrations/openrouter_provider.py),
+[gemini_provider.py](../../../backend/app/integrations/gemini_provider.py),
+[test_ai_provider.py](../../../backend/tests/unit/test_ai_provider.py).
 
 ---
 
@@ -869,11 +488,102 @@ validation in [conversation.py](../../../backend/app/schemas/conversation.py).
 `Settings.allowed_origins` entries and reject blank strings, wildcards (`*`),
 non-`http(s)` schemes, missing host/netloc, userinfo, paths, queries, and
 fragments via `urllib.parse.urlsplit`. Empty `allowed_origins` (`[]`) and
-general whitespace-only settings fields remain tracked under `AUDIT-038`.
+general whitespace-only settings fields were subsequently resolved under
+`AUDIT-038`.
 
 **Sources:** [config.py](../../../backend/app/core/config.py),
 [main.py](../../../backend/app/main.py),
 [test_config.py](../../../backend/tests/unit/test_config.py).
+
+---
+
+#### AUDIT-038 — `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins`
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — settings validation)*
+
+**Severity:** Low. **Status:** Fixed on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:** Updated [Settings](../../../backend/app/core/config.py) to:
+1. Require a non-empty `allowed_origins` list in `validate_explicit_cors_origins`.
+2. Reject whitespace-only values, leading/trailing whitespace, and `\r`/`\n` line
+   breaks across `SecretStr` secrets/API keys (`jwt_secret`,
+   `session_token_secret`, `installation_api_key`,
+   `installation_api_key_previous`, `operator_bootstrap_password`,
+   `openai_api_key`, `gemini_api_key`, `anthropic_api_key`,
+   `openrouter_api_key`, `embedding_api_key`) and connection URLs
+   (`database_url`, `redis_url`, `embedding_base_url`), while still allowing
+   edge-clean passphrases with internal spaces.
+3. Trim outer whitespace and reject whitespace-only values across
+   `default_bot_name`, `default_bot_model`, `default_bot_system_prompt`, and
+   optional LLM model fields (`openai_model`, `gemini_model`,
+   `anthropic_model`, `openrouter_model`), rejecting line breaks everywhere
+   except internal newlines inside `default_bot_system_prompt` (`embedding_model`
+   remains tracked in `AUDIT-030`).
+4. Enable `hide_input_in_errors=True` in `SettingsConfigDict` so Pydantic
+   `ValidationError` output never echoes rejected secrets or database URLs.
+
+Added focused unit tests in [test_config.py](../../../backend/tests/unit/test_config.py).
+
+**Sources:** [config.py](../../../backend/app/core/config.py),
+[test_config.py](../../../backend/tests/unit/test_config.py).
+
+---
+
+#### AUDIT-040 — Unused `get_installation_credential` dependency remains in auth dependencies
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — dead code / test cleanup)*
+
+**Severity:** Low. **Status:** Fixed on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:** Removed the unused `get_installation_credential` function
+from [dependencies.py](../../../backend/app/api/dependencies.py) and its two
+isolated unit tests from
+[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py),
+while extending `test_session_token_caller_accepts_installation_key_or_platform_jwt`
+to cover `installation_api_key_previous` rotation and rejected non-ASCII keys.
+
+**Sources:** [dependencies.py](../../../backend/app/api/dependencies.py),
+[test_auth_dependencies.py](../../../backend/tests/unit/test_auth_dependencies.py).
+
+---
+
+#### AUDIT-016 — OpenAPI advertises a different validation error schema from the API
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on Docker Compose `sdk-api-1` at `/openapi.json` and live `422`/`401` routes on 2026-12-18)*
+
+**Severity:** Medium. **Status:** Fixed and live-verified on 2026-12-18 (pre-Phase 7 Audit Phase 1 remediation).
+
+**Evidence & fix:**
+1. Added `configure_openapi_error_responses()` and
+   `_replace_validation_error_refs()` in
+   [errors.py](../../../backend/app/core/errors.py), wired from
+   `register_exception_handlers()`, so generated OpenAPI schemas emit
+   `ErrorResponse` / `ErrorDetail` and point all `422` validation responses
+   across endpoints to `#/components/schemas/ErrorResponse` while dropping unused
+   `HTTPValidationError` / `ValidationError` schemas.
+2. Documented the normalized `ErrorResponse` schema, `X-Request-ID` correlation
+   and CORS/preserved headers, HTTP status mappings, and all 13 shared
+   `ChatbotErrorCode` values across backend and SDK in
+   [api-error-contract.md](../../guides/api-error-contract.md) (linked from
+   [README.md](../../../README.md#api-endpoints-overview) and
+   [project-structure.md](../../../project-structure.md)).
+3. Added regression checks in
+   [test_errors.py](../../../backend/tests/integration/test_errors.py) comparing
+   generated OpenAPI `422` schemas against runtime validation, authentication,
+   conflict, and provider failures and verifying exact parity across all 13
+   `ChatbotErrorCode` declarations in Python and `sdk/src/`.
+
+**Sources:** [errors.py](../../../backend/app/core/errors.py),
+[common.py](../../../backend/app/schemas/common.py),
+[test_errors.py](../../../backend/tests/integration/test_errors.py),
+[api-error-contract.md](../../guides/api-error-contract.md),
+[types.ts](../../../sdk/src/types.ts).
 
 ---
 
@@ -962,6 +672,36 @@ bounded character budget while preserving instructions and retrieved knowledge.
 
 ---
 
+#### AUDIT-031 — Chat rate limits charged before completed replay or `409` in-progress checks
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on disposable Docker FastAPI + PostgreSQL 16 + Redis 7 on 2026-12-20 with `RATE_LIMIT_SESSION_REQUESTS=2` and `DEMO_REPLIES=true`: `initial_send=200`, `replay=200`, `conflict=409`, `in_progress=409`, `new_send=429`, `expired_lease_retry=429`)*
+
+**Severity:** Low. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 4 remediation).
+
+**Evidence & fix:** Updated `ChatService.send_message()` in
+[chat_service.py](../../../backend/app/services/chat_service.py) to perform a
+short read-only `ChatRequest` lookup (without `FOR UPDATE`) ahead of
+`enforce_session_request_limits()` when `request_id` is supplied:
+- Completed idempotent replays, `409 MESSAGE_IN_PROGRESS`, and
+  `409 IDEMPOTENCY_CONFLICT` return/raise without consuming session or daily AI
+  quota.
+- New messages (`request_id is None` or absent row) and failed/expired-lease
+  retries that invoke generation still consume quota before reserving a lease.
+- Added exact `limit.await_count` assertions covering demo replay, completed
+  replay, `ChatRequestConflict`, failed-lease retry, overlapping
+  `ChatRequestInProgress`, and expired-lease recovery in
+  [test_chat_service.py](../../../backend/tests/unit/test_chat_service.py).
+
+*(Note: Repeated replay/`409` polling on an active session does not call AI
+providers; edge/reverse-proxy throttling can be layered later if needed.)*
+
+**Sources:** [chat_service.py](../../../backend/app/services/chat_service.py),
+[test_chat_service.py](../../../backend/tests/unit/test_chat_service.py).
+
+---
+
 ### Resolved — Knowledge Base & Quotas
 
 #### AUDIT-001 — Oversized FAQ entries can hang the API worker
@@ -1021,6 +761,54 @@ changed or deleted documents.
 
 ---
 
+#### AUDIT-008 — Retrieval can mix incompatible embedding models
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on disposable Docker FastAPI + PostgreSQL 16/pgvector + Redis + stub embeddings on 2026-12-20: `20261220_05` upgrade/downgrade/re-upgrade, legacy `NULL` match/mismatch/backfill, mixed & same-model/different-provider `502 AI_PROVIDER_ERROR` with zero stub calls, no-op vs re-embed `PUT`, and reindex recovery)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:**
+1. Added nullable `embedding_fingerprint` (`String(64)`) to
+   [knowledge.py model](../../../backend/app/models/knowledge.py) and Alembic
+   migration
+   [20261220_05_add_embedding_fingerprint.py](../../../backend/app/migrations/versions/20261220_05_add_embedding_fingerprint.py)
+   (head after `20261211_04`). Legacy rows with `NULL` fall back to
+   `embedding_model` compatibility until reindexed.
+2. Added `compute_embedding_fingerprint()`, `resolve_settings_embedding_identity()`,
+   and `get_embedding_fingerprint()` in
+   [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py)
+   covering `provider`, `model`, `dimensions`, `query_framing`, and
+   `normalized`, exposed across all four adapters and `LazyEmbeddingProvider`.
+3. Added `list_indexed_embedding_identities()`, fingerprint writes on
+   create/replace, and compatibility SQL filtering in `search_similar_chunks()`
+   in
+   [knowledge_repository.py](../../../backend/app/database/repositories/knowledge_repository.py).
+4. Added `EmbeddingModelMismatchError(AIProviderError)` in
+   [knowledge_service.py](../../../backend/app/services/knowledge_service.py),
+   failing closed before provider instantiation/embedding and again before
+   returning search results (catching provider switches, same-model/different-provider
+   switches, partial reindex mixes, legacy mismatches, and concurrent mid-flight
+   changes), and updated `_apply_document_update()` so changed fingerprints
+   re-embed instead of no-oping.
+5. **Follow-up note:** Full dual-version blue/green index rebuild, atomic
+   activation swap, and rollback tables are intentionally deferred outside this
+   minimal safe fail-closed guard.
+
+**Sources:** [knowledge.py model](../../../backend/app/models/knowledge.py),
+[20261220_05_add_embedding_fingerprint.py](../../../backend/app/migrations/versions/20261220_05_add_embedding_fingerprint.py),
+[embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+[knowledge_repository.py](../../../backend/app/database/repositories/knowledge_repository.py),
+[knowledge_service.py](../../../backend/app/services/knowledge_service.py),
+[test_database.py](../../../backend/tests/unit/test_database.py),
+[test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py),
+[test_knowledge_service.py](../../../backend/tests/unit/test_knowledge_service.py),
+[test_kb.py](../../../backend/tests/unit/test_kb.py),
+[test_chat_service.py](../../../backend/tests/unit/test_chat_service.py).
+
+---
+
 #### AUDIT-009 — Concurrent ingestion can exceed knowledge-base quotas
 
 - [x] Implemented
@@ -1034,6 +822,43 @@ write paths acquire `_lock_bot()` (`SELECT ... FOR UPDATE`) before rechecking
 document and chunk limits and committing atomically.
 
 **Source:** [knowledge_service.py](../../../backend/app/services/knowledge_service.py#L73-L80).
+
+---
+
+#### AUDIT-012 — Local Qwen models initialize repeatedly during requests
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(Linux container runtime verified with stubbed `sentence_transformers` + live PostgreSQL 16/pgvector on 2026-12-20: `inits_after_5_concurrent=1`, `max_concurrent_encode=1`, `inits_after_shutdown_reload=2`; real `[local-embeddings]` Qwen3 model check pending because base `backend/Dockerfile` omits that optional extra)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:**
+1. Added a process-local `_get_or_load_local_encoder()` cache keyed by
+   `(model, dimensions)` with `threading.Lock`, per-event-loop `asyncio.Lock`
+   serialization in `get_embedding_provider_async()`, and per-event-loop
+   `asyncio.Semaphore(LOCAL_EMBEDDING_MAX_CONCURRENCY)` (`1`) bounding
+   concurrent `encode()` calls in
+   [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py).
+   Initialization failures are never cached so subsequent requests recover,
+   config changes evict the prior encoder, and direct
+   `Qwen3LocalEmbeddingProvider(settings)` construction remains uncached for
+   isolated tests.
+2. Wired `close_shared_embedding_providers()` into FastAPI shutdown in
+   [main.py](../../../backend/app/main.py) and updated
+   `LazyEmbeddingProvider.embed_texts()` and
+   `KnowledgeService.retrieve_relevant_context()` to use
+   `get_embedding_provider_async()`.
+3. Restored [knowledge.py](../../../backend/app/api/v1/knowledge.py) after an
+   earlier corrupted partial save (`21:31:24`).
+4. **Deployment sizing note:** Each API worker process owns its own cached
+   `Qwen3LocalEmbeddingProvider` encoder instance; size worker RAM accordingly.
+
+**Sources:** [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+[main.py](../../../backend/app/main.py),
+[knowledge_service.py](../../../backend/app/services/knowledge_service.py),
+[knowledge.py](../../../backend/app/api/v1/knowledge.py),
+[test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py).
 
 ---
 
@@ -1051,6 +876,140 @@ document and chunk limits and committing atomically.
 
 **Sources:** [knowledge_service.py](../../../backend/app/services/knowledge_service.py#L82-L85),
 [knowledge_service.py conflict handling](../../../backend/app/services/knowledge_service.py#L271-L289).
+
+---
+
+#### AUDIT-029 — Sync `pypdf`/text extraction blocks event loop; embedding HTTP clients lack timeouts
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified on disposable Docker FastAPI + PostgreSQL 16/pgvector + Redis + stub embeddings on 2026-12-20: `30.03s` timeout with `1` stub call returning `502 AI_PROVIDER_ERROR` and zero DB writes; 150-page PDF upload `201` in `1.09s` with `6/6` concurrent `/api/v1/health` `200` responses, max latency `435.6ms`)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:**
+1. Added `EMBEDDING_REQUEST_TIMEOUT_SECONDS = 30.0` in
+   [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+   configured `timeout=EMBEDDING_REQUEST_TIMEOUT_SECONDS` and `max_retries=0` on
+   `AsyncOpenAI` in `OpenAIEmbeddingProvider` and
+   `OpenAICompatibleEmbeddingProvider`, and configured
+   `types.HttpOptions(timeout=30_000, retry_options=types.HttpRetryOptions(attempts=1))`
+   on `genai.Client` in `GeminiEmbeddingProvider`.
+2. Normalized `TimeoutError` in all four embedding providers to
+   `AIProviderError("Embedding provider request timed out.")` with
+   `__cause__` suppressed.
+3. Added `EMBEDDING_INGESTION_DEADLINE_SECONDS = 120.0` around batch embedding
+   in `_embed_chunks_before_write()` and `EMBEDDING_REQUEST_TIMEOUT_SECONDS`
+   around query embedding in `retrieve_relevant_context()` in
+   [knowledge_service.py](../../../backend/app/services/knowledge_service.py),
+   normalizing timeouts to `AIProviderError` (`502 AI_PROVIDER_ERROR`).
+4. Offloaded synchronous `parse_and_chunk_bytes()` (`create_document`,
+   `update_document`) and `chunk_normalized_content()` (`reindex_bot`) via
+   `asyncio.to_thread()`.
+5. Added unit tests in
+   [test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py)
+   and
+   [test_knowledge_service.py](../../../backend/tests/unit/test_knowledge_service.py).
+
+**Sources:** [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+[knowledge_service.py](../../../backend/app/services/knowledge_service.py),
+[test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py),
+[test_knowledge_service.py](../../../backend/tests/unit/test_knowledge_service.py).
+
+---
+
+#### AUDIT-030 — Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows backslash filenames
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — config and chunker validation)*
+
+**Severity:** Low. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:**
+1. Added `"embedding_model"` to `Settings.validate_and_strip_text_fields` in
+   [config.py](../../../backend/app/core/config.py) so outer whitespace is
+   trimmed and whitespace-only or line-break values raise `ValidationError`
+   consistently with the other optional model fields.
+2. Added `_resolve_embedding_model()` in
+   [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py)
+   and applied it across `OpenAIEmbeddingProvider`, `GeminiEmbeddingProvider`,
+   `OpenAICompatibleEmbeddingProvider`, and `Qwen3LocalEmbeddingProvider` so
+   direct callers passing blank/whitespace model names fall back cleanly to the
+   provider default model instead of passing `""`.
+3. Updated `detect_source_format()` in
+   [knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py)
+   to replace `\` with `/`, reject trailing path separators, and extract the
+   basename via `PurePosixPath` consistently on Linux and Windows.
+4. Added unit tests in [test_config.py](../../../backend/tests/unit/test_config.py),
+   [test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py),
+   and [test_knowledge_chunking.py](../../../backend/tests/unit/test_knowledge_chunking.py).
+
+**Sources:** [config.py](../../../backend/app/core/config.py),
+[embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+[knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py),
+[test_config.py](../../../backend/tests/unit/test_config.py),
+[test_embedding_provider.py](../../../backend/tests/unit/test_embedding_provider.py),
+[test_knowledge_chunking.py](../../../backend/tests/unit/test_knowledge_chunking.py).
+
+---
+
+#### AUDIT-037 — Operator KB CLI (`app.kb`) loads embeddings eagerly, reads unbounded files, and lacks tests
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — CLI mocked/unit suite)*
+
+**Severity:** Medium. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:**
+1. Extracted shared `LazyEmbeddingProvider` into
+   [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py)
+   (offloading `qwen3_local` initialization via `asyncio.to_thread()`, clearing
+   cached provider references on `aclose()`, and accepting `provider_factory`),
+   and reused it in both [knowledge.py](../../../backend/app/api/v1/knowledge.py)
+   and [kb.py](../../../backend/app/kb.py) so `list`, `delete`, invalid/no-op
+   `ingest`, empty `reindex`, and zero-chunk `query` never construct an
+   embedding provider.
+2. Added `_read_bounded_file()` in [kb.py](../../../backend/app/kb.py) to
+   verify `is_file()` and read at most `kb_max_document_bytes + 1` bytes, and
+   ran both `parse_metadata_json()` and `_read_bounded_file()` before
+   constructing `LazyEmbeddingProvider`.
+3. Removed the unused `DEFAULT_OPENAI_EMBEDDING_MODEL` re-export from
+   [knowledge.py](../../../backend/app/api/v1/knowledge.py) and updated
+   [test_knowledge_api.py](../../../backend/tests/integration/test_knowledge_api.py)
+   to import it from `app.integrations.embedding_provider`.
+4. Added [test_kb.py](../../../backend/tests/unit/test_kb.py) covering all five
+   CLI subcommands (`list`, `ingest`, `delete`, `reindex`, `query`), lazy
+   provider initialization, bounded `max_bytes + 1` reads, metadata/path
+   validation, exit codes, engine disposal, and stderr secret redaction.
+
+**Sources:** [embedding_provider.py](../../../backend/app/integrations/embedding_provider.py),
+[knowledge.py](../../../backend/app/api/v1/knowledge.py),
+[kb.py](../../../backend/app/kb.py),
+[test_knowledge_api.py](../../../backend/tests/integration/test_knowledge_api.py),
+[test_kb.py](../../../backend/tests/unit/test_kb.py).
+
+---
+
+#### AUDIT-039 — UTF-8 BOM (`\ufeff`) breaks `.json` KB uploads and skips first-line Markdown headings
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(N/A — unit chunking validation)*
+
+**Severity:** Low. **Status:** Fixed and unit-verified on 2026-12-20 (pre-Phase 7 Audit Phase 3 remediation).
+
+**Evidence & fix:** Updated `parse_and_chunk_bytes()` in
+[knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py) to
+decode UTF-8 text uploads using `"utf-8-sig"`, stripping a leading BOM before
+JSON parsing, Markdown heading detection, text storage, and SHA-256 hashing.
+Added unit tests covering BOM-prefixed `.json`, `.md`, `.txt`, and BOM-only
+payloads in
+[test_knowledge_chunking.py](../../../backend/tests/unit/test_knowledge_chunking.py).
+
+**Sources:** [knowledge_chunking.py](../../../backend/app/services/knowledge_chunking.py),
+[test_knowledge_chunking.py](../../../backend/tests/unit/test_knowledge_chunking.py).
 
 ---
 
@@ -1077,6 +1036,74 @@ retries isolate conversation-bound tokens from unbound tokens.
 **Sources:** [transport.ts](../../../sdk/src/transport.ts),
 [transport.test.ts](../../../sdk/tests/transport.test.ts),
 [index.ts](../../../sdk/src/index.ts#L2).
+
+---
+
+#### AUDIT-036 — `Chatbot` leaks `TypeError` on blank `conversation_id` and ignores anonymous scope; `ApiClient` omits `bot_id`/`token` checks
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [ ] Live tests verified *(covered in Phase 7 browser checks)*
+
+**Severity:** Medium. **Status:** Fixed and automated-verified on 2026-12-18 (pre-Phase 7 Audit Phase 2 remediation).
+
+**Evidence & fix:**
+1. Updated [Chatbot](../../../sdk/src/client.ts) to trim and validate
+   `endpoint`, `bot_id`, `token`, and `conversation_id` upfront, throwing
+   typed `ChatbotError("INVALID_REQUEST")` on blank `conversation_id` or when
+   `conversation_id` is passed with an anonymous SDK token, trimming padded
+   IDs before token-scope comparison, and trimming `token_provider` responses.
+2. Updated [ApiClient](../../../sdk/src/transport.ts) to trim and reject
+   blank `bot_id` and `token` in the constructor with `INVALID_REQUEST`, and to
+   trim replacement tokens in `obtainReplacementToken()`.
+3. Added Vitest coverage in [client.test.ts](../../../sdk/tests/client.test.ts)
+   and [transport.test.ts](../../../sdk/tests/transport.test.ts).
+
+**Sources:** [client.ts](../../../sdk/src/client.ts),
+[transport.ts](../../../sdk/src/transport.ts),
+[client.test.ts](../../../sdk/tests/client.test.ts),
+[transport.test.ts](../../../sdk/tests/transport.test.ts).
+
+---
+
+#### AUDIT-035 — Demo host settings normalization, route matching, unused TLS dep, and container `node_modules`
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(verified via Docker Compose `demo` build, runtime container filesystem check, `/demo/session?v=1`, and headless Chrome on both loopback origins on 2026-12-18)*
+
+**Severity:** Medium. **Status:** Fixed and live-verified on 2026-12-18 (`LOCAL-DEMO-001` Compose rebuild & Audit Phase 2).
+
+**Evidence & fix:**
+1. Added `firstNonEmptySetting()` and `resolveSessionConfig()` in
+   [vite.config.mjs](../../../demo/vite.config.mjs) and `nonEmptyTrimmed()` in
+   [session.mjs](../../../demo/server/session.mjs) to trim configured values,
+   coerce blank/whitespace overrides (`DEMO_BOT_ID=""`, `DEMO_API_ENDPOINT=""`,
+   `" " * 32`, newline-terminated secrets) cleanly to unset/defaults or `503`,
+   and validate `DEMO_BOT_ID` as a UUID.
+2. Updated [session.mjs](../../../demo/server/session.mjs) pathname matching via
+   `new URL(..., "http://localhost").pathname` (`/demo/session` including query
+   strings) and aligned loopback `hosts`/`origin` checks for `localhost`,
+   `127.0.0.1`, `[::1]`, `http:`, and `https:`.
+3. Removed unused `@vitejs/plugin-basic-ssl` from
+   [demo/package.json](../../../demo/package.json) and
+   [demo/package-lock.json](../../../demo/package-lock.json), placed `vite` in
+   `dependencies` for `vite preview`, and updated
+   [demo/Dockerfile](../../../demo/Dockerfile) to run
+   `npm --prefix demo prune --omit=dev` and remove the build-only
+   `/workspace/demo/node_modules/@chatbot-platform/sdk` symlink before copying
+   `node_modules` to the runtime stage.
+4. Added unit and Compose-packaging tests in
+   [session.test.mjs](../../../demo/tests/session.test.mjs) and
+   [test_local_compose.py](../../../backend/tests/integration/test_local_compose.py).
+
+**Sources:** [vite.config.mjs](../../../demo/vite.config.mjs),
+[session.mjs](../../../demo/server/session.mjs),
+[demo/package.json](../../../demo/package.json),
+[demo/package-lock.json](../../../demo/package-lock.json),
+[demo/Dockerfile](../../../demo/Dockerfile),
+[session.test.mjs](../../../demo/tests/session.test.mjs),
+[test_local_compose.py](../../../backend/tests/integration/test_local_compose.py).
 
 ---
 
@@ -1152,6 +1179,57 @@ failing setup, backend, SDK, and browser commands.
 **Sources.** [Live-test guide](../../guides/phase-1-to-4-live-tests.md#L57),
 [README status](../../../README.md#L10),
 [Phase 4 checklist](../../../MASTER_IMPLEMENTATION_PLAN.md#L651).
+
+---
+
+#### AUDIT-018 — Bootstrap has no concurrent PostgreSQL acceptance test
+
+- [x] Implemented *(N/A — verification gap; existing `startup_service()` already idempotent)*
+- [x] Verified (automated / focused checks) *(verified via disposable Docker PostgreSQL 16 script)*
+- [x] Live tests verified *(8 simultaneous `startup_service()` calls released via `asyncio.Barrier(8)` on a fresh empty `20261220_05` PostgreSQL 16 database on 2026-12-20: all 8 succeeded, `users=1`, `bots=1`, active operator owns default bot)*
+
+**Severity:** Verification gap. **Status:** Verified on 2026-12-20.
+
+**Sources.** [Startup service](../../../backend/app/services/startup_service.py#L50),
+[Live bootstrap check](../../../backend/tests/live/phase_1_to_4.py#L171).
+
+---
+
+#### AUDIT-032 — Phase 1–4 live runner expects the previous schema
+
+- [x] Implemented
+- [x] Verified (automated / focused checks)
+- [x] Live tests verified *(all 10 backend live acceptance groups passed against disposable PostgreSQL 16/`pgvector` at `20261220_05` and dedicated `sdk-live-test-redis` on 2026-12-20)*
+
+**Severity:** Blocker for rerunning Phase 1–4 live suite. **Status:** Fixed and live-verified on 2026-12-20.
+
+**Evidence & fix:** Updated [phase_1_to_4.py](../../../backend/tests/live/phase_1_to_4.py)
+to resolve the expected Alembic head dynamically via
+`ScriptDirectory.from_config(...)`, assert all eight public tables by name
+(`alembic_version`, `users`, `bots`, `conversations`, `messages`,
+`chat_requests`, `knowledge_documents`, `knowledge_chunks`), and verify
+`knowledge_documents.embedding_fingerprint` exists. Updated the stale blocker
+note in [phase-1-to-4-live-tests.md](../../guides/phase-1-to-4-live-tests.md).
+
+**Sources.** [phase_1_to_4.py](../../../backend/tests/live/phase_1_to_4.py#L181-L215),
+[phase-1-to-4-live-tests.md](../../guides/phase-1-to-4-live-tests.md).
+
+---
+
+#### AUDIT-041 — Existing local PostgreSQL volume collation-version mismatch (`2.41` vs `2.36`)
+
+- [x] Implemented *(N/A — no database `REINDEX` or volume deletion needed; active image OS already matches volume)*
+- [x] Verified (automated / focused checks) *(inspected `pg_database`, `pg_collation`, `ldd --version`, and image digest on `sdk_postgres_data`)*
+- [x] Live tests verified *(verified on `sdk_postgres_data` via `docker compose up -d --wait postgres` on 2026-12-20: active image `pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30` runs PostgreSQL 16.16 on Debian 13 glibc `2.41-12+deb13u5`; `chatbot`, `postgres`, and `template1` all report `datcollversion = 2.41`; `en_US.utf8` and `en_US` report `2.41 / 2.41`; ICU `en-US-x-icu` reports `153.128 / 153.128`; mismatched `pg_collation` rows = `0`; zero collation warnings in PostgreSQL logs)*
+
+**Severity:** Low (local infrastructure maintenance). **Status:** Resolved / No longer reproduces on 2026-12-20.
+
+*(Note: Pinning `pgvector/pgvector:pg16` by digest in deployment configs can
+prevent future OS glibc version drift.)*
+
+**Sources.** [December 9 verification report](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L93-L96),
+[Phase 4.4 database checks](../../agent-context/STATUS.md#p44-sdk-chatbot-client-001--implement-headless-chatbot-client),
+[Live acceptance guide](../../guides/phase-1-to-4-live-tests.md#L259-L261).
 
 ---
 

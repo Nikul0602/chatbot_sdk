@@ -48,7 +48,8 @@ The [later revisions](../../backend/app/migrations/versions/) add the following.
 |---|---|
 | `20261116_02` | Anonymous external session ID on conversations |
 | `20261203_03` | pgvector extension, knowledge documents, chunks and HNSW index |
-| `20261211_04` | Conversation-scoped chat requests for idempotent sends (current head) |
+| `20261211_04` | Conversation-scoped chat requests for idempotent sends |
+| `20261220_05` | Nullable `knowledge_documents.embedding_fingerprint` for vector-space compatibility checks (current head) |
 
 ### 4. Apply and verify
 
@@ -58,6 +59,7 @@ For host Python, [apply the migrations manually](postgresql-redis-docker-setup.m
 before starting the application.
 
 The initial Phase 2.3 tests covered models, indexes, session cleanup and offline
-SQL generation. Subsequent PostgreSQL runs verified both a fresh upgrade and
-an upgrade from `20261203_03` to `20261211_04`. See `AUDIT-005` and
-`LOCAL-API-001` in the [status record](../agent-context/STATUS.md).
+SQL generation. Subsequent PostgreSQL runs verified fresh upgrades and
+upgrades from `20261203_03` to `20261211_04` and `20261211_04` to
+`20261220_05` (including downgrade/re-upgrade). See `AUDIT-005`, `AUDIT-008`,
+and `LOCAL-API-001` in the [status record](../agent-context/STATUS.md).

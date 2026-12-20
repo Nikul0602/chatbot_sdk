@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-18 (IST)
+Last updated: 2026-12-21 (IST)
 
 ## Implementation state
 
@@ -11,8 +11,9 @@ retrieval, and chat send and history routes. The SDK includes the headless
 client and a browser widget with a transcript, composer, status and error
 feedback, themes, accessibility controls, and a mount and teardown API.
 
-The current migration head is `20261211_04`, which adds conversation-scoped
-chat request idempotency. The private SDK package exports `Chatbot`,
+The current migration head is `20261220_05`, which adds nullable
+`knowledge_documents.embedding_fingerprint` on top of `20261211_04`
+(conversation-scoped chat request idempotency). The private SDK package exports `Chatbot`,
 `ApiClient` and shared types. The [local demo](../../README.md#run-the-whole-demo-in-docker)
 runs in Docker or with host Vite. `DEMO_REPLIES=true` enables sample replies
 for the selected bot without calling a provider. The default is `false`.
@@ -24,8 +25,12 @@ These are results from separate runs. Each work item lists its scope.
 - **Backend:** `PRE-DEMO-001` passed 252 tests with one PostgreSQL-only
   skip. All 20 chat service tests then passed with PostgreSQL. The later
   `LOCAL-REPLIES-001` run passed 122 targeted tests with one opt-in skip.
+  The `AUDIT-016` CI collection fix passed 375 tests with three skips in
+  a clean Linux container, as well as Ruff and mypy.
 - **SDK:** `PRE-DEMO-001` passed 91 Vitest and 29 Chrome widget tests,
-  type checking, builds and package checks.
+  type checking, builds and package checks. The `AUDIT-035` Node 26 Docker
+  update passed 103 Vitest tests, type checking, package exports, seven demo
+  host tests, both builds, and the demo runtime preview check.
 - **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
   against FastAPI, PostgreSQL/pgvector and Redis with AI provider test doubles
   at migration `20261203_03`. The backend runner needs updated schema
@@ -60,6 +65,1281 @@ implementation, audit remediation, publishing and deployment require separate
 authorization.
 
 ## Tracked work items
+
+### AUDIT-041 — Local PostgreSQL volume collation-version mismatch (`2.41` vs `2.36`)
+
+Status: Verified resolved (`2026-12-20`); no `REINDEX` or volume reset required.
+
+Phase: Pre-Phase 7 maintenance check for Audit Phase 5 (Verification Runners & Acceptance)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Started `postgres` from `docker-compose.yml` against existing persistent
+  volume `sdk_postgres_data`, inspected `ldd --version`, image digest,
+  `pg_database.datcollversion`, `pg_collation`, and container logs, and stopped
+  the temporary container/network cleanly with `docker compose down` without
+  removing `sdk_postgres_data`.
+- No database mutation, `REINDEX DATABASE`, or volume deletion was needed
+  because the active image OS glibc already matches the volume (`2.41`).
+
+Files changed:
+
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `pgvector/pgvector:pg16` image:
+  `pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30`
+  (PostgreSQL `16.16 (Debian 16.16-1.pgdg13+1)`, Debian GLIBC `2.41-12+deb13u5`).
+- `chatbot`, `postgres`, and `template1` all report `datcollversion = 2.41`.
+- `en_US.utf8` and `en_US` report `2.41 / 2.41`; `en-US-x-icu` reports
+  `153.128 / 153.128`; `en-US-u-va-posix-x-icu` reports
+  `153.128.46 / 153.128.46`.
+- Query for mismatched `pg_collation` rows (`collversion <> pg_collation_actual_version(oid)`):
+  `0 rows`. Zero collation warnings in PostgreSQL logs.
+
+Remaining work:
+
+- None for `AUDIT-041` (pinning the `pgvector/pgvector:pg16` digest in
+  deployment configs can optionally prevent future glibc drift).
+
+Blockers:
+
+- None.
+
+Next action:
+
+- None for `AUDIT-041`.
+
+### AUDIT-042 — Real AI-provider connectivity and generated-answer quality smoke verification
+
+Status: Blocked on missing real AI-provider credentials (`2026-12-20`).
+
+Phase: Pre-Phase 7/8 verification for Audit Phase 5 (Verification Runners & Acceptance)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Checked `.env` variable presence (without printing secret values) and
+  confirmed `backend/.env` does not exist.
+
+Files changed:
+
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- Root `.env` check: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`,
+  `OPENROUTER_API_KEY`, and `EMBEDDING_API_KEY` are all unset; `OPENAI_MODEL`,
+  `GEMINI_MODEL`, `ANTHROPIC_MODEL`, and `OPENROUTER_MODEL` are all
+  `replace-me`; `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, and
+  `EMBEDDING_BASE_URL` are unset; `DEMO_REPLIES` is `true`.
+- `backend/.env exists: False`.
+- No live external AI-provider calls were executed.
+
+Remaining work:
+
+- Once real credentials/model names for the desired LLM and embedding
+  provider(s) are placed in `.env` (or an isolated test env file), run one
+  bounded smoke check on disposable data covering ingestion, vector retrieval,
+  grounded answer quality, no-match behavior, and clean `aclose()`.
+
+Blockers:
+
+- Missing real AI-provider API key(s), model names, and `EMBEDDING_PROVIDER`
+  configuration in local `.env`.
+
+Next action:
+
+- Wait for the user to configure real provider credentials locally and confirm
+  which provider(s)/model(s) to smoke-test (or defer `AUDIT-042` to before
+  Phase 8 release).
+
+### AUDIT-032 — Update Phase 1–4 live runner schema assertions to current Alembic head
+
+Status: Implemented, formatted, and live-verified (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 5 (Verification Runners & Acceptance)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Updated `backend/tests/live/phase_1_to_4.py` to resolve the expected Alembic
+  head dynamically via `ScriptDirectory.from_config(...)`, assert all 8 public
+  tables by name (`alembic_version`, `users`, `bots`, `conversations`,
+  `messages`, `chat_requests`, `knowledge_documents`, `knowledge_chunks`), and
+  confirm `knowledge_documents.embedding_fingerprint` exists.
+- Updated the stale blocker warning in
+  `docs/guides/phase-1-to-4-live-tests.md`.
+
+Files changed:
+
+- `backend/tests/live/phase_1_to_4.py`
+- `docs/guides/phase-1-to-4-live-tests.md`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check tests/live/phase_1_to_4.py` -> `All checks passed!`
+- `ruff format --check tests/live/phase_1_to_4.py` -> `1 file already formatted`
+- Live Docker run (`2026-12-20`, disposable `pgvector/pgvector:pg16` database
+  `chatbot_live_test_audit32` migrated to `20261220_05`, dedicated
+  `sdk-live-test-redis`, and rebuilt `backend/` API image; cleaned up
+  afterward):
+  - `python tests/live/phase_1_to_4.py check` ->
+    `PASS all 10 backend live acceptance groups`.
+
+Remaining work:
+
+- None for `AUDIT-032` backend runner scope (SDK live runner block in the
+  guide was not re-run in this increment).
+
+Blockers:
+
+- None.
+
+Next action:
+
+- Continue with remaining Audit Phase 5 items when authorized (`AUDIT-041`
+  local DB collation maintenance, `AUDIT-042` authorized real AI-provider smoke
+  run).
+
+### AUDIT-018 — Concurrent PostgreSQL bootstrap acceptance verification
+
+Status: Live-verified against disposable PostgreSQL 16 (`2026-12-20`).
+
+Phase: Pre-Phase 7 verification for Audit Phase 5 (Verification Runners & Acceptance)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Ran 8 overlapping `startup_service()` calls released simultaneously via
+  `asyncio.Barrier(8)` against a fresh empty `chatbot_live_test_audit018`
+  PostgreSQL 16 database migrated from scratch through `20261220_05`
+  (`"" -> 20261104_01 -> 20261116_02 -> 20261203_03 -> 20261211_04 -> 20261220_05`).
+- No runtime source changes were required.
+
+Files changed:
+
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- Disposable Docker PostgreSQL 16 run (`2026-12-20`, `audit-p5-net`, cleaned up
+  afterward):
+  - `{"check": "AUDIT-018_concurrent_bootstrap", "status": "PASS", "concurrent_attempts": 8, "users": 1, "bots": 1}`
+  - Verified the single active operator (`_OPERATOR_ID`) owns the single default
+    bot (`DEFAULT_BOT_ID`).
+
+Remaining work:
+
+- None for `AUDIT-018`.
+
+Blockers:
+
+- None.
+
+Next action:
+
+- Address `AUDIT-041` (persistent local PostgreSQL collation refresh) and
+  `AUDIT-042` (authorized real AI-provider smoke run) when ready.
+
+### AUDIT-021 — Bound `/api/v1/health` readiness deadline and add `/api/v1/live` liveness probe
+
+Status: Implemented, automated-verified, and live-verified against disposable Docker stack (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 4 (Runtime, Providers, Logging & Cleanup)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added `HEALTH_CHECK_TIMEOUT_SECONDS = 5.0` around the parallel
+  PostgreSQL/Redis readiness checks inside `/api/v1/health` in
+  `backend/app/api/v1/health.py`, returning sanitized `503` on timeout while
+  cancelling stalled dependency probes cleanly.
+- During live `docker pause audit-p4-pg` verification, caught that
+  `asyncio.timeout(5.0)` waited an extra `~5s` (`10s` total) on `psycopg`'s
+  query cancellation timeout. Switched `/api/v1/health` to
+  `asyncio.wait(..., timeout=HEALTH_CHECK_TIMEOUT_SECONDS)` with per-loop
+  single-flight probe tracking (`WeakKeyDictionary` + `functools.partial`) so
+  timed-out probes unwind in the background without blocking the `503` response
+  or piling up duplicate DB connections.
+- Added a process-only liveness endpoint `GET /api/v1/live` returning
+  `200 {"status": "ok"}` without querying PostgreSQL or Redis.
+- Added unit/integration coverage for stalled DB/Redis cancellation,
+  slow-cancel non-blocking retry, and dependency-free `/api/v1/live` responses
+  in `backend/tests/integration/test_health.py`.
+
+Files changed:
+
+- `backend/app/api/v1/health.py`
+- `backend/tests/integration/test_health.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check app/api/v1/health.py tests/integration/test_health.py` ->
+  formatted cleanly.
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/integration/test_health.py -p no:cacheprovider -q` ->
+  `10 passed in 4.87s`
+- Full `pytest -p no:cacheprovider -rs -q` (prior to the `asyncio.wait`
+  refinement) -> `8 failed, 366 passed, 3 skipped in 26.09s` (same 8 host
+  `psycopg_binary` Windows Application Control blocks and 3 skips).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`,
+  `redis:7`, and rebuilt `backend/` API image on `audit-p4-net`, cleaned up
+  afterward without touching persistent `postgres_data` or `.env`):
+  - Initial run with `asyncio.timeout(5.0)` reproduced `psycopg` cancellation
+    hang (`query cancellation failed: cancellation timeout expired`,
+    `urllib` `10s` `TimeoutError`).
+  - Re-run after `asyncio.wait` + single-flight fix:
+    `warm_health: 200`; `redis_paused_live: 200 (0.035s)`;
+    `redis_paused_health: 503 (2.009s)`; `pg_paused_live: 200 (0.02s)`;
+    `pg_paused_health: 503 (5.004s)`; `pg_paused_health_retry: 503 (0.002s)`;
+    `recovered_health_attempt_1: 200`.
+
+Remaining work:
+
+- None for `AUDIT-021` scope.
+
+Blockers:
+
+- None for `AUDIT-021` verification (host Windows Application Control still
+  blocks `psycopg_binary` `pq` DLL for 8 local non-Docker tests).
+
+Next action:
+
+- Audit Phase 4 (`AUDIT-021`, `027`, `028`, `031`, `034`) is complete in code
+  and automated tests; wait for approval before starting Audit Phase 5
+  (`AUDIT-032`, `AUDIT-041`, `AUDIT-018`, `AUDIT-042`) or live checks.
+
+### AUDIT-031 — Inspect idempotent replay and `409` conflicts before charging chat rate limits
+
+Status: Implemented, unit-verified, and live-verified against disposable Docker stack (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 4 (Runtime, Providers, Logging & Cleanup)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Updated `ChatService.send_message()` in
+  `backend/app/services/chat_service.py` to check `ChatRequest` in a short
+  read-only transaction (without `FOR UPDATE`) ahead of
+  `enforce_session_request_limits()` when `request_id` is supplied, so
+  completed idempotent replays, `409 MESSAGE_IN_PROGRESS`, and
+  `409 IDEMPOTENCY_CONFLICT` do not consume session or daily AI quotas.
+- Preserved quota charging for new messages (`request_id is None` or absent
+  row) and failed/expired-lease retries that re-run generation before
+  reserving the lease under `FOR UPDATE`.
+- Added `limit.await_count` assertions covering demo replay, completed replay,
+  `ChatRequestConflict`, failed-lease retry, overlapping
+  `ChatRequestInProgress`, and expired-lease recovery in
+  `backend/tests/unit/test_chat_service.py`.
+
+Files changed:
+
+- `backend/app/services/chat_service.py`
+- `backend/tests/unit/test_chat_service.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` -> `4 files already formatted`
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/integration/test_health.py tests/unit/test_chat_service.py -p no:cacheprovider -rs -q` ->
+  `37 passed, 1 skipped in 5.55s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 366 passed, 3 skipped in 26.09s` (same 8 host `psycopg_binary`
+  Windows Application Control failures and 3 expected skips noted under
+  `AUDIT-021`).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`,
+  `redis:7`, and rebuilt `backend/` API image on `audit-p4-net` with
+  `RATE_LIMIT_SESSION_REQUESTS=2` and `DEMO_REPLIES=true`):
+  - `POST /api/v1/conversations` consumed slot `1/2`, `initial_send` consumed
+    slot `2/2` (`200`), `replay` (`200`, identical message IDs),
+    `conflict` (`409 IDEMPOTENCY_CONFLICT`), `in_progress`
+    (`409 MESSAGE_IN_PROGRESS`, `Retry-After: 1`), `new_send` (`429 RATE_LIMITED`),
+    `expired_lease_retry` (`429 RATE_LIMITED`) -> `PASS`.
+
+Remaining work:
+
+- None for `AUDIT-031` scope.
+
+Blockers:
+
+- None for `AUDIT-031` verification (host Windows Application Control blocks
+  `psycopg_binary` `pq` DLL for the 8 unrelated full-suite tests).
+
+Next action:
+
+- Audit Phase 4 is complete in code and automated tests; wait for approval
+  before starting Audit Phase 5 (`AUDIT-032`, `AUDIT-041`, `AUDIT-018`,
+  `AUDIT-042`) or live checks.
+
+### AUDIT-034 — Enforce 90s HTTP timeouts and zero retries across all LLM adapters
+
+Status: Implemented and unit-verified; live-stack check N/A (mocked/unit client configuration check).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 4 (Runtime, Providers, Logging & Cleanup)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added shared `LLM_REQUEST_TIMEOUT_SECONDS = 90.0` in
+  `backend/app/integrations/ai_provider.py`.
+- Reused `LLM_REQUEST_TIMEOUT_SECONDS` with `max_retries=0` in
+  `backend/app/integrations/openai_provider.py`,
+  `backend/app/integrations/anthropic_provider.py`, and
+  `backend/app/integrations/openrouter_provider.py`.
+- Configured `types.HttpOptions(timeout=int(LLM_REQUEST_TIMEOUT_SECONDS * 1000), retry_options=types.HttpRetryOptions(attempts=1))`
+  in `backend/app/integrations/gemini_provider.py`.
+- Updated constructor assertions across all four provider adapters in
+  `backend/tests/unit/test_ai_provider.py`.
+
+Files changed:
+
+- `backend/app/integrations/ai_provider.py`
+- `backend/app/integrations/openai_provider.py`
+- `backend/app/integrations/anthropic_provider.py`
+- `backend/app/integrations/openrouter_provider.py`
+- `backend/app/integrations/gemini_provider.py`
+- `backend/tests/unit/test_ai_provider.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` -> all 10 changed `AUDIT-034`/`AUDIT-028` files
+  formatted cleanly.
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_ai_provider.py tests/unit/test_auth_service.py tests/unit/test_conversation_service.py tests/unit/test_chat_service.py -p no:cacheprovider -rs -q` ->
+  `57 passed, 1 skipped in 10.86s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 363 passed, 3 skipped in 33.42s` (all 8 failures are the known
+  host Windows Application Control block loading `psycopg_binary` `pq` DLL:
+  7 in `tests/integration/test_main.py` and 1 in
+  `tests/unit/test_database.py::test_engine_uses_configured_async_postgresql_url_without_connecting`;
+  skips: 2 in `tests/integration/test_local_compose.py`, 1 in
+  `tests/unit/test_chat_service.py`).
+
+Remaining work:
+
+- None for `AUDIT-034` scope (live-stack check N/A; real provider connectivity
+  remains tracked in `AUDIT-042`).
+
+Blockers:
+
+- None for `AUDIT-034` scope (host Windows Application Control blocks
+  `psycopg_binary` `pq` DLL for the 8 unrelated full-suite tests).
+
+Next action:
+
+- Continue with the next user-approved Audit Phase 4 item (`AUDIT-021` or
+  `AUDIT-031`) when authorized.
+
+### AUDIT-028 — Scope anonymous session cleanup DB transactions separately from Redis I/O
+
+Status: Implemented, unit-verified, and live-verified against disposable Docker stack (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 4 (Runtime, Providers, Logging & Cleanup)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added keyword-only `commit: bool = True` to
+  `delete_anonymous_session_conversations()` in
+  `backend/app/services/conversation_service.py`, rolling back implicit read
+  transactions on empty results when `commit=True`.
+- Wrapped every database delete and `list_stale_anonymous_sessions()` query in
+  `cleanup_expired_anonymous_sessions()` in
+  `backend/app/services/auth_service.py` with explicit
+  `async with session.begin():` blocks (`commit=False`), ensuring all Redis
+  `zrangebyscore`, `get`, and `zrem` calls run outside open DB transactions.
+- Updated `backend/tests/unit/test_auth_service.py` to track
+  `session.in_transaction` across every Redis call (including zero-row deletes
+  and stale fallback loops) and added
+  `test_delete_anonymous_session_conversations_respects_commit_and_empty_rollback`
+  in `backend/tests/unit/test_conversation_service.py`.
+
+Files changed:
+
+- `backend/app/services/auth_service.py`
+- `backend/app/services/conversation_service.py`
+- `backend/tests/unit/test_auth_service.py`
+- `backend/tests/unit/test_conversation_service.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` -> all 10 changed `AUDIT-034`/`AUDIT-028` files
+  formatted cleanly.
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_ai_provider.py tests/unit/test_auth_service.py tests/unit/test_conversation_service.py tests/unit/test_chat_service.py -p no:cacheprovider -rs -q` ->
+  `57 passed, 1 skipped in 10.86s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 363 passed, 3 skipped in 33.42s` (same 8 host `psycopg_binary`
+  Windows Application Control failures and 3 expected skips noted under
+  `AUDIT-034`).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`
+  and `redis:7` on `audit-p4-net`):
+  - `deleted_conversations: 2` (expired + stale unindexed), zero-row & expired
+    ZSET entries removed, active session retained, `redis_calls_checked: 7`,
+    `max_idle_in_tx: 0` (checked via both SQLAlchemy `in_transaction()` and
+    PostgreSQL `pg_stat_activity`) -> `PASS`.
+
+Remaining work:
+
+- None for `AUDIT-028` scope.
+
+Blockers:
+
+- None for `AUDIT-028` verification (host Windows Application Control blocks
+  `psycopg_binary` `pq` DLL for the 8 unrelated full-suite tests).
+
+Next action:
+
+- Continue with the next user-approved Audit Phase 4 item (`AUDIT-021` or
+  `AUDIT-031`) when authorized.
+
+### AUDIT-008 — Detect and reject incompatible or mixed embedding configurations during retrieval
+
+Status: Implemented, unit-verified, and live-verified against disposable Docker stack (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added nullable `embedding_fingerprint` (`String(64)`) to `KnowledgeDocument`
+  in `backend/app/models/knowledge.py` and Alembic migration
+  `backend/app/migrations/versions/20261220_05_add_embedding_fingerprint.py`
+  (`down_revision = "20261211_04"`). Legacy rows with `NULL` fall back to
+  `embedding_model` matching until reindexed.
+- Added `compute_embedding_fingerprint()`, `resolve_settings_embedding_identity()`,
+  and `get_embedding_fingerprint()` in
+  `backend/app/integrations/embedding_provider.py` hashing `provider`, `model`,
+  `dimensions`, `query_framing`, and `normalized`, and exposed
+  `embedding_fingerprint` across all four embedding adapters and
+  `LazyEmbeddingProvider`.
+- Added `list_indexed_embedding_identities()`, fingerprint persistence on
+  create/replace, and compatibility SQL filtering in `search_similar_chunks()`
+  in `backend/app/database/repositories/knowledge_repository.py`.
+- Added `EmbeddingModelMismatchError(AIProviderError)` in
+  `backend/app/services/knowledge_service.py`, enforcing compatibility before
+  provider initialization/embedding and again before returning search results,
+  and updated `_apply_document_update()` so changed fingerprints re-embed
+  instead of no-oping.
+- Updated existing fake repositories in
+  `backend/tests/unit/test_knowledge_service.py`,
+  `backend/tests/unit/test_kb.py`, and
+  `backend/tests/unit/test_chat_service.py` for
+  `list_indexed_embedding_identities`, and added focused unit tests covering
+  provider switches, same-model/different-provider switches, partial reindex
+  mixes, legacy `NULL` match/mismatch, concurrent mid-flight switches,
+  fingerprint-triggered re-embedding, CLI mismatch exit codes, and offline
+  migration rendering.
+
+Files changed:
+
+- `backend/app/models/knowledge.py`
+- `backend/app/migrations/versions/20261220_05_add_embedding_fingerprint.py`
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/database/repositories/knowledge_repository.py`
+- `backend/app/services/knowledge_service.py`
+- `backend/tests/unit/test_database.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `backend/tests/unit/test_knowledge_service.py`
+- `backend/tests/unit/test_kb.py`
+- `backend/tests/unit/test_chat_service.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` passed on `app/api/v1/knowledge.py`,
+  `app/database/repositories/knowledge_repository.py`,
+  `app/migrations/versions/20261220_05_add_embedding_fingerprint.py`,
+  `app/integrations/embedding_provider.py`, `app/main.py`,
+  `app/services/knowledge_service.py`, `tests/unit/test_database.py`,
+  `tests/unit/test_kb.py`, and `tests/unit/test_chat_service.py` (pre-existing
+  formatting diffs remain outside edited lines in `app/models/knowledge.py`,
+  `tests/unit/test_embedding_provider.py`, and
+  `tests/unit/test_knowledge_service.py`).
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_embedding_provider.py tests/unit/test_knowledge_service.py tests/integration/test_knowledge_api.py tests/unit/test_kb.py tests/unit/test_database.py -k "not test_engine_uses_configured_async_postgresql_url_without_connecting" -p no:cacheprovider -q` ->
+  `64 passed, 1 deselected in 5.27s`
+- `pytest tests/unit/test_chat_service.py -p no:cacheprovider -rs -q` ->
+  `28 passed, 1 skipped in 10.97s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 362 passed, 3 skipped in 37.32s` (all 8 failures are the known
+  host Windows Application Control block loading `psycopg_binary` `pq` DLL:
+  7 in `tests/integration/test_main.py` and 1 in
+  `tests/unit/test_database.py::test_engine_uses_configured_async_postgresql_url_without_connecting`;
+  skips: 2 in `tests/integration/test_local_compose.py`, 1 in
+  `tests/unit/test_chat_service.py`).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`,
+  `redis:7`, rebuilt `backend/` API image, and local stub HTTP embeddings
+  server on `audit-p3-net`; cleaned up afterward without touching persistent
+  `postgres_data` or `.env`):
+  - Alembic migration `20261211_04` -> `20261220_05` (`character varying(64)`,
+    nullable, legacy row preserved as `NULL`) -> downgrade `20261211_04` ->
+    re-upgrade `20261220_05` -> `PASS`.
+  - Legacy `NULL` match (`app.kb query`, `1` stub call), legacy `NULL` mismatch
+    (`exit 1`, `0` stub calls), `app.kb reindex` backfill, HTTP upload + no-op
+    `PUT` (`0` stub calls), mixed-fingerprint fail-closed on both `app.kb query`
+    (`exit 1`, `0` stub calls) and HTTP `POST /api/v1/conversations/{id}/messages`
+    (`502 AI_PROVIDER_ERROR`, `0` stub calls, generic safe body),
+    same-model/different-provider `PUT` re-embed (`1` stub call), and full
+    reindex recovery -> `AUDIT-008: PASS`.
+  - Container logs showed structured JSON with `request_id` correlation and zero
+    tracebacks or secret leaks.
+
+Remaining work:
+
+- Dual-version blue/green index rebuild, atomic activation swap, and rollback
+  tables are optional follow-up scope if zero-downtime model migration is later
+  requested.
+
+Blockers:
+
+- None for `AUDIT-008` verification (host Windows Application Control still
+  blocks `psycopg_binary` `pq` DLL for 8 local non-Docker tests).
+
+Next action:
+
+- Continue with the next user-approved Audit Phase 4 item (`AUDIT-034`,
+  `AUDIT-028`, `AUDIT-021`, or `AUDIT-031`) or schedule live verification.
+
+### AUDIT-012 — Cache local Qwen3 embedding encoder with concurrency bounds and lifecycle cleanup
+
+Status: Implemented and unit-verified; stubbed Linux container check passed (`2026-12-20`); real `[local-embeddings]` model check pending.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added process-local `_get_or_load_local_encoder()` caching keyed by
+  `(model, dimensions)` protected by `threading.Lock`, per-event-loop
+  `asyncio.Lock` serialization via `get_embedding_provider_async()`, and
+  per-event-loop `asyncio.Semaphore(LOCAL_EMBEDDING_MAX_CONCURRENCY)` (`1`)
+  bounding concurrent `encode()` calls in
+  `backend/app/integrations/embedding_provider.py`. Failed loads are not
+  cached, config changes evict prior encoders, and direct
+  `Qwen3LocalEmbeddingProvider(settings)` construction remains uncached for
+  isolated unit tests.
+- Wired `close_shared_embedding_providers()` into FastAPI shutdown in
+  `backend/app/main.py` and routed `LazyEmbeddingProvider.embed_texts()` and
+  `KnowledgeService.retrieve_relevant_context()` through
+  `get_embedding_provider_async()`.
+- Restored `backend/app/api/v1/knowledge.py`, which had a corrupted partial
+  edit (`21:31:24`, duplicate `AsyncGenerator` import, stray
+  `if self.provider is not None:`, missing `get_embedding_provider` signature)
+  found during preflight.
+- Added unit tests in `backend/tests/unit/test_embedding_provider.py` verifying
+  repeated reuse, serialized single cold-start load across 5 concurrent
+  requests, bounded inference concurrency (`max_active == 1`), config-change
+  eviction, failure recovery, shutdown hook registration, and cache clearing.
+- Documented that each API worker process owns its own cached encoder instance
+  for deployment RAM sizing.
+
+Files changed:
+
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/main.py`
+- `backend/app/services/knowledge_service.py`
+- `backend/app/api/v1/knowledge.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` passed on `app/integrations/embedding_provider.py`,
+  `app/main.py`, `app/services/knowledge_service.py`, and
+  `app/api/v1/knowledge.py`.
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_embedding_provider.py tests/unit/test_knowledge_service.py tests/integration/test_knowledge_api.py tests/unit/test_kb.py tests/unit/test_database.py -k "not test_engine_uses_configured_async_postgresql_url_without_connecting" -p no:cacheprovider -q` ->
+  `64 passed, 1 deselected in 5.27s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 362 passed, 3 skipped in 37.32s` (same 8 host `psycopg_binary`
+  Windows Application Control failures and 3 expected skips noted under
+  `AUDIT-008`).
+- Live Docker container runtime verification (`2026-12-20`, real PostgreSQL 16 +
+  `pgvector` with stubbed `sentence_transformers` inside rebuilt Linux Python
+  3.12 API image; base `backend/Dockerfile` does not install the optional
+  `[local-embeddings]` extra):
+  - `inits_after_5_concurrent`: `1`
+  - `max_concurrent_encode`: `1`
+  - `inits_after_shutdown_reload`: `2`
+
+Remaining work:
+
+- Real `[local-embeddings]` (`sentence-transformers` / `Qwen3-Embedding-0.6B`)
+  load and memory benchmark when that optional extra is installed and authorized.
+
+Blockers:
+
+- None for unit scope (same host `psycopg_binary` DLL block affects the 8
+  unrelated full-suite tests noted under `AUDIT-008`).
+
+Next action:
+
+- Audit Phase 3 (`AUDIT-008`, `012`, `029`, `030`, `037`, `039`) is complete in
+  code and unit tests; wait for approval before starting Audit Phase 4 items
+  (`AUDIT-034`, `AUDIT-028`, `AUDIT-021`, `AUDIT-031`).
+
+### AUDIT-029 — Offload KB parsing/chunking and enforce embedding timeouts and deadlines
+
+Status: Implemented, unit-verified, and live-verified against disposable Docker stack (`2026-12-20`).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added `EMBEDDING_REQUEST_TIMEOUT_SECONDS = 30.0` in
+  `backend/app/integrations/embedding_provider.py`, configured
+  `timeout=EMBEDDING_REQUEST_TIMEOUT_SECONDS` and `max_retries=0` on
+  `AsyncOpenAI` in `OpenAIEmbeddingProvider` and
+  `OpenAICompatibleEmbeddingProvider`, and configured
+  `types.HttpOptions(timeout=30_000, retry_options=types.HttpRetryOptions(attempts=1))`
+  on `genai.Client` in `GeminiEmbeddingProvider`.
+- Normalized `TimeoutError` across `OpenAIEmbeddingProvider`,
+  `GeminiEmbeddingProvider`, `OpenAICompatibleEmbeddingProvider`, and
+  `Qwen3LocalEmbeddingProvider` to
+  `AIProviderError("Embedding provider request timed out.")` with `__cause__`
+  suppressed.
+- Added `EMBEDDING_INGESTION_DEADLINE_SECONDS = 120.0` around batch embedding
+  in `_embed_chunks_before_write()` and `EMBEDDING_REQUEST_TIMEOUT_SECONDS`
+  around query embedding in `retrieve_relevant_context()` in
+  `backend/app/services/knowledge_service.py`, normalizing timeouts to
+  `AIProviderError`.
+- Offloaded synchronous `parse_and_chunk_bytes()` (`create_document`,
+  `update_document`) and `chunk_normalized_content()` (`reindex_bot`) via
+  `asyncio.to_thread()`.
+- Added unit tests for timeout/retry client options, `TimeoutError`
+  normalization, ingestion/query deadlines, and worker-thread offloading.
+
+Files changed:
+
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/services/knowledge_service.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `backend/tests/unit/test_knowledge_service.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` on changed `AUDIT-029` production files passed;
+  `tests/unit/test_embedding_provider.py` and
+  `tests/unit/test_knowledge_service.py` each have only pre-existing formatting
+  diffs outside the added lines (lines 51–53/104–106/170–172 and 355–366).
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_embedding_provider.py tests/unit/test_knowledge_service.py tests/integration/test_knowledge_api.py tests/unit/test_kb.py -p no:cacheprovider -q` ->
+  `51 passed in 4.81s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 352 passed, 3 skipped in 50.68s` (all 8 failures are the known
+  host Windows Application Control block loading `psycopg_binary` `pq` DLL:
+  7 tests in `tests/integration/test_main.py` and 1 test in
+  `tests/unit/test_database.py::test_engine_uses_configured_async_postgresql_url_without_connecting`;
+  skips: 2 in `tests/integration/test_local_compose.py`, 1 in
+  `tests/unit/test_chat_service.py`).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`,
+  `redis:7`, rebuilt `backend/` API image, and local stub HTTP embeddings
+  server on `audit-p3-net`; cleaned up afterward):
+  - Slow embedding upload (`34s` stub delay) -> HTTP `502 AI_PROVIDER_ERROR` in
+    `30.03s` with `timeout_stub_calls: 1` (zero retries) and `0` rows written
+    for `slow.txt`.
+  - 150-page PDF upload -> HTTP `201` in `1.09s` while `6/6` concurrent
+    `GET /api/v1/health` polls returned `200` (max latency `435.6ms`, interleaved
+    across 3 embedding batches in structured JSON logs).
+
+Remaining work:
+
+- None for `AUDIT-029` scope.
+
+Blockers:
+
+- None for `AUDIT-029` verification (host Windows Application Control still
+  blocks `psycopg_binary` `pq` DLL for 8 local non-Docker tests).
+
+Next action:
+
+- Continue with the next user-approved Audit Phase 3 item (`AUDIT-008` or
+  `AUDIT-012`) or schedule live-stack verification once Audit Phase 3–5 code
+  fixes are complete.
+
+### AUDIT-037 — Lazy embedding provider, bounded reads, and CLI unit tests for `app.kb`
+
+Status: Implemented and unit-verified; live-stack check N/A (CLI mocked/unit suite).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Extracted shared `LazyEmbeddingProvider` into
+  `backend/app/integrations/embedding_provider.py` (accepting
+  `provider_factory`, offloading `qwen3_local` init via `asyncio.to_thread()`,
+  and clearing the cached instance on `aclose()`).
+- Reused `LazyEmbeddingProvider` in both `backend/app/api/v1/knowledge.py` and
+  `backend/app/kb.py` so `list`, `delete`, invalid/no-op `ingest`, empty
+  `reindex`, and zero-chunk `query` never construct an embedding provider.
+- Added `_read_bounded_file()` in `backend/app/kb.py` checking `is_file()` and
+  reading at most `kb_max_document_bytes + 1` bytes, and moved
+  `parse_metadata_json()` and `_read_bounded_file()` ahead of
+  `LazyEmbeddingProvider` construction.
+- Removed unused `DEFAULT_OPENAI_EMBEDDING_MODEL` re-export from
+  `backend/app/api/v1/knowledge.py` and updated
+  `backend/tests/integration/test_knowledge_api.py` to import it from
+  `app.integrations.embedding_provider`.
+- Added `backend/tests/unit/test_kb.py` covering all five CLI subcommands,
+  lazy provider initialization, bounded `max_bytes + 1` reads, metadata/path
+  validation, exit codes, engine disposal, and stderr secret redaction.
+
+Files changed:
+
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/api/v1/knowledge.py`
+- `backend/app/kb.py`
+- `backend/tests/integration/test_knowledge_api.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `backend/tests/unit/test_kb.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification results:
+
+- `ruff check app tests` -> `All checks passed!`
+- `ruff format --check` passed on `app/integrations/embedding_provider.py`,
+  `app/api/v1/knowledge.py`, `app/kb.py`,
+  `tests/integration/test_knowledge_api.py`, and `tests/unit/test_kb.py`.
+- `mypy --config-file pyproject.toml app` ->
+  `Success: no issues found in 57 source files`
+- Focused `pytest tests/unit/test_embedding_provider.py tests/unit/test_knowledge_service.py tests/integration/test_knowledge_api.py tests/unit/test_kb.py -p no:cacheprovider -q` ->
+  `51 passed in 4.81s`
+- Full `pytest -p no:cacheprovider -rs -q` ->
+  `8 failed, 352 passed, 3 skipped in 50.68s` (same 8 host `psycopg_binary`
+  Windows Application Control failures and 3 expected skips noted under
+  `AUDIT-029`).
+
+Remaining work:
+
+- None for `AUDIT-037` unit scope; live-stack check is N/A (CLI mocked/unit
+  suite).
+
+Blockers:
+
+- None for `AUDIT-037` unit scope (same host `psycopg_binary` DLL block affects
+  the 8 unrelated full-suite tests noted under `AUDIT-029`).
+
+Next action:
+
+- Continue with the next user-approved Audit Phase 3 item (`AUDIT-008` or
+  `AUDIT-012`) when authorized.
+
+### AUDIT-030 — Normalize embedding_model in Settings/adapters and Windows backslash filenames
+
+Status: Implemented and unit-verified; live-stack check N/A (config and chunker validation).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added `"embedding_model"` to `Settings.validate_and_strip_text_fields` in
+  `backend/app/core/config.py` so outer whitespace is trimmed and
+  whitespace-only or line-break values raise `ValidationError` consistently
+  with the other optional model fields.
+- Added `_resolve_embedding_model()` in
+  `backend/app/integrations/embedding_provider.py` and used it in
+  `OpenAIEmbeddingProvider`, `GeminiEmbeddingProvider`,
+  `OpenAICompatibleEmbeddingProvider`, and `Qwen3LocalEmbeddingProvider` so
+  direct callers passing `None`, `""`, or whitespace-only model strings fall
+  back cleanly to the provider default model.
+- Updated `detect_source_format()` in `backend/app/services/knowledge_chunking.py`
+  to normalize `\` to `/`, reject trailing path separators, and extract the
+  basename via `PurePosixPath` consistently across Linux and Windows.
+- Added unit tests in `backend/tests/unit/test_config.py`,
+  `backend/tests/unit/test_embedding_provider.py`, and
+  `backend/tests/unit/test_knowledge_chunking.py`.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/app/integrations/embedding_provider.py`
+- `backend/app/services/knowledge_chunking.py`
+- `backend/tests/unit/test_config.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `backend/tests/unit/test_knowledge_chunking.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check` passed on `app/core/config.py`,
+  `app/integrations/embedding_provider.py`, `app/services/knowledge_chunking.py`,
+  `tests/unit/test_config.py`, and `tests/unit/test_knowledge_chunking.py`
+  (flagging only 3 pre-existing wrapped lines in `tests/unit/test_embedding_provider.py`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_config.py tests/unit/test_embedding_provider.py tests/unit/test_knowledge_chunking.py tests/integration/test_knowledge_api.py -p no:cacheprovider -q`
+  passed `93` tests (`93 passed in 14.77s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `335 passed`,
+  `3 skipped` (`tests/integration/test_local_compose.py:17: Docker Compose is unavailable` x2;
+  `tests/unit/test_chat_service.py:385: requires PostgreSQL` x1), and `8 failed`
+  (7 cases in `tests/integration/test_main.py` and 1 case in
+  `tests/unit/test_database.py`, all failing in SQLAlchemy engine creation
+  due to Windows Application Control blocking the `psycopg_binary` `pq` DLL).
+
+Remaining work: None.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Continue authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-037`).
+
+### AUDIT-039 — Strip UTF-8 BOM from KB text, Markdown, and JSON uploads
+
+Status: Implemented and unit-verified; live-stack check N/A (unit chunking validation).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 3 (Knowledge Base, Embeddings & CLI)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Updated `parse_and_chunk_bytes()` in
+  `backend/app/services/knowledge_chunking.py` to decode UTF-8 text uploads with
+  `"utf-8-sig"`, stripping a leading BOM (`\ufeff`) before JSON parsing,
+  first-line Markdown heading matching, `.txt` storage, and SHA-256 hashing.
+- Added unit tests covering BOM-prefixed `.json`, `.md`, `.txt`, and BOM-only
+  payloads in `backend/tests/unit/test_knowledge_chunking.py`.
+
+Files changed:
+
+- `backend/app/services/knowledge_chunking.py`
+- `backend/tests/unit/test_knowledge_chunking.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check app/services/knowledge_chunking.py tests/unit/test_knowledge_chunking.py`
+  passed as part of the 6-file check (`5 files already formatted`, only 3
+  pre-existing lines flagged in `tests/unit/test_embedding_provider.py`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest` (`test_config.py`, `test_embedding_provider.py`,
+  `test_knowledge_chunking.py`, `test_knowledge_api.py`) passed `93` tests
+  (`93 passed in 14.77s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `335 passed`,
+  `3 skipped`, and `8 failed` (`psycopg_binary` blocked by Windows Application
+  Control on this host).
+
+Remaining work: None.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Continue authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-037`).
+
+### AUDIT-035 — Normalize demo host settings, route/origin matching, dependencies, and Docker image
+
+Status: Implemented, unit/build-verified, and Compose-live-verified.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 2 (SDK Client & Demo Host)
+
+Last updated: 2026-12-21 (IST)
+
+Completed work:
+
+- Added `firstNonEmptySetting()` and `resolveSessionConfig()` in
+  `demo/vite.config.mjs` and `nonEmptyTrimmed()` in `demo/server/session.mjs`
+  to trim configured values, coerce blank overrides (`DEMO_BOT_ID=""`,
+  `DEMO_API_ENDPOINT=""`, `" " * 32`, newline-terminated secrets) safely, and
+  validate `DEMO_BOT_ID` against UUID format.
+- Updated `demo/server/session.mjs` pathname matching via `URL.pathname`
+  (`/demo/session` including query strings, rejecting protocol-relative paths)
+  and extended loopback `hosts` / `origin` checks for `localhost`, `127.0.0.1`,
+  `[::1]`, `http:`, and `https:`.
+- Removed unused `@vitejs/plugin-basic-ssl` from `demo/package.json` and
+  `demo/package-lock.json`, moved runtime `vite` into `dependencies` (keeping
+  `typescript` in `devDependencies`), and updated `demo/Dockerfile` to run
+  `npm --prefix demo prune --omit=dev` and remove the build-only
+  `/workspace/demo/node_modules/@chatbot-platform/sdk` symlink before copying
+  `node_modules` into the final image stage.
+- Added Node tests in `demo/tests/session.test.mjs` and packaging/lockfile
+  regression checks in `backend/tests/integration/test_local_compose.py`.
+- Updated both `demo/Dockerfile` stages to `node:26.15.1-bookworm-slim`, the
+  latest Node.js LTS release as of 2026-12-21, within the locked package
+  engine requirements. The explicit version keeps the builder and runtime aligned.
+
+Files changed:
+
+- `demo/vite.config.mjs`
+- `demo/server/session.mjs`
+- `demo/package.json`
+- `demo/package-lock.json`
+- `demo/Dockerfile`
+- `demo/tests/session.test.mjs`
+- `backend/tests/integration/test_local_compose.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `demo` `node --test tests/session.test.mjs` (using Node `v24.11.1`) passed
+  all `7` tests (`7 passed, 0 failed`).
+- `demo` `tsc --noEmit` and `vite build` (`vite v6.4.6`) passed cleanly.
+- `backend` `pytest tests/integration/test_local_compose.py -p no:cacheprovider -rs -q`
+  with Docker Engine `29.9.3` running passed all `3` tests (`3 passed in 0.88s`,
+  0 skipped).
+- `docker compose up -d --build --wait demo` built `sdk-api` and `sdk-demo` cleanly
+  (running `npm --prefix demo ci`, `tsup`, `tsc --noEmit`, `vite build`,
+  `npm --prefix demo prune --omit=dev`, and symlink removal) with all `4`
+  services (`postgres`, `redis`, `api`, `demo`) healthy.
+- Container filesystem check inside `sdk-demo-1` verified runtime `vite` present
+  (`true`) and `typescript`, `@vitejs/plugin-basic-ssl`, and the
+  `@chatbot-platform/sdk` workspace symlink absent (`false`).
+- Live HTTP checks passed `GET /api/v1/health` (`200`), `GET http://127.0.0.1:5173/`
+  (`200`), `POST http://127.0.0.1:5173/demo/session?v=1` (`200`, `Cache-Control: no-store`,
+  default bot fallback), origin mismatch (`403`), and clean `DELETE /api/v1/auth/session` (`204`).
+- Headless Chrome verification (`playwright` Chrome) passed against both
+  `http://localhost:5173` and `http://127.0.0.1:5173` (`POST /demo/session` `200`,
+  editable composer, `End chat` -> `DELETE /api/v1/auth/session` `204` / `"Chat ended."`,
+  zero `pageerror`s, no AI-provider calls made).
+- The Node 26.15.1 demo image built successfully from the locked SDK and demo
+  dependencies. SDK type checking, all 103 Vitest tests, package exports and
+  consumer type checking, and all seven demo session tests passed in the
+  build-stage container. Both SDK and demo builds passed, the runtime reported
+  `v26.15.1`, and its isolated Vite preview returned HTTP 200. The Python
+  Docker packaging regression check also passed.
+
+Remaining work: None.
+
+Blockers: None for Docker Compose verification (`npm` CLI remains absent on host `nvm`).
+
+Next action: Proceed with authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-030`, `AUDIT-037`, `AUDIT-039`).
+
+### AUDIT-036 — Validate Chatbot and ApiClient constructor options and anonymous scope
+
+Status: Implemented and automated-verified; Phase 7 browser E2E live check pending.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 2 (SDK Client & Demo Host)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Updated `Chatbot` in `sdk/src/client.ts` to trim and validate `endpoint`,
+  `bot_id`, `token`, and `conversation_id` upfront, throwing typed
+  `ChatbotError("INVALID_REQUEST")` on blank `conversation_id` or when
+  `conversation_id` is supplied on an anonymous session, trimming padded IDs
+  before token-scope comparison, and trimming `token_provider` responses.
+- Updated `ApiClient` in `sdk/src/transport.ts` to trim and reject blank
+  `endpoint`, `bot_id`, and `token` upfront with `INVALID_REQUEST`, and to trim
+  replacement tokens in `obtainReplacementToken()`.
+- Added Vitest tests in `sdk/tests/client.test.ts` and
+  `sdk/tests/transport.test.ts`.
+
+Files changed:
+
+- `sdk/src/client.ts`
+- `sdk/src/transport.ts`
+- `sdk/tests/client.test.ts`
+- `sdk/tests/transport.test.ts`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `sdk` `tsc --noEmit` (Node `v24.11.1`) passed with no errors.
+- `sdk` `vitest run` passed `4` files / `103` tests.
+- `sdk` `tsup` build and package verification (`tests/package/exports.mjs` +
+  `tsc --noEmit --strict --module nodenext --target es2022 tests/package/consumer.mts tests/package/consumer.cts`) passed.
+- `sdk` Playwright Chrome widget tests (`PLAYWRIGHT_CHANNEL=chrome`) passed
+  all `29` tests (`29 passed in 31.0s`).
+
+Remaining work:
+
+- Verify widget/client session flows against live Docker services during Phase 7.
+
+Blockers: None for SDK unit/widget/build checks (`npm` wrapper absent from host
+`PATH`, executed directly via Node `v24.11.1` against installed binaries).
+
+Next action: Run live Docker demo check or proceed with authorized Audit Phase 3 items.
+
+### AUDIT-016 — Align OpenAPI 422 validation schemas with ErrorResponse and document API error contract
+
+Status: Implemented, automated-verified, and live-API-verified (`sdk-api-1`); CI collection fix verified locally.
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (Security, Config & API Contracts)
+
+Last updated: 2026-12-20 (IST)
+
+Completed work:
+
+- Added `configure_openapi_error_responses()`, `_replace_validation_error_refs()`,
+  and `_contains_schema_ref()` in `backend/app/core/errors.py`, wired from
+  `register_exception_handlers()`, so generated OpenAPI schemas advertise
+  `#/components/schemas/ErrorResponse` (with `ErrorDetail`) for all `422`
+  validation responses and omit unused `HTTPValidationError` /
+  `ValidationError` component schemas.
+- Added regression checks in `backend/tests/integration/test_errors.py`
+  verifying OpenAPI `422` alignment (`create_app` and `/openapi.json`),
+  `ErrorResponse` / `X-Request-ID` / control-header parity across runtime
+  validation, auth (`UNAUTHORIZED`, `TOKEN_EXPIRED`, `SESSION_INACTIVE`),
+  conflict (`MESSAGE_IN_PROGRESS`), and `AI_PROVIDER_ERROR` failures, and exact
+  synchronization across all 13 `ChatbotErrorCode` declarations in
+  `backend/app/schemas/common.py`, `sdk/src/types.ts`, and
+  `sdk/src/transport.ts`.
+- Documented the normalized `ErrorResponse` envelope, OpenAPI alignment,
+  `X-Request-ID` correlation, preserved headers, HTTP status mappings, and all
+  13 backend/SDK `ChatbotErrorCode` definitions in
+  `docs/guides/api-error-contract.md`, linked from `README.md` and
+  `project-structure.md`.
+- Moved the application import fixture into `backend/tests/conftest.py`,
+  isolated it from deployment configuration, and reused it in the OpenAPI,
+  application wiring, and embedding shutdown-hook tests.
+
+Files changed:
+
+- `backend/app/core/errors.py`
+- `backend/tests/conftest.py`
+- `backend/tests/integration/test_errors.py`
+- `backend/tests/integration/test_main.py`
+- `backend/tests/unit/test_embedding_provider.py`
+- `docs/guides/api-error-contract.md`
+- `README.md`
+- `project-structure.md`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check` passed on `app/api/dependencies.py`,
+  `app/core/errors.py`, `tests/unit/test_auth_dependencies.py`, and
+  `tests/integration/test_errors.py` (`4 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_auth_dependencies.py tests/integration/test_errors.py -p no:cacheprovider -q`
+  passed `22` tests (`22 passed in 3.87s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `323 passed`,
+  `3 skipped` (`tests/integration/test_local_compose.py:17: Docker Compose is unavailable` x2;
+  `tests/unit/test_chat_service.py:385: requires PostgreSQL` x1), and `8 failed`
+  (7 cases in `tests/integration/test_main.py` and 1 case in
+  `tests/unit/test_database.py`, all failing in SQLAlchemy engine creation
+  due to Windows Application Control blocking the `psycopg_binary` `pq` DLL).
+- `sdk` `npm run typecheck` / `npm test` did not run in the sandbox (`npm` not
+  in sandbox `PATH`; `sdk/` files were unmodified, and Python regression test
+  `test_backend_and_sdk_error_codes_stay_aligned` checked exact parity
+  against `sdk/src/types.ts` and `sdk/src/transport.ts`).
+- Live Docker FastAPI verification (`sdk-api-1` at `http://127.0.0.1:8000`)
+  passed: `GET /openapi.json` contained `ErrorResponse` and omitted
+  `HTTPValidationError`/`ValidationError`, all `422` responses referenced
+  `#/components/schemas/ErrorResponse`, invalid `POST /api/v1/auth/login`
+  returned `422 INVALID_REQUEST` echoing `X-Request-ID: live-422-check` without
+  echoing invalid email input, and unauthenticated message `POST` returned
+  `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer` and `X-Request-ID`
+  (additionally verified `413 INVALID_REQUEST` with CORS header and `422`
+  `CreateConversationRequest.metadata` depth check on live `sdk-api-1`).
+- Hosted [CI #180](https://github.com/Nikul0602/chatbot_sdk/actions/runs/50660422470)
+  on `ca2b724` failed during collection because `test_errors.py` imported
+  `app.main` before the six required deployment settings were available. The
+  shared application fixture now supplies fake settings before importing
+  `app.main` and is also used by the application wiring and embedding tests.
+- With deployment settings and dotenv loading disabled, the original collection
+  error was reproduced before the fix. After the fix, all 7 error-contract
+  tests and 15 embedding-provider tests passed independently.
+- A clean, disposable Linux container using the constrained backend dependencies
+  passed the complete pytest suite (`375 passed`, `3 skipped`), Ruff, and mypy
+  (`57 source files`). The skips were the PostgreSQL-only test and two checks
+  requiring Docker Compose in the test environment.
+
+Remaining work:
+
+- Observe the next hosted CI run for the collection fix.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Confirm the collection fix in the next hosted CI run.
+
+### AUDIT-040 — Remove unused get_installation_credential dependency
+
+Status: Implemented and unit-verified; live-stack check N/A (dead-code cleanup).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (Security, Config & API Contracts)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Removed the unused `get_installation_credential` dependency from
+  `backend/app/api/dependencies.py` (all installation-key session-token callers
+  use `get_session_token_caller` via `_matches_configured_installation_key`).
+- Removed the two isolated `get_installation_credential` tests from
+  `backend/tests/unit/test_auth_dependencies.py` and extended
+  `test_session_token_caller_accepts_installation_key_or_platform_jwt` to
+  verify `installation_api_key_previous` rotation, rejected non-ASCII keys
+  (`wrong-é-key`), and absence of `get_installation_credential`.
+
+Files changed:
+
+- `backend/app/api/dependencies.py`
+- `backend/tests/unit/test_auth_dependencies.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check` passed (`4 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_auth_dependencies.py tests/integration/test_errors.py -p no:cacheprovider -q`
+  passed `22` tests (`22 passed in 3.87s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `323 passed`,
+  `3 skipped`, and `8 failed` (`psycopg_binary` blocked by Windows Application
+  Control on this host).
+
+Remaining work: None.
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading
+  `psycopg_binary` (`pq` DLL) outside Linux/Compose.
+
+Next action: Continue authorized pre-Phase 7 audit remediations (`AUDIT-036` / `AUDIT-035` in Audit Phase 2).
+
+### AUDIT-038 — Reject whitespace-only secrets, required strings, and empty `allowed_origins` in Settings
+
+Status: Implemented and unit-verified; live-stack check N/A (`Settings` validation).
+
+Phase: Pre-Phase 7 remediation for Audit Phase 1 (`Settings` security & config boundaries)
+
+Last updated: 2026-12-18 (IST)
+
+Completed work:
+
+- Updated `Settings.validate_explicit_cors_origins` in
+  `backend/app/core/config.py` to reject an empty `allowed_origins` list (`[]`).
+- Added shared validation `_reject_blank_edge_whitespace_or_newlines` and
+  `Settings.validate_secret_values` / `Settings.validate_connection_urls` to
+  reject whitespace-only values, leading/trailing whitespace, and `\r`/`\n`
+  line breaks across `SecretStr` secrets/API keys (`jwt_secret`,
+  `session_token_secret`, `installation_api_key`,
+  `installation_api_key_previous`, `operator_bootstrap_password`,
+  `openai_api_key`, `gemini_api_key`, `anthropic_api_key`,
+  `openrouter_api_key`, `embedding_api_key`) and connection URLs (`database_url`,
+  `redis_url`, `embedding_base_url`) while allowing edge-clean passphrases
+  with internal spaces.
+- Added `Settings.validate_and_strip_text_fields` to reject whitespace-only
+  values and trim outer whitespace across `default_bot_name`,
+  `default_bot_model`, `default_bot_system_prompt`, `openai_model`,
+  `gemini_model`, `anthropic_model`, and `openrouter_model`, rejecting line
+  breaks everywhere except internal newlines inside `default_bot_system_prompt`
+  (`embedding_model` remains scoped to `AUDIT-030`).
+- Enabled `hide_input_in_errors=True` in `Settings.model_config` so Pydantic
+  `ValidationError` messages never echo rejected secrets or database URLs.
+- Added unit tests in `backend/tests/unit/test_config.py`.
+
+Files changed:
+
+- `backend/app/core/config.py`
+- `backend/tests/unit/test_config.py`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- `backend` `ruff check app tests` passed (`All checks passed!`).
+- `backend` `ruff format --check app/core/config.py tests/unit/test_config.py`
+  passed (`2 files already formatted`).
+- `backend` `mypy --config-file pyproject.toml app` passed (`Success: no issues found in 57 source files`).
+- `backend` focused `pytest tests/unit/test_config.py -p no:cacheprovider -q`
+  passed `60` tests (`60 passed in 0.58s`).
+- `backend` full `pytest -p no:cacheprovider -rs -q` observed `322 passed`,
+  `3 skipped` (`tests/integration/test_local_compose.py:17: Docker Compose is unavailable` x2;
+  `tests/unit/test_chat_service.py:385: requires PostgreSQL` x1), and `8 failed`
+  (7 cases in `tests/integration/test_main.py` and 1 case in
+  `tests/unit/test_database.py`, all failing to import `psycopg_binary` `pq` DLL
+  on this Windows host due to an Application Control policy block).
+
+Remaining work:
+
+- None for `AUDIT-038` settings validation (`embedding_model` whitespace
+  handling remains tracked separately in `AUDIT-030`; Phase 7.5 security review
+  covers runtime CORS/config behavior).
+
+Blockers:
+
+- Host Windows Application Control policy currently blocks loading `psycopg_binary`
+  (`pq` DLL) for SQLAlchemy PostgreSQL engine creation outside Linux/Compose.
+
+Next action: Continue authorized pre-Phase 7 audit remediations (`AUDIT-040` / `AUDIT-016` / remaining Audit Phase 1+ items).
 
 ### AUDIT-019 — Reject wildcard and non-explicit CORS origins in Settings
 
@@ -215,11 +1495,11 @@ Next action: Continue remaining authorized pre-Phase 7 audit fixes.
 
 ### AUDIT-027 — Wire runtime JSON logging and credential redaction
 
-Status: Implemented and automated-verified; live-stack verification pending.
+Status: Implemented, automated-verified, and live-verified against disposable Docker stack (`2026-12-20`).
 
 Phase: Pre-Phase 7 runtime logging remediation
 
-Last updated: 2026-12-17 (IST)
+Last updated: 2026-12-20 (IST)
 
 Completed work:
 
@@ -253,10 +1533,17 @@ Verification:
   `test_errors.py`) passed (`33 passed in 28.33s`); full Windows pytest ran
   `268 passed, 3 skipped, 1 failed` (the 1 failure is the known Windows Application
   Control block on `psycopg_binary` DLL in `test_database.py`).
+- Live Docker verification (`2026-12-20`, disposable `pgvector/pgvector:pg16`,
+  `redis:7`, and rebuilt `backend/` API image on `audit-p4-net`):
+  - All Uvicorn and application log lines emitted structured JSON with
+    `request_id` correlation and zero tracebacks or leaked secrets.
+  - `app.kb list` succeeded with `[]` JSON stdout and redacted
+    `SuperSecretPass123` from stderr on a forced connection failure (`exit 1`)
+    -> `PASS`.
 
 Remaining work:
 
-- Observe redacted JSON server and CLI logs during a live Docker / Linux stack run.
+- None for `AUDIT-027` scope.
 
 Blockers: Native Windows Psycopg DLL loading remains blocked by Windows
 Application Control.
@@ -911,6 +2198,8 @@ Remaining work:
 - None for AUDIT-010.
 
 Blockers: None.
+
+Next action: None recorded for this update.
 
 Next action: None recorded for this update.
 

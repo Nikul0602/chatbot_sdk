@@ -6,18 +6,19 @@ to try the regular application instead.
 
 | Flow | Scope | Requirements |
 |---|---|---|
-| Phases 1–4 | Backend HTTP and headless SDK | See the schema blocker below |
+| Phases 1–4 | Backend HTTP and headless SDK | Updated to Alembic head (`20261220_05`) |
 | Phase 5 | Browser widget | Chrome and free port 3000 |
 | Phase 6 | Built demo and token exchange | Chrome and free port 5173 |
 
-> [!WARNING]
-> The [Phase 1–4 backend check](../../backend/tests/live/phase_1_to_4.py#L182)
-> expects revision `20261203_03` and seven public tables. A fresh migration
-> now reaches `20261211_04` and eight tables including `chat_requests` and
-> `alembic_version`. The check will stop before the SDK runner. Keep the
-> current schema and update the assertions before rerunning that section.
-> The [December 9 report](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
-> records the earlier schema. Phases 5 and 6 use `serve` independently of `check`.
+> [!NOTE]
+> The [Phase 1–4 backend check](../../backend/tests/live/phase_1_to_4.py#L181)
+> now resolves the expected Alembic head dynamically (`20261220_05`) and checks
+> all eight public tables by name plus `knowledge_documents.embedding_fingerprint`.
+> All 10 backend live acceptance groups passed on disposable Docker PostgreSQL
+> 16/`pgvector` and Redis 7 on 2026-12-20. The
+> [December 9 report](../reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
+> records the earlier `20261203_03` run. Phases 5 and 6 use `serve` independently
+> of `check`.
 
 These opt-in runners use a FastAPI HTTP server, PostgreSQL/pgvector and
 Redis. The server forces `DEMO_REPLIES=false` and supplies deterministic
@@ -104,8 +105,6 @@ $liveTestPort = 18080 # Choose another free loopback port if needed.
 ```
 
 ## Run the Phase 1–4 checks
-
-This section is blocked by the schema assertions described above.
 
 ```powershell
 & {

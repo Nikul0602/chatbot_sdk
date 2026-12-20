@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from typing import Annotated
 from uuid import UUID
 
@@ -16,11 +15,8 @@ from app.api.dependencies import get_operator_user
 from app.core.config import Settings, get_settings
 from app.database.session import get_session
 from app.integrations.embedding_provider import (
-    DEFAULT_GEMINI_EMBEDDING_MODEL,
-    DEFAULT_OPENAI_EMBEDDING_MODEL,
-    DEFAULT_QWEN3_EMBEDDING_MODEL,
     EmbeddingProvider,
-    EmbeddingTaskType,
+    LazyEmbeddingProvider,
     create_embedding_provider,
 )
 from app.models.user import User
@@ -42,42 +38,9 @@ from app.services.knowledge_service import (
 router = APIRouter(prefix="/bots/{bot_id}/knowledge", tags=["knowledge"])
 
 
-class _LazyEmbeddingProvider:
-    """Resolve the configured model for no-op checks without loading an encoder."""
-
-    def __init__(self, settings: Settings) -> None:
-        self.settings = settings
-        self.provider: EmbeddingProvider | None = None
-
-    @property
-    def model_name(self) -> str:
-        if self.provider is not None:
-            return self.provider.model_name
-        defaults = {
-            "openai": DEFAULT_OPENAI_EMBEDDING_MODEL,
-            "gemini": DEFAULT_GEMINI_EMBEDDING_MODEL,
-            "openai_compatible": DEFAULT_QWEN3_EMBEDDING_MODEL,
-            "qwen3_local": DEFAULT_QWEN3_EMBEDDING_MODEL,
-        }
-        configured = (self.settings.embedding_model or "").strip()
-        return (
-            configured
-            or defaults.get(self.settings.embedding_provider or "", "")
-        ).strip()
-
-    async def embed_texts(
-        self, texts: Sequence[str], *, task_type: EmbeddingTaskType = "document"
-    ) -> list[list[float]]:
-        if self.provider is None:
-            if self.settings.embedding_provider == "qwen3_local":
-                self.provider = await asyncio.to_thread(create_embedding_provider, self.settings)
-            else:
-                self.provider = create_embedding_provider(self.settings)
-        return await self.provider.embed_texts(texts, task_type=task_type)
-
-    async def aclose(self) -> None:
-        if self.provider is not None:
-            await self.provider.aclose()
+def _LazyEmbeddingProvider(settings: Settings) -> LazyEmbeddingProvider:
+    """Create a lazy embedding wrapper using this module's provider factory."""
+    return LazyEmbeddingProvider(settings, provider_factory=create_embedding_provider)
 
 
 async def get_embedding_provider() -> AsyncGenerator[EmbeddingProvider, None]:

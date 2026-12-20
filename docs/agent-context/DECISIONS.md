@@ -242,3 +242,37 @@
   Authorization, limits, idempotency and message persistence still apply. The
   [live suite](../guides/phase-1-to-4-live-tests.md) disables sample replies
   to exercise the provider path with test doubles.
+
+## Pre-Phase 7 audit hardening invariants (2026-12-20)
+
+- **Embedding vector-space compatibility (`AUDIT-008`):** Migration
+  `20261220_05` adds nullable `knowledge_documents.embedding_fingerprint`
+  (SHA-256 of provider, model, dimensions, query framing, and normalization).
+  Retrieval verifies compatibility before provider initialization/embedding and
+  again before returning results, failing closed with
+  `EmbeddingModelMismatchError` (`502 AI_PROVIDER_ERROR`). Legacy `NULL` rows
+  fall back to `embedding_model` matching until reindexed. Dual-version
+  blue/green index swaps remain optional follow-up scope.
+- **Provider timeouts, retries & local Qwen3 caching (`AUDIT-012`, `029`, `034`):**
+  All LLM adapters enforce `LLM_REQUEST_TIMEOUT_SECONDS = 90.0` with zero SDK
+  auto-retries (`max_retries=0` / `HttpRetryOptions(attempts=1)`). Remote
+  embedding clients enforce `EMBEDDING_REQUEST_TIMEOUT_SECONDS = 30.0` with
+  zero auto-retries, `120.0s` ingestion batch deadlines, and `asyncio.to_thread`
+  parsing/chunking. Local `qwen3_local` encoders are cached per process and
+  `(model, dimensions)` with serialized off-loop initialization, per-loop
+  `Semaphore(1)` inference bounding, failure recovery, config-change eviction,
+  and FastAPI shutdown cleanup (`close_shared_embedding_providers`). Each API
+  worker owns its own cached model instance.
+- **Health probes & cleanup transactions (`AUDIT-021`, `028`):**
+  `GET /api/v1/live` is a process-only liveness probe. `GET /api/v1/health` is
+  the readiness probe bounded at `HEALTH_CHECK_TIMEOUT_SECONDS = 5.0` using
+  `asyncio.wait` plus per-loop single-flight probe tracking so stalled driver
+  teardown (e.g. `psycopg` cancel timeouts) does not block `503` or pile up
+  connections. Anonymous session cleanup scopes DB queries/deletes inside
+  explicit `async with session.begin():` blocks separate from Redis calls.
+- **Chat idempotency quota ordering (`AUDIT-031`):** When `request_id` is
+  supplied, `ChatService.send_message()` inspects `ChatRequest` in a read-only
+  transaction ahead of `enforce_session_request_limits()`. Completed replays,
+  `409 MESSAGE_IN_PROGRESS`, and `409 IDEMPOTENCY_CONFLICT` do not consume AI
+  request quotas; new sends and failed/expired-lease retries still consume
+  allowance before reserving a lease.

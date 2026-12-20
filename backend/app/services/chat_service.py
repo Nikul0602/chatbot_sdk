@@ -67,17 +67,29 @@ class ChatService:
         *,
         request_id: UUID | None = None,
     ) -> tuple[Message, Message]:
-        """Validate access, charge limits, and return persisted user/assistant messages."""
+        """Validate access, inspect idempotency before charging quota, and persist messages."""
         if not await is_session_active(claims):
             raise SessionInactiveError
-
-        async with session.begin():
-            await validate_conversation_access(session, claims, conversation_id)
-        await enforce_session_request_limits(claims.bot_id, claims.session_id)
 
         key = (conversation_id, request_id or uuid4())
         lease_id = uuid4()
         content_hash = sha256(content.encode()).hexdigest()
+
+        async with session.begin():
+            await validate_conversation_access(session, claims, conversation_id)
+            if request_id is not None:
+                existing = await session.get(ChatRequest, key, populate_existing=True)
+                if existing is not None:
+                    if existing.content_sha256 != content_hash:
+                        raise ChatRequestConflict
+                    saved = await _completed_pair(session, existing)
+                    if saved is not None:
+                        return saved
+                    if existing.lease_expires_at is not None and existing.lease_expires_at > time():
+                        raise ChatRequestInProgress
+
+        await enforce_session_request_limits(claims.bot_id, claims.session_id)
+
         async with session.begin():
             # Serialize reservations and finalization for a conversation without
             # holding its lock while AI providers are running.

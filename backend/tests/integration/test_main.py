@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
 import logging
 from pathlib import Path
@@ -16,31 +15,7 @@ from fastapi.testclient import TestClient
 from app import __main__ as app_cli
 from app.__main__ import build_uvicorn_args
 from app.core import logging as logging_module
-from app.core.config import Settings, get_settings
-
-
-@pytest.fixture
-def main_module(monkeypatch: pytest.MonkeyPatch):
-    environment = {
-        "DATABASE_URL": "postgresql+psycopg://postgres:postgres@localhost:5432/chatbot",
-        "REDIS_URL": "redis://localhost:6379/0",
-        "OPERATOR_EMAIL": "operator@example.com",
-        "JWT_SECRET": "j" * 32,
-        "SESSION_TOKEN_SECRET": "s" * 32,
-        "ALLOWED_ORIGINS": '["http://localhost:5173"]',
-    }
-    for name, value in environment.items():
-        monkeypatch.setenv(name, value)
-
-    get_settings.cache_clear()
-    module = importlib.import_module("app.main")
-    get_settings.cache_clear()
-
-    async def no_op_startup_service(_settings=None) -> None:
-        return None
-
-    monkeypatch.setattr(module, "startup_service", no_op_startup_service)
-    return module
+from app.core.config import Settings
 
 
 def _settings() -> Settings:

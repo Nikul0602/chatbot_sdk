@@ -39,6 +39,7 @@ def test_models_register_required_tables_indexes_and_relationships() -> None:
     assert isinstance(Bot.__table__.c.configuration.type, JSONB)
     assert isinstance(KnowledgeDocument.__table__.c.metadata.type, JSONB)
     assert isinstance(KnowledgeChunk.__table__.c.metadata.type, JSONB)
+    assert KnowledgeDocument.__table__.c.embedding_fingerprint.nullable is True
     assert {"bots", "conversations"} <= set(User.__mapper__.relationships.keys())
     assert {"owner", "conversations", "knowledge_documents"} <= set(
         Bot.__mapper__.relationships.keys()
@@ -170,3 +171,4 @@ def test_initial_migration_renders_expected_postgresql_schema_offline(
     assert "external_session_id" in sql
     assert "ck_messages_role" in sql
     assert "ck_knowledge_documents_source_format" in sql
+    assert "embedding_fingerprint" in sql

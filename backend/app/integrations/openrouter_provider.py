@@ -9,6 +9,7 @@ from openai.types.chat import ChatCompletionMessageParam
 
 from app.core.config import Settings
 from app.integrations.ai_provider import (
+    LLM_REQUEST_TIMEOUT_SECONDS,
     AIProviderError,
     ChatMessage,
     get_provider_settings,
@@ -29,7 +30,12 @@ class OpenRouterProvider:
             provider_settings.openrouter_model,
             "OpenRouter",
         )
-        self._client = AsyncOpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL)
+        self._client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=OPENROUTER_BASE_URL,
+            timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+            max_retries=0,
+        )
 
     async def generate_response(
         self, messages: list[ChatMessage], system_prompt: str | None = None

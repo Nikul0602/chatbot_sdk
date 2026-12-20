@@ -168,7 +168,8 @@ python -m app --host 127.0.0.1 --port 8000
 > - To use in-process `Qwen/Qwen3-Embedding-0.6B` embeddings (`EMBEDDING_PROVIDER=qwen3_local`), install the optional extra with `python -m pip install -c constraints.txt -e ".[dev,local-embeddings]"`. Packages exclusive to this extra resolve separately.
 
 ### 3. Verify the running backend
-- Health probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond)
+- Liveness probe: `http://127.0.0.1:8000/api/v1/live` (process-only; returns `{"status":"ok"}` without querying backing services)
+- Readiness probe: `http://127.0.0.1:8000/api/v1/health` (returns `{"status":"ok"}` when PostgreSQL and Redis respond within `5.0s`, otherwise `503`)
 - OpenAPI / Swagger UI: `http://127.0.0.1:8000/docs`
 
 ### 4. Build the TypeScript SDK
@@ -260,11 +261,12 @@ python -m app.kb delete --bot-id 00000000-0000-0000-0000-000000000002 --document
 
 ### API Endpoints Overview
 
-All application endpoints live under `/api/v1` and return normalized `{"error":{"code":"...","message":"..."}}` payloads on failure.
+All application endpoints live under `/api/v1` and return normalized `{"error":{"code":"...","message":"..."}}` payloads on failure with `X-Request-ID` correlation headers; OpenAPI advertises `ErrorResponse` for both `409` conflicts and `422` validation errors. See the [API error contract guide](docs/guides/api-error-contract.md) for status and `ChatbotErrorCode` mappings.
 
 | Area | Method & Path | Auth | Purpose |
 |---|---|---|---|
-| **Health** | `GET /api/v1/health` | Public | Verify PostgreSQL and Redis connectivity |
+| **Health** | `GET /api/v1/live` | Public | Process-only liveness probe (`{"status":"ok"}`) |
+| | `GET /api/v1/health` | Public | Readiness probe verifying PostgreSQL and Redis within `5.0s` |
 | **Operator Auth** | `POST /api/v1/auth/login` | Operator credentials | Issue a 1-hour operator platform JWT |
 | **SDK Sessions** | `POST /api/v1/auth/session_token` | `INSTALLATION_API_KEY` or operator JWT | Issue a 15-minute bot- and actor-scoped SDK token |
 | | `POST /api/v1/auth/session_token/refresh` | SDK token | Renew an active session token |
@@ -286,10 +288,14 @@ known reverse proxies. Login and session limits return `429` with `Retry-After`
 or `503` when Redis cannot enforce the limit.
 
 Conversation creation, history reads, sends and token refresh share the same
-session and installation limits. Sends consume allowance before the API
-checks for a duplicate request. To retry safely, reuse the UUID and content
-for the same conversation with `client.sendMessage(id, content, requestId)`
-or `bot.send_message(content, requestId)`. The widget reuses the ID on Retry.
+session and installation limits. When a send includes `request_id`, the API
+checks existing `ChatRequest` state first so completed idempotent replays,
+`409 MESSAGE_IN_PROGRESS`, and `409 IDEMPOTENCY_CONFLICT` do not consume
+session or daily AI quota; new sends and failed/expired-lease retries still
+consume allowance before reserving a lease. To retry safely, reuse the UUID and
+content for the same conversation with
+`client.sendMessage(id, content, requestId)` or
+`bot.send_message(content, requestId)`. The widget reuses the ID on Retry.
 
 `ANONYMOUS_MAX_LIFETIME_SECONDS` defaults to 86,400 seconds (24 hours) and
 must be at least 900. Refresh can shorten the last token to meet this deadline.
@@ -434,9 +440,11 @@ npm run build
 The [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md) covers
 the HTTP and headless SDK checks, Phase 5 widget and Phase 6 demo. All use
 PostgreSQL/`pgvector` and Redis with deterministic provider doubles.
-The Phase 1–4 backend check still expects the previous migration and table
-count. See [AUDIT-032](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema)
-before rerunning it. The Phase 5 and 6 browser flows run independently.
+The Phase 1–4 backend check dynamically targets the current Alembic head
+(`20261220_05`, eight public tables plus `knowledge_documents.embedding_fingerprint`)
+and passed all 10 backend acceptance groups on 2026-12-20; see
+[AUDIT-032](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema).
+The Phase 5 and 6 browser flows run independently.
 
 ---
 
@@ -460,6 +468,7 @@ before rerunning it. The Phase 5 and 6 browser flows run independently.
 
 ### Further Reading
 - [Repository map](project-structure.md)
+- [API error contract & status mappings](docs/guides/api-error-contract.md)
 - [Local development commands](docs/guides/local-development-commands.md)
 - [Knowledge base checks](docs/guides/phase-3.3-testing-guide.md)
 - [Audit and verification reports](docs/reports/README.md)

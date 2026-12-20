@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sessionMiddleware } from "../server/session.mjs";
+import { resolveSessionConfig } from "../vite.config.mjs";
 
 const origin = "http://localhost:5173";
 const key = "example-installation-key-for-tests-only";
@@ -106,4 +107,78 @@ test("configuration errors and backend failures keep credentials private", async
     assert.equal(result.status, 502);
     assert.equal(result.headers["Cache-Control"], "no-store");
   }
+});
+
+test("resolveSessionConfig trims values and ignores blank environment overrides", () => {
+  const resolved = resolveSessionConfig({
+    useComposeApi: false,
+    env: {
+      INSTALLATION_API_KEY: " \n ",
+      DEMO_API_ENDPOINT: "   ",
+      DEMO_BOT_ID: "",
+    },
+    settings: {
+      INSTALLATION_API_KEY: `  ${key}\r\n`,
+      DEMO_API_ENDPOINT: " http://localhost:8000 ",
+      DEMO_BOT_ID: ` ${botId} `,
+    },
+  });
+  assert.deepEqual(resolved, {
+    useComposeApi: false,
+    key,
+    endpoint: "http://localhost:8000",
+    botId,
+    port: 5173,
+  });
+
+  const composeResolved = resolveSessionConfig({
+    useComposeApi: true,
+    env: { DEMO_BOT_ID: "" },
+    settings: { INSTALLATION_API_KEY: `${key}\n` },
+  });
+  assert.deepEqual(composeResolved, {
+    useComposeApi: true,
+    key,
+    endpoint: undefined,
+    botId: undefined,
+    port: 5173,
+  });
+});
+
+test("sessionMiddleware matches query strings, IPv6 loopback, and HTTPS origins while normalizing blanks", async () => {
+  let sent;
+  const handler = sessionMiddleware({
+    port: 5173,
+    key: `  ${key}\r\n`,
+    botId: "   ",
+    endpoint: "   ",
+  }, async (url, init) => {
+    sent = { url, ...init };
+    return Response.json({ bot_id: botId, session_token: "short-lived" });
+  });
+
+  const queryResult = await invoke(handler, { url: "/demo/session?v=1" });
+  assert.equal(queryResult.status, 200);
+  assert.equal(sent.url, "http://127.0.0.1:8000/api/v1/auth/session_token");
+  assert.equal(sent.headers.Authorization, `Bearer ${key}`);
+  assert.deepEqual(JSON.parse(sent.body), { bot_id: botId });
+
+  assert.equal((await invoke(handler, { url: "/demo/session/extra" })).next, true);
+
+  for (const validHeaders of [
+    { host: "[::1]:5173", origin: "http://[::1]:5173" },
+    { host: "[::1]:5173", origin: "https://[::1]:5173" },
+    { host: "localhost:5173", origin: "https://localhost:5173" },
+  ]) {
+    assert.equal((await invoke(handler, { headers: validHeaders })).status, 200);
+  }
+
+  for (const invalidKey of [" ".repeat(32), `${"a".repeat(16)}\n${"b".repeat(16)}`]) {
+    assert.equal((await invoke(sessionMiddleware({ port: 5173, key: invalidKey }))).status, 503);
+  }
+
+  assert.throws(
+    () => sessionMiddleware({ port: 5173, key, botId: "not-a-uuid" }),
+    /DEMO_BOT_ID must be a valid UUID/,
+  );
 });

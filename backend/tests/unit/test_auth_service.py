@@ -31,6 +31,23 @@ class _FakeSession:
         self.rolled_back = 0
         self.refreshed: object | None = None
         self.statements: list[object] = []
+        self.in_transaction = False
+        self.begin_count = 0
+
+    def begin(self):
+        session = self
+
+        class _Txn:
+            async def __aenter__(self) -> _FakeSession:
+                assert not session.in_transaction
+                session.in_transaction = True
+                session.begin_count += 1
+                return session
+
+            async def __aexit__(self, *_args: object) -> None:
+                session.in_transaction = False
+
+        return _Txn()
 
     def add(self, value: object) -> None:
         self.added = value
@@ -512,11 +529,33 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
     redis.values[auth_service.anonymous_session_key(bot_id, refreshed_session)] = "active"
     redis.values[auth_service.anonymous_session_key(bot_id, unindexed_active_session)] = "active"
 
+    session = _FakeSession()
+    redis_tx_states: list[tuple[str, bool]] = []
+    real_zrangebyscore = redis.zrangebyscore
+    real_get = redis.get
+    real_zrem = redis.zrem
+
+    async def tracked_zrangebyscore(*args, **kwargs):
+        redis_tx_states.append(("zrangebyscore", session.in_transaction))
+        return await real_zrangebyscore(*args, **kwargs)
+
+    async def tracked_get(*args, **kwargs):
+        redis_tx_states.append(("get", session.in_transaction))
+        return await real_get(*args, **kwargs)
+
+    async def tracked_zrem(*args, **kwargs):
+        redis_tx_states.append(("zrem", session.in_transaction))
+        return await real_zrem(*args, **kwargs)
+
+    redis.zrangebyscore = tracked_zrangebyscore  # type: ignore[method-assign]
+    redis.get = tracked_get  # type: ignore[method-assign]
+    redis.zrem = tracked_zrem  # type: ignore[method-assign]
+
     class _FakeConversationRepo:
         stale_calls: list[tuple[datetime, int]] = []
 
-        def __init__(self, _session: object) -> None:
-            pass
+        def __init__(self, repo_session: _FakeSession) -> None:
+            self._session = repo_session
 
         async def list_stale_anonymous_sessions(
             self,
@@ -524,6 +563,7 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
             *,
             limit: int = 100,
         ) -> list[tuple[UUID, UUID]]:
+            assert self._session.in_transaction is True
             type(self).stale_calls.append((inactive_before, limit))
             return [
                 (bot_id, expired_session),  # already handled in primary pass
@@ -533,20 +573,30 @@ async def test_cleanup_expired_anonymous_sessions_deletes_expired_and_skips_acti
 
     deleted_calls: list[tuple[UUID, UUID]] = []
 
-    async def fake_delete(_session: object, target_bot: UUID, target_session: UUID) -> int:
+    async def fake_delete(
+        target_session_obj: _FakeSession,
+        target_bot: UUID,
+        target_session: UUID,
+        *,
+        commit: bool = True,
+    ) -> int:
+        assert commit is False
+        assert target_session_obj.in_transaction is True
         deleted_calls.append((target_bot, target_session))
-        return 1
+        return 0 if target_session == deadline_expired_session else 1
 
     monkeypatch.setattr(auth_service, "get_settings", _operator_settings)
     monkeypatch.setattr(auth_service, "get_redis_client", lambda: redis)
     monkeypatch.setattr(auth_service, "ConversationRepository", _FakeConversationRepo)
     monkeypatch.setattr(auth_service, "delete_anonymous_session_conversations", fake_delete)
 
-    deleted = await auth_service.cleanup_expired_anonymous_sessions(
-        _FakeSession(), now=now, batch_size=10
-    )
+    deleted = await auth_service.cleanup_expired_anonymous_sessions(session, now=now, batch_size=10)
 
-    assert deleted == 3
+    assert deleted == 2
+    assert session.in_transaction is False
+    assert session.begin_count == 4
+    assert redis_tx_states
+    assert all(in_tx is False for _op, in_tx in redis_tx_states)
     assert deleted_calls == [
         (bot_id, expired_session),
         (bot_id, deadline_expired_session),

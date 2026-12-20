@@ -129,6 +129,8 @@ async def delete_anonymous_session_conversations(
     session: AsyncSession,
     bot_id: UUID,
     session_id: UUID,
+    *,
+    commit: bool = True,
 ) -> int:
     """Delete conversations and messages belonging to one anonymous session."""
     conversations = ConversationRepository(session)
@@ -137,11 +139,14 @@ async def delete_anonymous_session_conversations(
         session_id,
     )
     if not conversation_ids:
+        if commit:
+            await session.rollback()
         return 0
 
     await MessageRepository(session).delete_for_conversations(conversation_ids)
     await conversations.delete_by_ids(conversation_ids)
-    await session.commit()
+    if commit:
+        await session.commit()
     return len(conversation_ids)
 
 

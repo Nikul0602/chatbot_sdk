@@ -179,9 +179,37 @@ def check() -> None:
                 await get_engine().dispose()
 
         asyncio.run(bootstrap_again())
-        assert sql("SELECT version_num FROM alembic_version") == "20261203_03"
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        alembic_config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        expected_head = ScriptDirectory.from_config(alembic_config).get_current_head()
+        assert expected_head is not None
+        assert sql("SELECT version_num FROM alembic_version") == expected_head
         assert sql("SELECT extversion FROM pg_extension WHERE extname='vector'")
-        assert sql("SELECT count(*) FROM pg_tables WHERE schemaname='public'") == 7
+        public_tables = {
+            row[0]
+            for row in db.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname='public'"
+            ).fetchall()
+        }
+        assert public_tables == {
+            "alembic_version",
+            "users",
+            "bots",
+            "conversations",
+            "messages",
+            "chat_requests",
+            "knowledge_documents",
+            "knowledge_chunks",
+        }
+        assert (
+            sql(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name='knowledge_documents' AND column_name='embedding_fingerprint'"
+            )
+            == 1
+        )
         assert (
             sql(
                 "SELECT count(*) FROM pg_indexes WHERE indexname="

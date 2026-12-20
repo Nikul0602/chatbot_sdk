@@ -82,7 +82,7 @@ activate it with `.\venv\Scripts\Activate.ps1`. Stop any container API first.
 }
 ```
 
-The current revision is `20261211_04`. Keep this terminal open. Use the
+The current revision is `20261220_05`. Keep this terminal open. Use the
 [Windows troubleshooting guide](windows-uvicorn-redis-troubleshooting.md)
 for host driver or event loop errors.
 

@@ -15,10 +15,14 @@ from app.services import conversation_service
 class _FakeSession:
     def __init__(self) -> None:
         self.commits = 0
+        self.rollbacks = 0
         self.refreshed: object | None = None
 
     async def commit(self) -> None:
         self.commits += 1
+
+    async def rollback(self) -> None:
+        self.rollbacks += 1
 
     async def refresh(self, value: object) -> None:
         self.refreshed = value
@@ -257,6 +261,50 @@ async def test_end_anonymous_session_deletes_its_messages_and_conversations(
     assert _MessageRepo.deleted_ids == conversation_ids
     assert _ConversationRepo.delete_ids == conversation_ids
     assert session.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_anonymous_session_conversations_respects_commit_and_empty_rollback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_id = uuid4()
+    session_id = uuid4()
+    _ConversationRepo.anonymous_ids = []
+    _ConversationRepo.delete_ids = []
+    _MessageRepo.deleted_ids = []
+    monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
+    monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
+
+    empty_commit = _FakeSession()
+    assert (
+        await conversation_service.delete_anonymous_session_conversations(
+            empty_commit, bot_id, session_id
+        )
+        == 0
+    )
+    assert empty_commit.rollbacks == 1
+    assert empty_commit.commits == 0
+
+    empty_managed = _FakeSession()
+    assert (
+        await conversation_service.delete_anonymous_session_conversations(
+            empty_managed, bot_id, session_id, commit=False
+        )
+        == 0
+    )
+    assert empty_managed.rollbacks == 0
+    assert empty_managed.commits == 0
+
+    _ConversationRepo.anonymous_ids = [uuid4()]
+    managed = _FakeSession()
+    assert (
+        await conversation_service.delete_anonymous_session_conversations(
+            managed, bot_id, session_id, commit=False
+        )
+        == 1
+    )
+    assert managed.commits == 0
+    assert managed.rollbacks == 0
 
 
 @pytest.mark.asyncio

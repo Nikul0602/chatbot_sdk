@@ -12,9 +12,11 @@ Generation and embeddings used test doubles. Backend lint and type checks,
 SDK type checking and builds, and migrations through `20261203_03` also passed.
 See the [verification report](docs/reports/PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md)
 and [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md).
-The Phase 1–4 backend check still asserts the earlier revision and table
-count. See [AUDIT-032](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema)
-before rerunning it at the current head.
+The Phase 1–4 backend check now resolves the Alembic head dynamically
+(`20261220_05`) and checks all eight public tables plus
+`knowledge_documents.embedding_fingerprint`; all 10 backend live acceptance
+groups passed on disposable Docker PostgreSQL 16/`pgvector` and Redis 7 on
+December 20, 2026 ([AUDIT-032](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-032--phase-14-live-runner-expects-the-previous-schema)).
 
 The widget (Phases 5.1–5.7) is implemented, including mounting and lifecycle
 controls. The December 13, 2026 acceptance run verified the widget in Chrome
@@ -22,11 +24,16 @@ against FastAPI, PostgreSQL/pgvector, and Redis with fake AI providers.
 Phases 6.1 and 6.2 added and verified the SDK package API. On December 15,
 2026, Phase 6.3 passed local demo acceptance, including session issuance,
 chat and anonymous cleanup. The four-service Docker setup subsequently
-passed a locked Vite 6.4.6 build and browser checks. The current Alembic
-head is `20261211_04`. Phase 7 testing and hardening and Phase 8 deployment
-and publishing remain ahead. The [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
-tracks outstanding findings, verification gaps, and planned work. Detailed
-phase evidence lives in [the status record](docs/agent-context/STATUS.md).
+passed a locked Vite 6.4.6 build and browser checks. Pre-Phase 7 remediations
+(Audit Phases 1–4 plus `AUDIT-032`, `AUDIT-018`, and `AUDIT-041`) are
+implemented and verified (`AUDIT-042` remains blocked on real provider
+credentials and `AUDIT-012` keeps its optional real `[local-embeddings]` model
+check pending). The current Alembic head is `20261220_05` (adding nullable
+`knowledge_documents.embedding_fingerprint` on top of `20261211_04`). Phase 7
+testing and hardening and Phase 8 deployment and publishing remain ahead. The
+[implementation audit](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md)
+tracks remaining findings, verification gaps, and planned work. Detailed phase
+evidence lives in [the status record](docs/agent-context/STATUS.md).
 
 ---
 
@@ -538,8 +545,9 @@ backend schemas are in place. The SDK type checks, tests, and build pass.
 #### 2.2 Structured logging
 - [x] Implement `app/core/logging.py` — JSON structured logs, request ID support
 - [x] Implement credential redaction in the logging formatter.
-- [ ] Wire the formatter into application startup and verify runtime redaction
-  of keys, passwords and JWTs. See `AUDIT-027` in the [implementation audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md).
+- [x] Wire the formatter into application startup and verify runtime redaction
+  of keys, passwords and JWTs (`AUDIT-027` verified in live Docker stack on
+  2026-12-20; see the [implementation audit](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-027--configure_logging-json-formatting-and-credential-redaction-unused-at-runtime)).
 
 #### 2.3 Database setup
 - [x] Implement `app/database/base.py` — `DeclarativeBase`
@@ -549,8 +557,9 @@ backend schemas are in place. The SDK type checks, tests, and build pass.
 - [x] Generate and run initial migration: users, bots, conversations, messages,
   and indexes. The December 9 run applied the initial, external-session, and
   pgvector migrations to an empty database through `20261203_03`.
-- [x] Verify the subsequent `chat_requests` migration through `20261211_04`
-  on both fresh and existing local databases.
+- [x] Verify the subsequent `chat_requests` migration (`20261211_04`) and
+  nullable `knowledge_documents.embedding_fingerprint` migration (`20261220_05`)
+  on fresh and upgraded PostgreSQL databases.
 
 #### 2.4 Security utilities
 - [x] Implement `app/core/security.py`:
@@ -940,7 +949,7 @@ Separate Docker checks covered both loopback origins with sample replies.
 
 The Phase 1–6 suites and live acceptance checks provide a baseline. Phase 7
 adds the remaining regression and browser coverage and reviews the release
-security checklist. The [audit](docs/reports/IMPLEMENTATION_AUDIT_2026-12-08.md)
+security checklist. The [audit](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks additional proposals and verification gaps.
 
 #### 7.1 Backend unit tests

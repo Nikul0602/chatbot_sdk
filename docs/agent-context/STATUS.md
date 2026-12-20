@@ -1,6 +1,6 @@
 # Current Repository Status
 
-Last updated: 2026-12-20 (IST)
+Last updated: 2026-12-21 (IST)
 
 ## Implementation state
 
@@ -25,8 +25,12 @@ These are results from separate runs. Each work item lists its scope.
 - **Backend:** `PRE-DEMO-001` passed 252 tests with one PostgreSQL-only
   skip. All 20 chat service tests then passed with PostgreSQL. The later
   `LOCAL-REPLIES-001` run passed 122 targeted tests with one opt-in skip.
+  The `AUDIT-016` CI collection fix passed 375 tests with three skips in
+  a clean Linux container, as well as Ruff and mypy.
 - **SDK:** `PRE-DEMO-001` passed 91 Vitest and 29 Chrome widget tests,
-  type checking, builds and package checks.
+  type checking, builds and package checks. The `AUDIT-035` Node 26 Docker
+  update passed 103 Vitest tests, type checking, package exports, seven demo
+  host tests, both builds, and the demo runtime preview check.
 - **Phases 1–4:** Ten backend and six SDK live groups passed on 2026-12-09
   against FastAPI, PostgreSQL/pgvector and Redis with AI provider test doubles
   at migration `20261203_03`. The backend runner needs updated schema
@@ -1001,7 +1005,7 @@ Status: Implemented, unit/build-verified, and Compose-live-verified.
 
 Phase: Pre-Phase 7 remediation for Audit Phase 2 (SDK Client & Demo Host)
 
-Last updated: 2026-12-18 (IST)
+Last updated: 2026-12-21 (IST)
 
 Completed work:
 
@@ -1022,6 +1026,9 @@ Completed work:
   `node_modules` into the final image stage.
 - Added Node tests in `demo/tests/session.test.mjs` and packaging/lockfile
   regression checks in `backend/tests/integration/test_local_compose.py`.
+- Updated both `demo/Dockerfile` stages to `node:26.15.1-bookworm-slim`, the
+  latest Node.js LTS release as of 2026-12-21, within the locked package
+  engine requirements. The explicit version keeps the builder and runtime aligned.
 
 Files changed:
 
@@ -1058,6 +1065,12 @@ Verification:
   `http://localhost:5173` and `http://127.0.0.1:5173` (`POST /demo/session` `200`,
   editable composer, `End chat` -> `DELETE /api/v1/auth/session` `204` / `"Chat ended."`,
   zero `pageerror`s, no AI-provider calls made).
+- The Node 26.15.1 demo image built successfully from the locked SDK and demo
+  dependencies. SDK type checking, all 103 Vitest tests, package exports and
+  consumer type checking, and all seven demo session tests passed in the
+  build-stage container. Both SDK and demo builds passed, the runtime reported
+  `v26.15.1`, and its isolated Vite preview returned HTTP 200. The Python
+  Docker packaging regression check also passed.
 
 Remaining work: None.
 
@@ -1116,11 +1129,11 @@ Next action: Run live Docker demo check or proceed with authorized Audit Phase 3
 
 ### AUDIT-016 — Align OpenAPI 422 validation schemas with ErrorResponse and document API error contract
 
-Status: Implemented, automated-verified, and live-API-verified (`sdk-api-1`).
+Status: Implemented, automated-verified, and live-API-verified (`sdk-api-1`); CI collection fix verified locally.
 
 Phase: Pre-Phase 7 remediation for Audit Phase 1 (Security, Config & API Contracts)
 
-Last updated: 2026-12-18 (IST)
+Last updated: 2026-12-20 (IST)
 
 Completed work:
 
@@ -1143,11 +1156,17 @@ Completed work:
   13 backend/SDK `ChatbotErrorCode` definitions in
   `docs/guides/api-error-contract.md`, linked from `README.md` and
   `project-structure.md`.
+- Moved the application import fixture into `backend/tests/conftest.py`,
+  isolated it from deployment configuration, and reused it in the OpenAPI,
+  application wiring, and embedding shutdown-hook tests.
 
 Files changed:
 
 - `backend/app/core/errors.py`
+- `backend/tests/conftest.py`
 - `backend/tests/integration/test_errors.py`
+- `backend/tests/integration/test_main.py`
+- `backend/tests/unit/test_embedding_provider.py`
 - `docs/guides/api-error-contract.md`
 - `README.md`
 - `project-structure.md`
@@ -1183,15 +1202,29 @@ Verification:
   `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer` and `X-Request-ID`
   (additionally verified `413 INVALID_REQUEST` with CORS header and `422`
   `CreateConversationRequest.metadata` depth check on live `sdk-api-1`).
+- Hosted [CI #180](https://github.com/Nikul0602/chatbot_sdk/actions/runs/50660422470)
+  on `ca2b724` failed during collection because `test_errors.py` imported
+  `app.main` before the six required deployment settings were available. The
+  shared application fixture now supplies fake settings before importing
+  `app.main` and is also used by the application wiring and embedding tests.
+- With deployment settings and dotenv loading disabled, the original collection
+  error was reproduced before the fix. After the fix, all 7 error-contract
+  tests and 15 embedding-provider tests passed independently.
+- A clean, disposable Linux container using the constrained backend dependencies
+  passed the complete pytest suite (`375 passed`, `3 skipped`), Ruff, and mypy
+  (`57 source files`). The skips were the PostgreSQL-only test and two checks
+  requiring Docker Compose in the test environment.
 
-Remaining work: None.
+Remaining work:
+
+- Observe the next hosted CI run for the collection fix.
 
 Blockers:
 
 - Host Windows Application Control policy currently blocks loading
   `psycopg_binary` (`pq` DLL) outside Linux/Compose.
 
-Next action: Proceed with authorized Audit Phase 3 items (`AUDIT-008`, `AUDIT-012`, `AUDIT-029`, `AUDIT-030`, `AUDIT-037`, `AUDIT-039`).
+Next action: Confirm the collection fix in the next hosted CI run.
 
 ### AUDIT-040 — Remove unused get_installation_credential dependency
 

@@ -21,7 +21,6 @@ from app.core.errors import (
 from app.core.middleware import RequestIDMiddleware
 from app.database.session import get_session
 from app.integrations.ai_provider import AIProviderError
-from app.main import create_app
 from app.schemas.auth import SessionClaims
 from app.schemas.common import ChatbotErrorCode, ErrorResponse
 
@@ -118,8 +117,8 @@ def _openapi_test_settings() -> Settings:
     )
 
 
-def test_openapi_advertises_error_response_for_all_422_routes() -> None:
-    application = create_app(_openapi_test_settings())
+def test_openapi_advertises_error_response_for_all_422_routes(main_module) -> None:
+    application = main_module.create_app(_openapi_test_settings())
     spec = application.openapi()
     schemas = spec["components"]["schemas"]
 

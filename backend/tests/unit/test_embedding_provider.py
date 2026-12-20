@@ -409,6 +409,7 @@ def test_embedding_fingerprint_distinguishes_provider_model_and_dimensions(
 @pytest.mark.asyncio
 async def test_local_qwen_cache_reuses_instance_serializes_cold_start_and_bounds_concurrency(
     monkeypatch: pytest.MonkeyPatch,
+    main_module,
 ) -> None:
     state_lock = threading.Lock()
     state = {"inits": 0, "active": 0, "max_active": 0}
@@ -466,9 +467,7 @@ async def test_local_qwen_cache_reuses_instance_serializes_cold_start_and_bounds
         assert state["inits"] == 3
         assert reloaded._encoder is not providers[0]._encoder  # type: ignore[attr-defined]
 
-        from app.main import create_app
-
-        application = create_app(_settings())
+        application = main_module.create_app(_settings())
         assert close_shared_embedding_providers in application.router.on_shutdown
     finally:
         clear_local_embedding_cache()

@@ -41,14 +41,47 @@ export class Chatbot {
   private widget: ChatWidget | undefined;
 
   constructor(options: ChatbotOptions) {
-    const botId = options.bot_id.trim();
-    this.hints = sessionHints(options.token, botId);
+    const endpoint = typeof options.endpoint === "string" ? options.endpoint.trim() : "";
+    if (!endpoint) {
+      throw clientError("INVALID_REQUEST", "An API endpoint is required.");
+    }
+    const botId = typeof options.bot_id === "string" ? options.bot_id.trim() : "";
+    if (!botId) {
+      throw clientError("INVALID_REQUEST", "A bot ID is required.");
+    }
+    const token = typeof options.token === "string" ? options.token.trim() : "";
+    if (!token) {
+      throw clientError("INVALID_REQUEST", "An SDK session token is required.");
+    }
+
+    let explicitConversationId: string | undefined;
+    if (options.conversation_id !== undefined) {
+      if (typeof options.conversation_id !== "string") {
+        throw clientError("INVALID_REQUEST", "The conversation ID cannot be empty.");
+      }
+      explicitConversationId = options.conversation_id.trim();
+      if (!explicitConversationId) {
+        throw clientError("INVALID_REQUEST", "The conversation ID cannot be empty.");
+      }
+    }
+
+    this.hints = sessionHints(token, botId);
     const hints = this.hints;
-    if (hints.conversationId && options.conversation_id && hints.conversationId !== options.conversation_id) {
+    if (hints.kind === "anonymous" && explicitConversationId !== undefined) {
+      throw clientError(
+        "INVALID_REQUEST",
+        "Anonymous SDK sessions cannot specify a conversation ID.",
+      );
+    }
+    if (
+      hints.conversationId
+      && explicitConversationId !== undefined
+      && hints.conversationId !== explicitConversationId
+    ) {
       throw clientError("INVALID_REQUEST", "The conversation does not match the SDK token scope.");
     }
-    const scope = { endpoint: options.endpoint, bot_id: botId };
-    const conversation_id = options.conversation_id ?? hints.conversationId;
+    const scope = { endpoint, bot_id: botId };
+    const conversation_id = explicitConversationId ?? hints.conversationId;
     this.store = hints.kind === "anonymous"
       ? new ConversationStore({ ...scope, session_kind: "anonymous" })
       : hints.userId !== undefined
@@ -57,19 +90,25 @@ export class Chatbot {
     const provider = options.token_provider;
     this.api = new ApiClient({
       ...options,
+      endpoint,
       bot_id: botId,
+      token,
       token_provider: provider ? async (context) => {
         this.assertActive();
-        const token = await provider(context);
+        const replacement = await provider(context);
         this.assertActive();
-        const next = sessionHints(token, botId);
+        const nextToken = typeof replacement === "string" ? replacement.trim() : "";
+        if (!nextToken) {
+          throw clientError("UNAUTHORIZED", "The host did not provide a fresh SDK token.", 401);
+        }
+        const next = sessionHints(nextToken, botId);
         if (
           next.kind !== "authenticated" || next.kind !== hints.kind
           || next.userId !== hints.userId || next.externalUserId !== hints.externalUserId
         ) {
           throw clientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
         }
-        return token;
+        return nextToken;
       } : undefined,
     }, this.lifetime.signal);
     registerClientBridge(this, {

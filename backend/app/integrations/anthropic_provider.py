@@ -9,6 +9,7 @@ from anthropic.types import MessageParam
 
 from app.core.config import Settings
 from app.integrations.ai_provider import (
+    LLM_REQUEST_TIMEOUT_SECONDS,
     AIProviderError,
     ChatMessage,
     get_provider_settings,
@@ -29,7 +30,9 @@ class AnthropicProvider:
             provider_settings.anthropic_model,
             "Anthropic",
         )
-        self._client = AsyncAnthropic(api_key=api_key)
+        self._client = AsyncAnthropic(
+            api_key=api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS, max_retries=0
+        )
 
     async def generate_response(
         self, messages: list[ChatMessage], system_prompt: str | None = None

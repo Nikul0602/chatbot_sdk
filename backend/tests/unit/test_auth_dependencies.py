@@ -58,51 +58,6 @@ async def test_platform_dependency_rejects_missing_or_invalid_user(
 
 
 @pytest.mark.asyncio
-async def test_installation_dependency_accepts_current_and_previous_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    current = "current-installation-key-" + "c" * 32
-    previous = "previous-installation-key-" + "p" * 32
-    monkeypatch.setattr(
-        dependencies,
-        "get_settings",
-        lambda: SimpleNamespace(
-            installation_api_key=SecretStr(current),
-            installation_api_key_previous=SecretStr(previous),
-        ),
-    )
-
-    for value in (current, previous):
-        credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=value)
-        assert await dependencies.get_installation_credential(credentials) is None
-
-    for invalid_key in ("wrong-key", "wrong-é-key"):
-        with pytest.raises(HTTPException) as rejected:
-            await dependencies.get_installation_credential(
-                HTTPAuthorizationCredentials(scheme="Bearer", credentials=invalid_key)
-            )
-        assert rejected.value.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_installation_dependency_rejects_missing_key_configuration(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        dependencies,
-        "get_settings",
-        lambda: SimpleNamespace(
-            installation_api_key=None,
-            installation_api_key_previous=None,
-        ),
-    )
-
-    with pytest.raises(HTTPException) as unavailable:
-        await dependencies.get_installation_credential(None)
-    assert unavailable.value.status_code == 503
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "claims",
     [
@@ -179,6 +134,7 @@ async def test_session_token_caller_accepts_installation_key_or_platform_jwt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     installation_key = "installation-key-" + "k" * 32
+    previous_installation_key = "previous-installation-key-" + "p" * 32
     user_id = uuid4()
     active_user = SimpleNamespace(id=user_id, is_active=True)
 
@@ -194,15 +150,26 @@ async def test_session_token_caller_accepts_installation_key_or_platform_jwt(
         "get_settings",
         lambda: SimpleNamespace(
             installation_api_key=SecretStr(installation_key),
-            installation_api_key_previous=None,
+            installation_api_key_previous=SecretStr(previous_installation_key),
         ),
     )
 
-    host_caller = await dependencies.get_session_token_caller(
-        HTTPAuthorizationCredentials(scheme="Bearer", credentials=installation_key),
-        FakeSession(None),
-    )
-    assert host_caller.platform_user is None
+    for valid_key in (installation_key, previous_installation_key):
+        host_caller = await dependencies.get_session_token_caller(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials=valid_key),
+            FakeSession(None),
+        )
+        assert host_caller.platform_user is None
+
+    for invalid_key in ("wrong-key", "wrong-é-key"):
+        with pytest.raises(HTTPException) as invalid_installation_key:
+            await dependencies.get_session_token_caller(
+                HTTPAuthorizationCredentials(scheme="Bearer", credentials=invalid_key),
+                FakeSession(None),
+            )
+        assert invalid_installation_key.value.status_code == 401
+
+    assert not hasattr(dependencies, "get_installation_credential")
 
     monkeypatch.setattr(dependencies, "decode_platform_jwt", lambda _token: {"sub": str(user_id)})
     platform_caller = await dependencies.get_session_token_caller(

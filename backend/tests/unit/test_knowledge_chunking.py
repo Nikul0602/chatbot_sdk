@@ -12,6 +12,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from app.services.knowledge_chunking import (
     KnowledgeValidationError,
     chunk_normalized_content,
+    detect_source_format,
     parse_and_chunk_bytes,
 )
 
@@ -196,3 +197,60 @@ def test_validation_rejects_invalid_inputs_and_size_limits(
             max_chars=100,
             max_pdf_pages=10,
         )
+
+
+def test_utf8_bom_is_stripped_for_json_markdown_and_text_uploads() -> None:
+    bom = b"\xef\xbb\xbf"
+
+    json_body = json.dumps({"qa_pairs": [{"question": "Hours?", "answer": "9-5"}]}).encode("utf-8")
+    plain_json = parse_and_chunk_bytes(
+        "faq.json", json_body, max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+    )
+    bom_json = parse_and_chunk_bytes(
+        "faq.json", bom + json_body, max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+    )
+    assert bom_json.content_sha256 == plain_json.content_sha256
+    assert bom_json.chunks[0].metadata["entry_type"] == "qa"
+
+    md_body = b"# Handbook\n\nWelcome guide.\n"
+    plain_md = parse_and_chunk_bytes(
+        "handbook.md", md_body, max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+    )
+    bom_md = parse_and_chunk_bytes(
+        "handbook.md", bom + md_body, max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+    )
+    assert bom_md.content_sha256 == plain_md.content_sha256
+    assert bom_md.chunks[0].metadata["heading_breadcrumb"] == "Handbook"
+
+    bom_txt = parse_and_chunk_bytes(
+        "notes.txt", bom + b"Plain text body.", max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+    )
+    assert not bom_txt.raw_content.startswith("\ufeff")
+    assert bom_txt.raw_content == "Plain text body."
+
+    with pytest.raises(KnowledgeValidationError, match="no extractable text"):
+        parse_and_chunk_bytes(
+            "bom-only.txt", bom, max_bytes=10_000, max_chars=5_000, max_pdf_pages=10
+        )
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "expected_name", "expected_format"),
+    [
+        (r"C:\docs\guide.md", "guide.md", "md"),
+        (r"  nested\sub\faq.json  ", "faq.json", "json"),
+        (r"..\escape\notes.txt", "notes.txt", "txt"),
+        ("/var/tmp/manual.pdf", "manual.pdf", "pdf"),
+    ],
+)
+def test_detect_source_format_normalizes_windows_backslashes(
+    raw_name: str,
+    expected_name: str,
+    expected_format: str,
+) -> None:
+    assert detect_source_format(raw_name) == (expected_name, expected_format)
+
+
+def test_detect_source_format_rejects_trailing_separator() -> None:
+    with pytest.raises(KnowledgeValidationError, match="between 1 and 255 characters"):
+        detect_source_format("docs\\guide.md\\")

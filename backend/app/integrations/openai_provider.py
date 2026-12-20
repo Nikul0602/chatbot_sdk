@@ -9,14 +9,13 @@ from openai.types.chat import ChatCompletionMessageParam
 
 from app.core.config import Settings
 from app.integrations.ai_provider import (
+    LLM_REQUEST_TIMEOUT_SECONDS,
     AIProviderError,
     ChatMessage,
     get_provider_settings,
     prepare_chat_request,
     require_provider_config,
 )
-
-_OPENAI_REQUEST_TIMEOUT_SECONDS = 90.0
 
 
 class OpenAIProvider:
@@ -30,7 +29,7 @@ class OpenAIProvider:
             "OpenAI",
         )
         self._client = AsyncOpenAI(
-            api_key=api_key, timeout=_OPENAI_REQUEST_TIMEOUT_SECONDS, max_retries=0
+            api_key=api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS, max_retries=0
         )
 
     async def generate_response(

@@ -18,6 +18,7 @@ from app.api.v1 import knowledge as knowledge_module
 from app.core.errors import register_exception_handlers
 from app.core.security import create_platform_jwt, create_session_token
 from app.integrations.ai_provider import AIProviderError
+from app.integrations.embedding_provider import DEFAULT_OPENAI_EMBEDDING_MODEL
 from app.models.knowledge import KnowledgeDocument
 from app.models.user import User
 
@@ -121,7 +122,7 @@ async def test_lazy_provider_only_constructs_once_off_thread(monkeypatch):
     whitespace_provider = knowledge_module._LazyEmbeddingProvider(
         SimpleNamespace(embedding_model="   ", embedding_provider="openai")
     )
-    assert whitespace_provider.model_name == knowledge_module.DEFAULT_OPENAI_EMBEDDING_MODEL
+    assert whitespace_provider.model_name == DEFAULT_OPENAI_EMBEDDING_MODEL
     assert not threads
     await provider.embed_texts(["one"])
     await provider.embed_texts(["two"])

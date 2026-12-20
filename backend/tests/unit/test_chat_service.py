@@ -127,7 +127,7 @@ async def test_demo_reply_is_saved_once_without_retrieval_or_generation(
             ("user", "hey"),
             ("assistant", "Hey! How's it going?"),
         ]
-    provider_mocks.limit.assert_awaited_with(claims.bot_id, claims.session_id)
+    provider_mocks.limit.assert_awaited_once_with(claims.bot_id, claims.session_id)
     provider_mocks.retrieve.assert_not_awaited()
     provider_mocks.llm.generate_response.assert_not_awaited()
 
@@ -268,6 +268,7 @@ async def test_send_uses_existing_history_and_replays_a_completed_pair(
                 provider_mocks.llm,
                 request_id=request_id,
             )
+    assert provider_mocks.limit.await_count == 1
 
 
 @pytest.mark.parametrize("stage", ["retrieval", "generation", "assistant_write"])
@@ -321,6 +322,7 @@ async def test_failure_leaves_empty_history_and_same_id_can_retry(
         )
         assert len(replies) == 2
         assert len(await MessageRepository(session).list_for_conversation(conversation_id)) == 2
+    assert provider_mocks.limit.await_count == 2
 
 
 @pytest.mark.parametrize("expire_lease", [False, True])
@@ -380,6 +382,7 @@ async def test_overlapping_requests_and_recovery_from_an_expired_lease(
         reply = "It is on the way." if expire_lease else "First attempt"
         assert [message.content for message in history] == ["Hello", reply]
         assert response.id == history[-1].id
+    assert provider_mocks.limit.await_count == (2 if expire_lease else 1)
 
 
 @pytest.mark.skipif(not os.environ.get("CHAT_AUDIT_POSTGRES_URL"), reason="requires PostgreSQL")
@@ -508,9 +511,10 @@ async def test_other_chat_can_use_database_while_provider_is_paused(
         def __init__(self, session: AsyncSession) -> None:
             self.session = session
 
-        async def has_indexed_chunks(self, bot_id):
+        async def list_indexed_embedding_identities(self, bot_id):
             assert bot_id == claims.bot_id
-            return await self.session.scalar(select(literal(True)))
+            exists = await self.session.scalar(select(literal(True)))
+            return [("fake-embed-v1", None)] if exists else []
 
         async def search_similar_chunks(self, bot_id, _vector, **_options):
             assert bot_id == claims.bot_id
@@ -540,7 +544,7 @@ async def test_other_chat_can_use_database_while_provider_is_paused(
     )
     monkeypatch.setattr(chat_service, "KnowledgeService", lambda: retrieval)
     provider_mocks.llm.generate_response.side_effect = generate
-    embedding = SimpleNamespace(embed_texts=embed)
+    embedding = SimpleNamespace(model_name="fake-embed-v1", embed_texts=embed)
 
     async def send(content):
         async with sessions() as session:

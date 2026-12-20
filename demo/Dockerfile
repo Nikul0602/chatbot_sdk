@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS build
+FROM node:26.15.1-bookworm-slim AS build
 WORKDIR /workspace
 COPY sdk/package.json sdk/package-lock.json ./sdk/
 RUN npm --prefix sdk ci --no-audit --no-fund
@@ -11,9 +11,11 @@ RUN npm --prefix sdk run build
 COPY demo/index.html demo/tsconfig.json demo/vite.config.mjs ./demo/
 COPY demo/server ./demo/server
 COPY demo/src ./demo/src
-RUN npm --prefix demo run build
+RUN npm --prefix demo run build \
+    && npm --prefix demo prune --omit=dev --no-audit --no-fund \
+    && rm -rf /workspace/demo/node_modules/@chatbot-platform/sdk
 
-FROM node:24-bookworm-slim
+FROM node:26.15.1-bookworm-slim
 WORKDIR /srv/demo
 COPY --from=build /workspace/demo/node_modules ./node_modules
 COPY --from=build /workspace/demo/dist ./dist

@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_runtime_logging
 from app.core.middleware import RequestBodySizeLimitMiddleware, RequestIDMiddleware
+from app.integrations.embedding_provider import close_shared_embedding_providers
 from app.integrations.redis_client import close_redis_client
 from app.services.auth_service import AnonymousSessionCleanupRunner
 from app.services.startup_service import startup_service
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.router.add_event_handler("startup", partial(startup_service, configured_settings))
     application.router.add_event_handler("startup", cleanup_runner.start)
     application.router.add_event_handler("shutdown", cleanup_runner.stop)
+    application.router.add_event_handler("shutdown", close_shared_embedding_providers)
     application.router.add_event_handler("shutdown", close_redis_client)
     register_exception_handlers(application)
     return application

@@ -124,7 +124,7 @@ installed. For the repository-root `venv`:
 
 If your virtual environment is in a different location, use its Python
 executable in place of `.\venv\Scripts\python.exe`. The current migration
-should be `20261211_04 (head)`. List the tables created in PostgreSQL:
+should be `20261220_05 (head)`. List the tables created in PostgreSQL:
 
 ```powershell
 docker compose exec postgres psql -U postgres -d chatbot -c "\dt"

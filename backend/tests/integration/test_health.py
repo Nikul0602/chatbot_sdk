@@ -1,5 +1,6 @@
 """Focused tests for the health endpoint and its backing-service checks."""
 
+import asyncio
 from typing import Any, Self
 
 import pytest
@@ -143,3 +144,103 @@ async def test_database_check_runs_ping_query_and_closes_connection(
 
     assert engine.connection.query == "SELECT 1"
     assert engine.connection.closed is True
+
+
+@pytest.mark.parametrize("stalled_service", ["database", "redis"])
+def test_health_times_out_stalled_service_with_sanitized_503(
+    monkeypatch: pytest.MonkeyPatch,
+    stalled_service: str,
+) -> None:
+    cancelled = False
+
+    async def fast_ok() -> None:
+        return None
+
+    async def stalled() -> None:
+        nonlocal cancelled
+        try:
+            await asyncio.sleep(1.0)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+
+    monkeypatch.setattr(health_module, "HEALTH_CHECK_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(
+        health_module,
+        "_check_database",
+        stalled if stalled_service == "database" else fast_ok,
+    )
+    monkeypatch.setattr(
+        health_module,
+        "_check_redis",
+        stalled if stalled_service == "redis" else fast_ok,
+    )
+
+    response = TestClient(_health_app()).get("/api/v1/health")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "SERVER_ERROR",
+            "message": "An unexpected server error occurred.",
+        }
+    }
+    assert cancelled is True
+
+
+def test_live_returns_ok_without_calling_dependency_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def must_not_run() -> None:
+        raise AssertionError("liveness probe must not query backing services")
+
+    monkeypatch.setattr(health_module, "_check_database", must_not_run)
+    monkeypatch.setattr(health_module, "_check_redis", must_not_run)
+
+    response = TestClient(_health_app()).get("/api/v1/live")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.asyncio
+async def test_health_returns_503_without_waiting_on_slow_cancel_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_calls = 0
+    release_cleanup = asyncio.Event()
+
+    async def slow_cleanup_db() -> None:
+        nonlocal db_calls
+        db_calls += 1
+        if db_calls == 1:
+            try:
+                await asyncio.sleep(5.0)
+            except asyncio.CancelledError:
+                await release_cleanup.wait()
+                raise
+
+    async def fast_redis() -> None:
+        return None
+
+    monkeypatch.setattr(health_module, "HEALTH_CHECK_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(health_module, "_check_database", slow_cleanup_db)
+    monkeypatch.setattr(health_module, "_check_redis", fast_redis)
+
+    with pytest.raises(Exception) as first_exc:
+        await asyncio.wait_for(health_module.health_check(), timeout=0.5)
+    assert getattr(first_exc.value, "status_code", None) == 503
+    assert db_calls == 1
+
+    # Immediate retry fast-fails without spawning a duplicate stalled DB probe.
+    with pytest.raises(Exception) as second_exc:
+        await asyncio.wait_for(health_module.health_check(), timeout=0.1)
+    assert getattr(second_exc.value, "status_code", None) == 503
+    assert db_calls == 1
+
+    release_cleanup.set()
+    await asyncio.sleep(0.02)
+
+    result = await health_module.health_check()
+    assert result.status == "ok"
+    assert db_calls == 2

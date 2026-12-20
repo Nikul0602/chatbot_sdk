@@ -640,4 +640,38 @@ describe("ApiClient errors and timeout", () => {
     await vi.advanceTimersByTimeAsync(25);
     await rejection;
   });
+
+  it.each([
+    { label: "empty endpoint", overrides: { endpoint: "" } },
+    { label: "whitespace endpoint", overrides: { endpoint: "   " } },
+    { label: "empty bot_id", overrides: { bot_id: "" } },
+    { label: "whitespace bot_id", overrides: { bot_id: "   " } },
+    { label: "empty token", overrides: { token: "" } },
+    { label: "whitespace token", overrides: { token: "   " } },
+  ])("rejects $label in constructor with INVALID_REQUEST", ({ overrides }) => {
+    let caught: unknown;
+    try {
+      makeClient(overrides);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      name: "ChatbotError",
+      code: "INVALID_REQUEST",
+    });
+  });
+
+  it("trims bot_id and token in constructor before sending requests", async () => {
+    const rawToken = makeToken(Math.floor(Date.now() / 1000) + 900);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(201, conversationResponse()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = makeClient({ bot_id: `  ${botId}  `, token: `  ${rawToken}  ` });
+
+    await client.createConversation();
+
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${rawToken}`);
+  });
 });

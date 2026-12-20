@@ -54,6 +54,7 @@ class KnowledgeDocument(Base):
     raw_content: Mapped[str] = mapped_column(Text, nullable=False)
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
+    embedding_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     document_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

@@ -7,7 +7,7 @@ import io
 import json
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -90,10 +90,13 @@ class _JsonPlainDocument(BaseModel):
 
 def detect_source_format(filename: str) -> tuple[str, KnowledgeSourceFormat]:
     """Validate filename safety and map its extension to a supported source format."""
-    cleaned = Path(filename.strip()).name
+    normalized = filename.strip().replace("\\", "/")
+    if normalized.endswith("/"):
+        raise KnowledgeValidationError("Document filename must be between 1 and 255 characters.")
+    cleaned = PurePosixPath(normalized).name
     if not cleaned or len(cleaned) > 255:
         raise KnowledgeValidationError("Document filename must be between 1 and 255 characters.")
-    ext = Path(cleaned).suffix.casefold()
+    ext = PurePosixPath(cleaned).suffix.casefold()
     source_format = _SUPPORTED_EXTENSIONS.get(ext)
     if source_format is None:
         raise KnowledgeValidationError(
@@ -128,7 +131,7 @@ def parse_and_chunk_bytes(
         raw_content, total_chars = _extract_pdf_payload(raw_bytes, max_pdf_pages=max_pdf_pages)
     else:
         try:
-            decoded = raw_bytes.decode("utf-8")
+            decoded = raw_bytes.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise KnowledgeValidationError("Text documents must be valid UTF-8.") from exc
         raw_content, total_chars = _normalize_text_format(decoded, source_format=source_format)

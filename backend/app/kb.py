@@ -13,9 +13,25 @@ from uuid import UUID
 from app.core.config import get_settings
 from app.core.logging import configure_runtime_logging, redact_sensitive_text
 from app.database.session import get_engine, get_session_factory
-from app.integrations.embedding_provider import create_embedding_provider
+from app.integrations.embedding_provider import LazyEmbeddingProvider, create_embedding_provider
 from app.schemas.knowledge import KnowledgeDocumentResponse
+from app.services.knowledge_chunking import KnowledgeValidationError
 from app.services.knowledge_service import KnowledgeService, parse_metadata_json
+
+
+def _read_bounded_file(file_path: Path, max_bytes: int) -> bytes:
+    """Verify file_path is a regular file and read at most max_bytes + 1 bytes."""
+    if not file_path.is_file():
+        raise KnowledgeValidationError(
+            f"Document file does not exist or is not a file: {file_path}"
+        )
+    with file_path.open("rb") as handle:
+        raw_bytes = handle.read(max_bytes + 1)
+    if len(raw_bytes) > max_bytes:
+        raise KnowledgeValidationError(
+            f"Document exceeds the maximum allowed size of {max_bytes} bytes."
+        )
+    return raw_bytes
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -73,11 +89,13 @@ async def _run_command(args: argparse.Namespace) -> int:
                 print(json.dumps({"deleted": str(args.document_id)}))
                 return 0
 
-        provider = create_embedding_provider(settings)
+        if args.command == "ingest":
+            metadata = parse_metadata_json(args.metadata)
+            raw_bytes = _read_bounded_file(args.file_path, settings.kb_max_document_bytes)
+
+        provider = LazyEmbeddingProvider(settings, provider_factory=create_embedding_provider)
         try:
             if args.command == "ingest":
-                raw_bytes = args.file_path.read_bytes()
-                metadata = parse_metadata_json(args.metadata)
                 async with session_factory() as session:
                     doc = await service.create_document(
                         session,

@@ -22,7 +22,8 @@ Python environment and run the following against the configured local database.
 ```
 
 Revision `20261203_03` introduced the knowledge tables. The expected current
-revision is `20261211_04 (head)`, which also includes chat request tracking.
+revision is `20261220_05 (head)`, which also includes `chat_requests` and
+nullable `knowledge_documents.embedding_fingerprint`.
 
 ### Optional: verify `pgvector` extension and KB tables in PostgreSQL
 

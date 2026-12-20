@@ -8,6 +8,8 @@ from pydantic import SecretStr
 
 from app.core.config import Settings, get_settings
 
+LLM_REQUEST_TIMEOUT_SECONDS = 90.0
+
 
 class SystemChatMessage(TypedDict):
     """A system instruction in a provider-neutral chat request."""

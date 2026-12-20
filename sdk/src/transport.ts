@@ -90,9 +90,19 @@ export class ApiClient {
   private tokenUpdate: TokenUpdateTask | null = null;
 
   constructor(options: ChatbotOptions, private readonly lifetime?: AbortSignal) {
-    const endpoint = options.endpoint.trim().replace(/\/+$/, "");
+    const endpoint = typeof options.endpoint === "string"
+      ? options.endpoint.trim().replace(/\/+$/, "")
+      : "";
     if (!endpoint) {
       throw new ApiClientError("INVALID_REQUEST", "An API endpoint is required.");
+    }
+    const botId = typeof options.bot_id === "string" ? options.bot_id.trim() : "";
+    if (!botId) {
+      throw new ApiClientError("INVALID_REQUEST", "A bot ID is required.");
+    }
+    const token = typeof options.token === "string" ? options.token.trim() : "";
+    if (!token) {
+      throw new ApiClientError("INVALID_REQUEST", "An SDK session token is required.");
     }
 
     const timeout = options.request_timeout_ms ?? DEFAULT_TIMEOUT_MS;
@@ -106,8 +116,8 @@ export class ApiClient {
     this.apiBaseUrl = endpoint.endsWith(API_PREFIX)
       ? endpoint
       : `${endpoint}${API_PREFIX}`;
-    this.botId = options.bot_id;
-    this.token = options.token;
+    this.botId = botId;
+    this.token = token;
     this.tokenProvider = options.token_provider;
     this.requestTimeoutMs = timeout;
   }
@@ -379,11 +389,14 @@ export class ApiClient {
       }
     }
 
-    const replacementClaims = decodeTokenClaims(replacementToken);
+    const normalizedReplacement = typeof replacementToken === "string"
+      ? replacementToken.trim()
+      : "";
+    const replacementClaims = decodeTokenClaims(normalizedReplacement);
     const replacementExpiry = tokenExpiryMilliseconds(replacementClaims);
     if (
-      !replacementToken.trim()
-      || replacementToken === this.token
+      !normalizedReplacement
+      || normalizedReplacement === this.token
       || replacementClaims?.session_kind !== "authenticated"
       || replacementExpiry === null
       || replacementExpiry <= Date.now()
@@ -397,8 +410,8 @@ export class ApiClient {
     if ((replacementClaims.conversation_id ?? undefined) !== targetConversationId) {
       throw new ApiClientError("UNAUTHORIZED", "The host returned a token for a different session scope.", 401);
     }
-    this.token = replacementToken;
-    return replacementToken;
+    this.token = normalizedReplacement;
+    return normalizedReplacement;
   }
 
   private acceptUpdatedToken(token: string): string {

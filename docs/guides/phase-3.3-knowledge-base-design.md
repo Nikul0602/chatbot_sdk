@@ -66,11 +66,23 @@ All providers standardize on **`EMBEDDING_DIMENSIONS=1024`**.
 
 ### Key behaviours
 
-- The HTTP routes defer provider creation until embedding is necessary.
-  Qwen3 initialization runs in a worker thread. Use the host backend with
+- The HTTP routes and local CLI (`app.kb`) share `LazyEmbeddingProvider` to defer
+  provider creation until embedding is necessary (offloading `qwen3_local`
+  initialization off the event loop). `qwen3_local` encoders are cached per
+  process and `(model, dimensions)` with serialized cold-start, per-loop
+  `Semaphore(1)` inference bounding, failure recovery, config-change eviction,
+  and FastAPI shutdown cleanup (`AUDIT-012`). Use the host backend with
   `.[dev,local-embeddings]` for this optional model.
-- Reindex the bot after changing models. Equal vector dimensions alone do
-  not guarantee compatible embeddings. See `AUDIT-008` in the [audit](../reports/IMPLEMENTATION_AUDIT_2026-12-08.md).
+- Remote embedding clients enforce `EMBEDDING_REQUEST_TIMEOUT_SECONDS = 30.0`
+  with zero SDK auto-retries and `120.0s` ingestion batch deadlines; document
+  parsing and chunking run via `asyncio.to_thread()` (`AUDIT-029`).
+- Reindex the bot after changing models or embedding configurations. Each
+  document stores `embedding_fingerprint` (SHA-256 of provider, model,
+  dimensions, query framing, and normalization; legacy `NULL` rows fall back to
+  `embedding_model` until reindexed). Retrieval checks compatibility before
+  embedding and again before returning results, failing closed with
+  `502 AI_PROVIDER_ERROR` on mismatch or mixed versions (`AUDIT-008` in the
+  [audit](../reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-008--retrieval-can-mix-incompatible-embedding-models)).
 
 - Qwen3 query instruction framing applied for `task_type="query"`.
 - `EMBEDDING_API_KEY` is optional and only used for self-hosted `openai_compatible` endpoints.

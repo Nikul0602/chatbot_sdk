@@ -7,6 +7,7 @@ from google.genai import types
 
 from app.core.config import Settings
 from app.integrations.ai_provider import (
+    LLM_REQUEST_TIMEOUT_SECONDS,
     AIProviderError,
     ChatMessage,
     get_provider_settings,
@@ -25,7 +26,11 @@ class GeminiProvider:
             provider_settings.gemini_model,
             "Gemini",
         )
-        self._client = genai.Client(api_key=api_key)
+        http_options = types.HttpOptions(
+            timeout=int(LLM_REQUEST_TIMEOUT_SECONDS * 1000),
+            retry_options=types.HttpRetryOptions(attempts=1),
+        )
+        self._client = genai.Client(api_key=api_key, http_options=http_options)
 
     async def generate_response(
         self, messages: list[ChatMessage], system_prompt: str | None = None

@@ -71,3 +71,28 @@ def test_demo_profile_runs_all_services_with_only_the_host_credential() -> None:
     (port,) = demo["ports"]
     assert (port["host_ip"], str(port["published"]), port["target"]) == ("127.0.0.1", "5173", 5173)
     assert "127.0.0.1:5173" in " ".join(demo["healthcheck"]["test"])
+
+
+def test_demo_container_packaging_excludes_dev_dependencies_and_sdk_symlink() -> None:
+    package_json = json.loads((ROOT / "demo" / "package.json").read_text(encoding="utf-8"))
+    dependencies = package_json.get("dependencies", {})
+    dev_dependencies = package_json.get("devDependencies", {})
+
+    assert "@vitejs/plugin-basic-ssl" not in dependencies
+    assert "@vitejs/plugin-basic-ssl" not in dev_dependencies
+    assert "vite" in dependencies
+    assert "vite" not in dev_dependencies
+    assert "typescript" in dev_dependencies
+
+    package_lock = json.loads((ROOT / "demo" / "package-lock.json").read_text(encoding="utf-8"))
+    root_lock_pkg = package_lock["packages"][""]
+    assert root_lock_pkg.get("dependencies") == dependencies
+    assert root_lock_pkg.get("devDependencies") == dev_dependencies
+    assert "node_modules/@vitejs/plugin-basic-ssl" not in package_lock["packages"]
+
+    dockerfile = (ROOT / "demo" / "Dockerfile").read_text(encoding="utf-8")
+    assert "npm --prefix demo prune --omit=dev" in dockerfile
+    assert "rm -rf /workspace/demo/node_modules/@chatbot-platform/sdk" in dockerfile
+    assert dockerfile.index("npm --prefix demo prune --omit=dev") < dockerfile.index(
+        "COPY --from=build /workspace/demo/node_modules ./node_modules"
+    )

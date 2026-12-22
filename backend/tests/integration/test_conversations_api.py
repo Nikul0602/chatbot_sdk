@@ -247,3 +247,154 @@ def test_create_conversation_enforces_metadata_size_depth_and_json_values(
 
     with pytest.raises(ValidationError):
         CreateConversationRequest(metadata={"bad": math.nan})
+
+
+@pytest.mark.asyncio
+async def test_other_anonymous_session_revocation_and_expiry_block_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    from pydantic import SecretStr
+    from sqlalchemy import JSON, MetaData, event
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.core import security as security_module
+    from app.models import Bot, ChatRequest, Conversation, Message, User
+    from app.services import chat_service as chat_service_module
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def enable_foreign_keys(connection, _record) -> None:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    try:
+        metadata = MetaData()
+        for model in (User, Bot, Conversation, Message, ChatRequest):
+            model.__table__.to_metadata(metadata)
+        for column in (
+            metadata.tables["bots"].c.configuration,
+            metadata.tables["conversations"].c.metadata,
+        ):
+            column.type = JSON()
+            column.server_default = None
+        async with engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        owner = User(email=f"owner-{uuid4()}@example.test", hashed_password="fake-hash")
+        bot = Bot(owner=owner, name="Bot", model="test", system_prompt="Answer clearly.")
+        session_a = uuid4()
+        session_b = uuid4()
+        conversation = Conversation(bot=bot, external_session_id=session_a)
+        async with sessions.begin() as db_session:
+            db_session.add(conversation)
+
+        secret_settings = SimpleNamespace(
+            session_token_secret=SecretStr("s" * 32),
+            jwt_secret=SecretStr("j" * 32),
+            demo_replies=False,
+            demo_bot_id=None,
+        )
+        active_sessions: set[str] = {str(session_a), str(session_b)}
+
+        async def fake_is_active(claims: SessionClaims) -> bool:
+            return str(claims.session_id) in active_sessions
+
+        monkeypatch.setattr(security_module, "get_settings", lambda: secret_settings)
+        monkeypatch.setattr(dependency_module, "is_session_active", fake_is_active)
+        monkeypatch.setattr(dependency_module, "enforce_session_request_limits", AsyncMock())
+        monkeypatch.setattr(chat_service_module, "get_settings", lambda: secret_settings)
+        monkeypatch.setattr(chat_service_module, "is_session_active", fake_is_active)
+        monkeypatch.setattr(chat_service_module, "enforce_session_request_limits", AsyncMock())
+        monkeypatch.setattr(
+            chat_service_module,
+            "KnowledgeService",
+            lambda: SimpleNamespace(
+                retrieve_relevant_context=AsyncMock(
+                    return_value=SimpleNamespace(formatted_context=None)
+                )
+            ),
+        )
+
+        from app.api.v1 import chat as chat_module
+
+        async def override_session():
+            async with sessions() as db_session:
+                yield db_session
+
+        async def fake_llm():
+            yield SimpleNamespace(generate_response=AsyncMock(return_value="Reply"))
+
+        app = FastAPI()
+        app.include_router(router)
+        register_exception_handlers(app)
+        app.dependency_overrides[get_session] = override_session
+        app.dependency_overrides[chat_module.get_llm_service] = fake_llm
+
+        token_a = security_module.create_session_token(bot.id, str(session_a), "anonymous")
+        token_b = security_module.create_session_token(bot.id, str(session_b), "anonymous")
+        expired_a = security_module.create_session_token(
+            bot.id,
+            str(session_a),
+            "anonymous",
+            max_expires_at=int(datetime.now(UTC).timestamp()) - 10,
+        )
+
+        with TestClient(app) as client:
+            # Session A sends successfully.
+            ok_send = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {token_a}"},
+                json={"content": "hello"},
+            )
+            assert ok_send.status_code == 200
+
+            # Session B cannot read or send messages in Session A's conversation.
+            b_get = client.get(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+            b_post = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {token_b}"},
+                json={"content": "intrude"},
+            )
+            assert b_get.status_code == 404
+            assert b_post.status_code == 404
+
+            # Revoking Session A blocks both reads and sends with 401 SESSION_INACTIVE.
+            active_sessions.discard(str(session_a))
+            revoked_get = client.get(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            revoked_post = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {token_a}"},
+                json={"content": "after revoke"},
+            )
+            assert revoked_get.status_code == 401
+            assert revoked_get.json()["error"]["code"] == "SESSION_INACTIVE"
+            assert revoked_post.status_code == 401
+            assert revoked_post.json()["error"]["code"] == "SESSION_INACTIVE"
+
+            # Expired signed token blocks both reads and sends with 401 TOKEN_EXPIRED.
+            active_sessions.add(str(session_a))
+            expired_get = client.get(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {expired_a}"},
+            )
+            expired_post = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                headers={"Authorization": f"Bearer {expired_a}"},
+                json={"content": "after expiry"},
+            )
+            assert expired_get.status_code == 401
+            assert expired_get.json()["error"]["code"] == "TOKEN_EXPIRED"
+            assert expired_post.status_code == 401
+            assert expired_post.json()["error"]["code"] == "TOKEN_EXPIRED"
+    finally:
+        await engine.dispose()

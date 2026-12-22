@@ -1,10 +1,10 @@
 # Current Repository Status
 
-Last updated: 2026-12-21 (IST)
+Last updated: 2026-12-22 (IST)
 
 ## Implementation state
 
-Phases 1–6 are implemented. Their live acceptance results are recorded by
+Phases 1–7 are implemented and verified. Their live acceptance results are recorded by
 revision and date below. The platform includes operator bootstrap and authentication,
 scoped SDK sessions, Redis rate limits, bot-scoped knowledge ingestion and
 retrieval, and chat send and history routes. The SDK includes the headless
@@ -54,17 +54,118 @@ These are results from separate runs. Each work item lists its scope.
     PostgreSQL/pgvector and Redis, and fake AI providers. The Docker build
     with Vite 6.4.6 passed sample reply, history and End chat checks on both
     loopback origins.
+- **Phase 7 — Testing & Hardening:** Passed on 2026-12-22. Linux Docker pytest
+  passed `378 passed, 3 skipped` (including `test_main.py`, `test_database.py`,
+  and new Phase 7.1/7.2 tests), Ruff, mypy (`57 source files`), and `pip check`.
+  SDK checks passed typecheck, `103` Vitest tests, build, package checks, and
+  `30` Chrome widget tests. Live Docker acceptance passed all `10` backend
+  groups (`20261220_05`), `6` SDK groups, `phase_5.pw.ts` (`PG_COUNTS=0|1|2|1`),
+  `phase_6.pw.ts` (`7` demo host tests, Vite `6.4.6` build, `PG_COUNTS=0|0|0`),
+  and targeted probes for `AUDIT-001`, `002`, `010`, `011`, `013`, `017`, `033`,
+  and `036`. All 13 Phase 7.5 security checklist items are signed off.
 - **Local tooling:** Windows Application Control blocked the host Psycopg
   driver again. Compose runs the API and optional demo with PostgreSQL
   and Redis. See `LOCAL-API-001` and `LOCAL-DEMO-001`.
 
 ## Current stop condition
 
-Phase 6 local acceptance is complete. Phase 7 has not started. Further
-implementation, audit remediation, publishing and deployment require separate
-authorization.
+Phase 7 testing, live acceptance (with AI provider test doubles), and the
+security checklist review are complete. Phase 8 has not started. `AUDIT-042`
+(real AI-provider smoke check) remains deferred until credentials are
+configured before Phase 8. Further implementation, publishing, and deployment
+require separate authorization.
 
 ## Tracked work items
+
+### P7-TESTING-HARDENING-001 — Phase 7 testing, live acceptance, and security review
+
+Status: Implemented, verified, and live-verified with provider doubles (`2026-12-22`).
+
+Phase: Phase 7 — Testing & Hardening
+
+Last updated: 2026-12-22 (IST)
+
+Completed work:
+
+- Added unit test verifying a knowledge-retrieval `AIProviderError` aborts
+  before LLM generation, persistence, and clears the `ChatRequest` lease in
+  `backend/tests/unit/test_chat_service.py`.
+- Added integration tests exercising `ChatService` + `LLMService` auth/UUID/content
+  bounds (`401`/`422`/`4000`/`4001`/whitespace) in
+  `backend/tests/integration/test_chat_api.py` and second anonymous session,
+  revocation, and signed token expiry (`max_expires_at`) blocking in
+  `backend/tests/integration/test_conversations_api.py`.
+- Added network-failure (`route.abort("failed")`) with `request_id`-preserving
+  retry coverage in `sdk/tests/browser/chat_widget.pw.ts`.
+- Extended `sdk/tests/live/phase_5.pw.ts` to cover transient `503` End chat
+  retry (`AUDIT-014`) and a fresh second anonymous visit starting a separate
+  conversation while failing `404` against the deleted conversation.
+- Verified all 13 Phase 7.5 security checklist items against source code,
+  `sdk/src/`, `sdk/dist/`, `demo/src/`, automated tests, and live probes.
+- Ran consolidated disposable Docker live acceptance at Alembic head
+  `20261220_05`, including targeted probes closing pending live checks for
+  `AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`, `033`, and
+  `036`, then dropped disposable databases and removed temporary containers
+  without touching `sdk_postgres_data`.
+
+Files changed:
+
+- `backend/tests/unit/test_chat_service.py`
+- `backend/tests/integration/test_chat_api.py`
+- `backend/tests/integration/test_conversations_api.py`
+- `sdk/tests/browser/chat_widget.pw.ts`
+- `sdk/tests/live/phase_5.pw.ts`
+- `MASTER_IMPLEMENTATION_PLAN.md`
+- `docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md`
+- `docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md`
+- `docs/agent-context/STATUS.md`
+
+Verification:
+
+- Host backend focused run: `ruff check app tests` (`All checks passed!`),
+  `ruff format --check` on the 3 modified Python test files (`3 files already formatted`),
+  `pytest` on those 3 files (`57 passed, 1 skipped in 5.30s`).
+- Host SDK run: `npm run typecheck` passed, `npm test` (`103 passed`),
+  `npm run build` passed (ESM/CJS/DTS), `npm run test:package` passed,
+  `PLAYWRIGHT_CHANNEL=chrome npm run test:widget` (`30 passed (22.8s)`).
+- Linux Docker backend run (`python:3.12-slim`): `pytest -p no:cacheprovider -rs -q`
+  (`378 passed, 3 skipped in 14.61s`, including `test_main.py` exact
+  `65,536`/`65,537` boundary + `413` CORS and `test_database.py`; skips: 2
+  `test_local_compose.py` Docker Compose unavailable, 1 `test_chat_service.py:417`
+  requires PostgreSQL), `ruff check app tests` (`All checks passed!`),
+  `mypy --no-incremental --config-file pyproject.toml app`
+  (`Success: no issues found in 57 source files`), `pip check`
+  (`No broken requirements found.`).
+- Live acceptance stack (`20261220_05`, disposable PostgreSQL 16/`pgvector` and
+  Redis 7, provider test doubles):
+  - `python tests/live/phase_1_to_4.py check` -> `PASS all 10 backend live acceptance groups`.
+  - `node node_modules/.cache/phase4-live.mjs` -> `PASS all 6 SDK live acceptance groups`.
+  - Targeted backend probes -> `PASS AUDIT-002 and AUDIT-017`, `PASS AUDIT-001`
+    (`7 chunks in 0.03s`), `PASS AUDIT-011` (live Uvicorn unexpected `500` CORS
+    allowed vs untrusted, sanitized JSON body).
+  - Targeted SDK probes -> `PASS AUDIT-036`, `PASS AUDIT-010` (`209ms` timeout +
+    recovery), `PASS AUDIT-013`, `PASS AUDIT-033`.
+  - `playwright test --config playwright.live.config.mjs` -> `1 passed (8.3s)`,
+    PostgreSQL counts `0|1|2|1`.
+  - Demo host checks + Phase 6 live flow (`20261220_05`, disposable stack using
+    `sdk-api:latest` with current `app`, `alembic`, and `tests/live` mounted
+    read-only): `demo` `npm test` (`7 passed`), `npm run build`
+    (`vite v6.4.6`, `0` secret matches in `demo/dist/`),
+    `playwright test --config playwright.demo.config.mjs` -> `1 passed (5.7s)`,
+    PostgreSQL counts `0|0|0`.
+- Static secret scan: `0` matches for provider/platform/installation secret
+  patterns in `sdk/src/`, `sdk/dist/`, `demo/src/`, and `demo/dist/`.
+
+Remaining work:
+
+- `AUDIT-042` real AI-provider connectivity smoke test (deferred until
+  credentials are configured before Phase 8).
+- Optional `AUDIT-012` real `[local-embeddings]` Qwen3 model check when that
+  optional extra is enabled.
+
+Blockers: None for Phase 7 (`AUDIT-042` remains blocked on real provider credentials for Phase 8).
+
+Next action: Wait for explicit user approval to configure credentials for `AUDIT-042` or begin Phase 8 (`Deployment & Publishing`).
 
 ### AUDIT-041 — Local PostgreSQL volume collation-version mismatch (`2.41` vs `2.36`)
 

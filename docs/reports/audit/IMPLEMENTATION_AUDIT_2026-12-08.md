@@ -50,8 +50,11 @@ absence of other defects.
 
 ### Separated — fixed & implemented audits (39 items)
 
-Eleven fixed items (`AUDIT-001`, `002`, `010`, `011`, `012`, `013`, `014`,
-`015`, `017`, `033`, `036`) still have `[ ] Live tests verified` unchecked;
+One fixed item (`AUDIT-012`) still has `[ ] Live tests verified` unchecked
+for its optional real `[local-embeddings]` Qwen3 model download check (its
+stubbed Linux container + live PostgreSQL check passed on 2026-12-20);
+`AUDIT-001`, `002`, `010`, `011`, `013`, `014`, `015`, `017`, `033`, and `036`
+were live-verified during Phase 7 on 2026-12-22;
 `AUDIT-019`, `AUDIT-020`, `AUDIT-022`, `AUDIT-030`, `AUDIT-034`, `AUDIT-037`,
 `AUDIT-038`, `AUDIT-039`, and `AUDIT-040` are settings-validation,
 client-configuration, chunker/adapter validation, CLI mocked/unit, dead-code,
@@ -62,9 +65,9 @@ apply.
 |---|---|---|---|---|
 | **Auth, Sessions & Middleware** | [AUDIT-003](#audit-003--operator-login-lacks-throttling-and-blocks-during-bcrypt) | High | Operator login lacks throttling and blocks during bcrypt | Done / Done / Done |
 | | [AUDIT-025](#audit-025--unthrottled-session-refresh--unbounded-anonymous-lifetime) | High | Unthrottled session refresh & unbounded anonymous lifetime | Done / Done / Done |
-| | [AUDIT-011](#audit-011--unexpected-500-responses-lack-cors-headers) | Medium | Unexpected 500 responses lack CORS headers | Done / Done / Pending |
+| | [AUDIT-011](#audit-011--unexpected-500-responses-lack-cors-headers) | Medium | Unexpected 500 responses lack CORS headers | Done / Done / Done |
 | | [AUDIT-016](#audit-016--openapi-advertises-a-different-validation-error-schema-from-the-api) | Medium | OpenAPI advertises a different validation error schema from the API | Done / Done / Done |
-| | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Done / Done / Pending |
+| | [AUDIT-017](#audit-017--conversation-metadata-and-other-json-routes-lack-dedicated-body-limits) | Medium | Conversation metadata and other JSON routes lack dedicated body limits | Done / Done / Done |
 | | [AUDIT-019](#audit-019--cors-settings-accept-wildcard-origins-with-credentials-enabled) | Medium | CORS settings accept wildcard origins with credentials enabled | Done / Done / N/A |
 | | [AUDIT-038](#audit-038--settings-accepts-whitespace-only-secrets-required-strings-and-empty-allowed_origins) | Low | `Settings` accepts whitespace-only secrets, required strings, and empty `allowed_origins` | Done / Done / N/A |
 | | [AUDIT-040](#audit-040--unused-get_installation_credential-dependency-remains-in-auth-dependencies) | Low | Unused `get_installation_credential` dependency remains in auth dependencies | Done / Done / N/A |
@@ -77,8 +80,8 @@ apply.
 | | [AUDIT-006](#audit-006--database-connections-stay-held-during-ai-calls) | High | Database connections remain held during AI calls | Done / Done / Done |
 | | [AUDIT-007](#audit-007--history-and-model-input-grow-without-bounds) | High | History and model input grow without bounds | Done / Done / Done |
 | | [AUDIT-031](#audit-031--chat-rate-limits-charged-before-completed-replay-or-409-in-progress-checks) | Low | Chat rate limits charged before completed replay or `409` in-progress checks | Done / Done / Done |
-| **Knowledge Base & Quotas** | [AUDIT-001](#audit-001--oversized-faq-entries-can-hang-the-api-worker) | High | Oversized FAQ entries can hang the API worker | Done / Done / Pending |
-| | [AUDIT-002](#audit-002--unauthenticated-uploads-consume-resources-before-rejection) | High | Unauthenticated uploads consume resources before rejection | Done / Done / Pending |
+| **Knowledge Base & Quotas** | [AUDIT-001](#audit-001--oversized-faq-entries-can-hang-the-api-worker) | High | Oversized FAQ entries can hang the API worker | Done / Done / Done |
+| | [AUDIT-002](#audit-002--unauthenticated-uploads-consume-resources-before-rejection) | High | Unauthenticated uploads consume resources before rejection | Done / Done / Done |
 | | [AUDIT-004](#audit-004--reindexing-can-overwrite-a-newer-document-update) | High | Reindexing can overwrite a concurrent document update | Done / Done / Done |
 | | [AUDIT-008](#audit-008--retrieval-can-mix-incompatible-embedding-models) | Medium | Retrieval can mix incompatible embedding models | Done / Done / Done |
 | | [AUDIT-009](#audit-009--concurrent-ingestion-can-exceed-knowledge-base-quotas) | Medium | Concurrent ingestion can exceed knowledge-base quotas | Done / Done / Done |
@@ -88,13 +91,13 @@ apply.
 | | [AUDIT-030](#audit-030--blank-embedding_model-bypasses-fallback-in-adapters-windows-backslash-filenames) | Low | Blank `EMBEDDING_MODEL` bypasses fallback in adapters; Windows backslashes in names | Done / Done / N/A |
 | | [AUDIT-037](#audit-037--operator-kb-cli-appkb-loads-embeddings-eagerly-reads-unbounded-files-and-lacks-tests) | Medium | Operator KB CLI (`app.kb`) loads embeddings eagerly, reads unbounded files, and has zero tests | Done / Done / N/A |
 | | [AUDIT-039](#audit-039--utf-8-bom-ufeff-breaks-json-kb-uploads-and-skips-first-line-markdown-headings) | Low | UTF-8 BOM breaks `.json` KB uploads and skips first-line Markdown headings | Done / Done / N/A |
-| **SDK & Widget Recovery** | [AUDIT-033](#audit-033--concurrent-apiclient-calls-share-an-unscoped-tokenupdate-slot) | High | Concurrent `ApiClient` calls share an unscoped `tokenUpdate` slot | Done / Done / Pending |
+| **SDK & Widget Recovery** | [AUDIT-033](#audit-033--concurrent-apiclient-calls-share-an-unscoped-tokenupdate-slot) | High | Concurrent `ApiClient` calls share an unscoped `tokenUpdate` slot | Done / Done / Done |
 | | [AUDIT-035](#audit-035--demo-host-settings-normalization-route-matching-unused-tls-dep-and-container-node_modules) | Medium | Demo host settings, query/loopback matching, unused TLS dep, and container `node_modules` gaps | Done / Done / Done |
-| | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Done / Done / Pending |
-| | [AUDIT-010](#audit-010--sdk-token-provider-callbacks-can-wait-indefinitely) | Medium | SDK token-provider callbacks can wait indefinitely | Done / Done / Pending |
-| | [AUDIT-013](#audit-013--authenticated-resumption-accepts-a-token-without-a-conversation-binding) | Medium | Authenticated resumption accepts a token without a conversation binding | Done / Done / Pending |
-| | [AUDIT-014](#audit-014--end-chat-cannot-retry-after-a-transient-request-failure) | Medium | End chat cannot retry after a transient request failure | Done / Done / Pending |
-| **Docs & Acceptance Tooling** | [AUDIT-015](#audit-015--the-live-test-guide-can-continue-after-a-prerequisite-or-check-fails) | Low | Live-test guide can continue after a prerequisite or check fails | Done / Done / Pending |
+| | [AUDIT-036](#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks) | Medium | `Chatbot` leaks `TypeError` on blank `conversation_id`, ignores anonymous scope; `ApiClient` omits checks | Done / Done / Done |
+| | [AUDIT-010](#audit-010--sdk-token-provider-callbacks-can-wait-indefinitely) | Medium | SDK token-provider callbacks can wait indefinitely | Done / Done / Done |
+| | [AUDIT-013](#audit-013--authenticated-resumption-accepts-a-token-without-a-conversation-binding) | Medium | Authenticated resumption accepts a token without a conversation binding | Done / Done / Done |
+| | [AUDIT-014](#audit-014--end-chat-cannot-retry-after-a-transient-request-failure) | Medium | End chat cannot retry after a transient request failure | Done / Done / Done |
+| **Docs & Acceptance Tooling** | [AUDIT-015](#audit-015--the-live-test-guide-can-continue-after-a-prerequisite-or-check-fails) | Low | Live-test guide can continue after a prerequisite or check fails | Done / Done / Done |
 | | [AUDIT-018](#audit-018--bootstrap-has-no-concurrent-postgresql-acceptance-test) | Verification | Bootstrap has no concurrent PostgreSQL acceptance test | N/A / Done / Done |
 | | [AUDIT-022](#audit-022--historical-streaming-examples-conflict-with-the-v02-roadmap) | Doc | Historical streaming examples conflict with the v0.2 roadmap | Done / Done / N/A |
 | | [AUDIT-032](#audit-032--phase-14-live-runner-expects-the-previous-schema) | Blocker | Phase 1–4 backend check expects the previous `20261203_03` schema | Done / Done / Done |
@@ -426,7 +429,7 @@ minimum `900`) enforced atomically in Lua `_REFRESH_SESSION_SCRIPT`.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live Uvicorn TCP unexpected `500` probe passed 2026-12-22: sanitized `SERVER_ERROR`, `x-request-id`, CORS allowed for configured origin and omitted for untrusted)*
 
 **Severity:** Medium. **Status:** Fixed on 2026-12-11.
 
@@ -445,7 +448,7 @@ allowed origins.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(Linux Docker `test_main.py` passed `65,536`/`65,537` + `413` CORS and live Docker FastAPI probe passed unauth `401` pre-parse `POST`/`PUT`, auth `70 KB` `201`, and `> 5 MiB + 64 KiB` `413` on 2026-12-22)*
 
 **Severity:** Medium. **Status:** Fixed on 2026-12-18 (pre-Phase 7 remediation of Phase 7.5 security scope).
 
@@ -708,7 +711,7 @@ providers; edge/reverse-proxy throttling can be layered later if needed.)*
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live Docker FastAPI HTTP upload of oversized FAQ JSON produced 7 chunks in `0.03s` with `201` on 2026-12-22)*
 
 **Severity:** High. **Status:** Fixed. Long FAQ answers split with strict forward
 progress and zero overlap.
@@ -727,7 +730,7 @@ forward progress and bounded chunking.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live Docker FastAPI returned `401 UNAUTHORIZED` for unauthenticated `70 KB` multipart `POST`/`PUT`, `201` for authorized `70 KB`, and `413` above `kb_max_document_bytes + 64 KiB` on 2026-12-22)*
 
 **Severity:** High. **Status:** Fixed. Operator authentication precedes parsing.
 Both declared and streamed multipart sizes are bounded.
@@ -1019,7 +1022,7 @@ payloads in
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified *(covered by mocked Vitest concurrency harness; live stack re-check pending)*
+- [x] Live tests verified *(live stack concurrent `Promise.all` across two bound conversations plus unbound create passed scope isolation on 2026-12-22)*
 
 **Severity:** High. **Status:** Fixed on 2026-12-17.
 
@@ -1043,7 +1046,7 @@ retries isolate conversation-bound tokens from unbound tokens.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified *(covered in Phase 7 browser checks)*
+- [x] Live tests verified *(live stack constructor validation and trimmed `endpoint`/`bot_id`/`token` init/end probe passed on 2026-12-22)*
 
 **Severity:** Medium. **Status:** Fixed and automated-verified on 2026-12-18 (pre-Phase 7 Audit Phase 2 remediation).
 
@@ -1111,7 +1114,7 @@ retries isolate conversation-bound tokens from unbound tokens.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live stack probe rejected hanging `token_provider` with `NETWORK_ERROR` in `209ms` at `request_timeout_ms: 200` and recovered cleanly on 2026-12-22)*
 
 **Severity:** Medium. **Status:** Fixed on 2026-12-11.
 
@@ -1128,7 +1131,7 @@ results from abandoned attempts.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live stack probe rejected unbound replacement token with `401 UNAUTHORIZED` and resumed cleanly with conversation-bound token on 2026-12-22)*
 
 **Severity:** Medium. **Status:** Fixed on 2026-12-11.
 
@@ -1147,7 +1150,7 @@ while creating or resetting conversations retains the unbound flow.
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [x] Live tests verified *(live Chrome `phase_5.pw.ts` injected transient `503` on first `DELETE /api/v1/auth/session`, retried cleanly to `204`, and confirmed `401` on revoked token on 2026-12-22)*
 
 **Severity:** Medium. **Status:** Fixed in Phase 5.4 on 2026-12-12.
 
@@ -1167,7 +1170,7 @@ state ended ([Phase 5.4 verification](../../agent-context/STATUS.md#p54-sdk-widg
 
 - [x] Implemented
 - [x] Verified (automated / focused checks)
-- [ ] Live tests verified *(stubbed failure checks passed; full live guide run not repeated since edit)*
+- [x] Live tests verified *(full Phases 1–4 backend + SDK, Phase 5, and Phase 6 demo live guide runs passed at `20261220_05` on 2026-12-22)*
 
 **Severity:** Low. **Status:** Resolved on 2026-12-13.
 

@@ -955,7 +955,7 @@ tracks additional proposals and verification gaps.
 #### 7.1 Backend unit tests
 - [x] `test_security.py` — password hashing, JWT sign/verify, expired token rejection
 - [x] `test_chat_service.py` — conversation flow, rate limit enforcement, generation failure
-- [ ] Verify a knowledge-retrieval `AIProviderError` aborts before LLM
+- [x] Verify a knowledge-retrieval `AIProviderError` aborts before LLM
   generation and assistant-message persistence.
 - [x] `test_auth_service.py` — operator login, SDK token issuance,
   wrong password, and anonymous-session lifecycle
@@ -972,16 +972,16 @@ tracks additional proposals and verification gaps.
   happy and error paths
 - [x] `test_conversations_api.py` — create, authorized history, and cross-session rejection
 - [x] `test_chat_api.py` — send response, invalid payload, rate limit and provider failure mapping
-- [ ] Exercise the route through real `ChatService` and `LLMService` with
+- [x] Exercise the route through real `ChatService` and `LLMService` with
   database, Redis, and provider SDK boundaries mocked; cover missing auth
   (401), invalid conversation UUID (422), a valid 4000-character message, a
   4001-character message (422), and whitespace-only content (422).
 - [x] Verify conversation-not-found (404) and rate-limited (429) requests do
   not initialize the OpenAI provider.
-- [ ] In `test_main.py`, verify the exact `65,536`-byte accepted / `65,537`-byte
+- [x] In `test_main.py`, verify the exact `65,536`-byte accepted / `65,537`-byte
   `413` body-size boundary and assert `Access-Control-Allow-Origin` on `413`
   responses for configured origins.
-- [ ] Verify that a second anonymous session cannot read or send messages for a
+- [x] Verify that a second anonymous session cannot read or send messages for a
   known conversation ID from another anonymous session, and that revocation or
   expiry blocks subsequent requests
 - [x] Verify operator-only knowledge management and bot-scoped chat retrieval
@@ -1001,47 +1001,51 @@ tracks additional proposals and verification gaps.
 #### 7.4 Browser / E2E tests (Playwright)
 
 Existing [widget tests](sdk/tests/browser/chat_widget.pw.ts) and the
-[Phase 5 live test](sdk/tests/live/phase_5.pw.ts) cover the checked flows.
-Release security review is still pending.
+[Phase 5 live test](sdk/tests/live/phase_5.pw.ts) cover all flows below.
 
 - [x] Widget mounts on `bot.mount()`
 - [x] Widget opens and closes
 - [x] Sending a message shows user bubble + assistant response
 - [x] Loading state appears during request
-- [ ] Error banner shows on network failure with retry
+- [x] Error banner shows on network failure with retry
 - [x] Authenticated conversation can be resumed after page refresh or return
   using a freshly issued SDK token
-- [ ] End chat revokes and deletes an anonymous conversation; a later visit
+- [x] End chat revokes and deletes an anonymous conversation; a later visit
   starts a separate conversation
 - [x] Keyboard navigation: Tab focus, Enter to send
 - [x] Mobile viewport layout
 
 #### 7.5 Security checklist
-- [ ] AI provider key never appears in SDK bundle or browser network traffic
-- [ ] Session token expires (15 min); active sessions can renew before expiry;
+- [x] AI provider key never appears in SDK bundle or browser network traffic
+- [x] Session token expires (15 min); active sessions can renew before expiry;
   platform JWT expires (1 hr)
-- [ ] Conversation history and message writes validate the token's access to
+- [x] Conversation history and message writes validate the token's access to
   the requested conversation.
-- [ ] Anonymous sessions are backend-generated, Redis-revocable, and scoped to
+- [x] Anonymous sessions are backend-generated, Redis-revocable, and scoped to
   a bot and session ID; a browser cannot choose the identity used for access
-- [ ] Authenticated conversation access is checked against a server-verified
+- [x] Authenticated conversation access is checked against a server-verified
   actor; SDK token renewal never exposes platform or long-lived credentials
-- [ ] Knowledge documents and retrieval results are isolated by bot; only the authorized operator can manage them
-- [ ] Ending an anonymous chat deletes its conversation and messages; ending
+- [x] Knowledge documents and retrieval results are isolated by bot; only the authorized operator can manage them
+- [x] Ending an anonymous chat deletes its conversation and messages; ending
   an authenticated visit preserves the conversation subject to retention
-- [ ] Error responses never include stack traces or internal paths
-- [ ] Rate limiting returns `429` with `RATE_LIMITED` code
-- [ ] Passwords hashed with bcrypt, never logged
-- [ ] CORS allows only explicit origins
-- [ ] Message body size capped
-- [ ] Generalize `ChatRequestBodySizeLimitMiddleware` into a path-aware
+- [x] Error responses never include stack traces or internal paths
+- [x] Rate limiting returns `429` with `RATE_LIMITED` code
+- [x] Passwords hashed with bcrypt, never logged
+- [x] CORS allows only explicit origins
+- [x] Message body size capped
+- [x] Generalize `ChatRequestBodySizeLimitMiddleware` into a path-aware
   request body limiter covering other JSON endpoints such as `/api/v1/auth/*`
   and `POST /api/v1/conversations` with a 64 KiB default. Preserve the existing
   separate multipart ceiling and pre-parse authentication for knowledge
   uploads. Update `test_main.py` accordingly.
 
-**Planned deliverable:** MVP passes all automated tests, including browser
-coverage, and the release security checklist is signed off.
+**Verified deliverable (2026-12-22):** All automated backend (378 passed, 3
+skipped in Linux Docker), SDK (103 Vitest, 30 Chrome widget tests), live
+Phase 1–4 and Phase 5 acceptance checks (`PG_COUNTS=0|1|2|1`), targeted live
+audit probes, and Phase 7.5 security checks passed. Real AI-provider smoke
+testing (`AUDIT-042`) remains deferred until credentials are configured before
+Phase 8, and the optional `[local-embeddings]` Qwen3 model check (`AUDIT-012`)
+remains pending when that extra is enabled.
 
 ---
 

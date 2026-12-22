@@ -276,3 +276,132 @@ def test_rejected_chat_request_does_not_load_provider_settings(
     assert settings_reads == 0
     assert provider_creations == 0
     assert len(service.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_chat_route_through_real_services_enforces_auth_uuid_and_content_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import JSON, MetaData, event
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.integrations import openai_provider as openai_module
+    from app.models import Bot, ChatRequest, Conversation, Message, User
+    from app.services import chat_service as chat_service_module
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def enable_foreign_keys(connection, _record) -> None:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    try:
+        metadata = MetaData()
+        for model in (User, Bot, Conversation, Message, ChatRequest):
+            model.__table__.to_metadata(metadata)
+        for column in (
+            metadata.tables["bots"].c.configuration,
+            metadata.tables["conversations"].c.metadata,
+        ):
+            column.type = JSON()
+            column.server_default = None
+        async with engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        owner = User(email=f"owner-{uuid4()}@example.test", hashed_password="fake-hash")
+        bot = Bot(owner=owner, name="Bot", model="test", system_prompt="Answer clearly.")
+        session_id = uuid4()
+        conversation = Conversation(bot=bot, external_session_id=session_id)
+        async with sessions.begin() as db_session:
+            db_session.add(conversation)
+
+        fake_settings = SimpleNamespace(
+            demo_replies=False,
+            demo_bot_id=None,
+            openai_api_key=SimpleNamespace(get_secret_value=lambda: "sk-test-key"),
+            openai_model="gpt-test-model",
+        )
+        openai_create = AsyncMock(
+            return_value=SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="Bounded reply."))]
+            )
+        )
+        openai_client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=openai_create)),
+            close=AsyncMock(),
+        )
+        monkeypatch.setattr(openai_module, "AsyncOpenAI", lambda **_kwargs: openai_client)
+        monkeypatch.setattr(chat_module, "get_settings", lambda: fake_settings)
+        monkeypatch.setattr(chat_service_module, "get_settings", lambda: fake_settings)
+        monkeypatch.setattr(chat_service_module, "is_session_active", AsyncMock(return_value=True))
+        monkeypatch.setattr(chat_service_module, "enforce_session_request_limits", AsyncMock())
+        retrieve = AsyncMock(return_value=SimpleNamespace(formatted_context=None))
+        monkeypatch.setattr(
+            chat_service_module,
+            "KnowledgeService",
+            lambda: SimpleNamespace(retrieve_relevant_context=retrieve),
+        )
+
+        # Unauthenticated app (no get_session_claims override) rejects missing auth with 401.
+        unauth_app = FastAPI()
+        unauth_app.include_router(router)
+        register_exception_handlers(unauth_app)
+        unauth_app.dependency_overrides[get_session] = lambda: object()
+        with TestClient(unauth_app) as unauth_client:
+            missing_auth = unauth_client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                json={"content": "hello"},
+            )
+        assert missing_auth.status_code == 401
+        assert missing_auth.json()["error"]["code"] == "UNAUTHORIZED"
+
+        # Authenticated app uses real ChatService + real LLMService + mocked SDK/DB/Redis edges.
+        async def override_session():
+            async with sessions() as db_session:
+                yield db_session
+
+        claims = SessionClaims(bot_id=bot.id, session_id=session_id, session_kind="anonymous")
+        app = FastAPI()
+        app.include_router(router)
+        register_exception_handlers(app)
+        app.dependency_overrides[get_session] = override_session
+        app.dependency_overrides[get_session_claims] = lambda: claims
+
+        with TestClient(app) as client:
+            bad_uuid = client.post(
+                "/api/v1/conversations/not-a-uuid/messages",
+                json={"content": "hello"},
+            )
+            assert bad_uuid.status_code == 422
+            assert bad_uuid.json()["error"]["code"] == "INVALID_REQUEST"
+
+            too_long = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                json={"content": "x" * 4001},
+            )
+            assert too_long.status_code == 422
+            assert too_long.json()["error"]["code"] == "INVALID_REQUEST"
+
+            whitespace = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                json={"content": "   \t\n"},
+            )
+            assert whitespace.status_code == 422
+            assert whitespace.json()["error"]["code"] == "INVALID_REQUEST"
+
+            assert openai_create.await_count == 0
+
+            valid_4000 = client.post(
+                f"/api/v1/conversations/{conversation.id}/messages",
+                json={"content": "a" * 4000},
+            )
+            assert valid_4000.status_code == 200
+            body = valid_4000.json()
+            assert body["user_message"]["content"] == "a" * 4000
+            assert body["assistant_message"]["content"] == "Bounded reply."
+            assert openai_create.await_count == 1
+    finally:
+        await engine.dispose()

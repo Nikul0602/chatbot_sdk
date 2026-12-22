@@ -325,6 +325,35 @@ async def test_failure_leaves_empty_history_and_same_id_can_retry(
     assert provider_mocks.limit.await_count == 2
 
 
+@pytest.mark.asyncio
+async def test_retrieval_ai_provider_error_aborts_before_llm_and_persistence(
+    chat_database,
+    provider_mocks,
+) -> None:
+    sessions, claims, conversation_id = chat_database
+    request_id = uuid4()
+    provider_mocks.retrieve.side_effect = AIProviderError("private embedding failure")
+
+    async with sessions() as session:
+        with pytest.raises(AIProviderError):
+            await ChatService().send_message(
+                session,
+                claims,
+                conversation_id,
+                "What is the return policy?",
+                provider_mocks.llm,
+                request_id=request_id,
+            )
+        assert await MessageRepository(session).list_for_conversation(conversation_id) == []
+        row = await session.get_one(ChatRequest, (conversation_id, request_id))
+        assert row.user_message_id is None
+        assert row.assistant_message_id is None
+        assert row.lease_id is None
+        assert row.lease_expires_at is None
+
+    provider_mocks.llm.generate_response.assert_not_awaited()
+
+
 @pytest.mark.parametrize("expire_lease", [False, True])
 @pytest.mark.asyncio
 async def test_overlapping_requests_and_recovery_from_an_expired_lease(

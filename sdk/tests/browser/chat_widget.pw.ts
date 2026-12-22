@@ -592,6 +592,49 @@ test("widget shows a send error and retries the preserved draft with the same re
   expect(unhandled).toEqual([]);
 });
 
+test("error banner shows on network failure and retries with the same request ID", async ({ page }) => {
+  const sent: MessageRequest[] = [];
+  await mockConversationRoutes(page, "fixture-bot", [], message => {
+    sent.push(message);
+  });
+  let abortedRequestId: string | undefined;
+  await page.route(`${origin}/api/v1/conversations/fixture-conversation/messages`, async route => {
+    if (route.request().method() !== "POST" || abortedRequestId !== undefined) {
+      return route.fallback();
+    }
+    abortedRequestId = (route.request().postDataJSON() as MessageRequest).request_id;
+    return route.abort("failed");
+  });
+  await attachComposerClient(page);
+  const widget = page.locator("chatbot-widget");
+  await widget.evaluate((element: ChatWidget) => {
+    element.client!.on("error", error => {
+      element.dataset.lastError = error.code;
+    });
+  });
+  await widget.getByRole("button", { name: "Open chat" }).click();
+  const input = widget.getByRole("textbox", { name: "Message" });
+  const send = widget.getByRole("button", { name: "Send" });
+
+  await input.fill("Offline draft");
+  await send.click();
+  await expect(widget.getByRole("alert")).toHaveText("The network request failed.");
+  await expect(widget.locator(".chat-error")).toBeVisible();
+  await expect(widget).toHaveAttribute("data-last-error", "NETWORK_ERROR");
+  await expect(input).toHaveValue("Offline draft");
+  await expect(input).toBeEnabled();
+  await expect(widget.getByRole("listitem")).toHaveCount(0);
+
+  await widget.getByRole("button", { name: "Retry sending message" }).click();
+  await expect(widget.getByRole("listitem")).toHaveCount(2);
+  await expect(widget.getByRole("alert")).toBeEmpty();
+  await expect(widget.locator(".chat-error")).toBeHidden();
+  await expect(input).toHaveValue("");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.content).toBe("Offline draft");
+  expect(sent[0]?.request_id).toBe(abortedRequestId);
+});
+
 test("composer keeps the replacement client's draft when an old send finishes", async ({ page }) => {
   let releaseSend!: () => void;
   const paused = new Promise<void>(resolve => { releaseSend = resolve; });

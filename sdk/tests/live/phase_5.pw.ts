@@ -96,13 +96,43 @@ test("Phase 5 widget sends, recovers, ends, and resumes over the live local stac
   await expect(panel).toBeHidden();
   await widget.evaluate((element: ChatWidget) => element.client!.toggle());
   await expect(history).toHaveCount(4);
+  let failEndOnce = true;
+  await page.route(`${endpoint}/api/v1/auth/session`, async route => {
+    if (failEndOnce && route.request().method() === "DELETE") {
+      failEndOnce = false;
+      return route.fulfill({ status: 503 });
+    }
+    return route.continue();
+  });
   await widget.getByRole("button", { name: "End chat" }).click();
+  await expect(widget.getByRole("alert")).toHaveText("Could not confirm that the chat ended.");
+  await widget.getByRole("button", { name: "Retry ending chat" }).click();
   await expect(widget.getByRole("status")).toHaveText("Chat ended.");
   await expect(history).toHaveCount(0);
+  await page.unroute(`${endpoint}/api/v1/auth/session`);
   const oldAccess = await request.get(`${endpoint}/api/v1/conversations/${anonymousConversation}/messages`, {
     headers: { Authorization: `Bearer ${anonymousToken}` },
   });
   expect(oldAccess.status()).toBe(401);
+  await widget.evaluate((element: ChatWidget) => element.client!.destroy());
+  await expect(widget).toHaveCount(0);
+
+  const secondAnonymousToken = await issueToken();
+  await mount(secondAnonymousToken, false);
+  await widget.evaluate((element: ChatWidget) => element.client!.open());
+  await expect(widget.getByText("Welcome to the live chat")).toBeVisible();
+  await expect(history).toHaveCount(0);
+  await send("Second anonymous visit");
+  await expect(history).toHaveCount(2);
+  const secondConversation = await widget.evaluate((element: ChatWidget) => element.client!.conversation_id!);
+  expect(secondConversation).not.toBe(anonymousConversation);
+  const priorConversation = await request.get(`${endpoint}/api/v1/conversations/${anonymousConversation}/messages`, {
+    headers: { Authorization: `Bearer ${secondAnonymousToken}` },
+  });
+  expect(priorConversation.status()).toBe(404);
+  await widget.getByRole("button", { name: "End chat" }).click();
+  await expect(widget.getByRole("status")).toHaveText("Chat ended.");
+  await expect(history).toHaveCount(0);
   await widget.evaluate((element: ChatWidget) => element.client!.destroy());
   await expect(widget).toHaveCount(0);
 

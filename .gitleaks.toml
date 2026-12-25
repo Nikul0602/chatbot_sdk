@@ -24,9 +24,12 @@ commits = ["7e3432ae06aec9fbde58d5c33ece2772afca3002"]
 paths = ['''^MASTER_IMPLEMENTATION_PLAN\.md$''']
 
 [[allowlists]]
-description = "Fake logging test fixture strings quoted verbatim in STATUS.md commit 9b962fe"
+description = "Fake logging test fixture strings quoted verbatim in STATUS.md commits 9b962fe and da29569"
 condition = "AND"
-commits = ["9b962fe252a37b8e8d066f53bee594fac59c9c30"]
+commits = [
+  "9b962fe252a37b8e8d066f53bee594fac59c9c30",
+  "da295697dbeeae19a260869d7e56eb12bc9d491a",
+]
 paths = ['''^docs/agent-context/STATUS\.md$''']
 regexTarget = "secret"
 regexes = [

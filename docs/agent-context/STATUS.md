@@ -222,7 +222,7 @@ Next action: Confirm whether to apply item 4 next.
 
 ### PUB-HYGIENE-001 — Public GitHub repository hygiene (item 1)
 
-Status: Complete (`2026-12-25`; CI `backend` and `sdk` passed on `9b962fe252a3`; local `gitleaks git` passed with `0` leaks across `94` commits; CI `secret-scan` rerun pending push; GitHub Secret Scanning remains manual after publishing).
+Status: Complete (`2026-12-25`; CI `backend` and `sdk` passed; `.gitleaks.toml` updated for duplicate commit `da295697dbee`; CI `secret-scan` rerun pending push; GitHub Secret Scanning remains manual after publishing).
 
 Phase: Public GitHub release preparation
 
@@ -300,6 +300,14 @@ Verification:
 - `gitleaks git --config .gitleaks.toml --log-opts="--all" --redact --verbose`
   (run by user on `2026-12-25`): `94` commits scanned (`5.44 MB`),
   `no leaks found` (includes `9b962fe252a37b8e8d066f53bee594fac59c9c30`).
+- GitHub Actions runs `51751384785` (`41ca79f`) and `51751740550` (`7624f3a`):
+  `secret-scan` (`--redact --verbose`) identified the exact remaining `2`
+  findings, both on duplicate/merged commit
+  `da295697dbeeae19a260869d7e56eb12bc9d491a` (identical tree to
+  `9b962fe252a37b8e8d066f53bee594fac59c9c30`): `docs/agent-context/STATUS.md:275`
+  (`jwt`) and `docs/agent-context/STATUS.md:272` (`generic-api-key`). Added
+  `da295697dbeeae19a260869d7e56eb12bc9d491a` to the existing commit+path+secret
+  `[[allowlists]]` entry in `.gitleaks.toml`.
 - Pending: rerun of CI `secret-scan` after committing and pushing this fix.
 
 Remaining work:

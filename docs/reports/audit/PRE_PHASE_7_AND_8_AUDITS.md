@@ -1,4 +1,4 @@
-# Pre-Phase 7 and Pre-Phase 8 Audit Gate
+# Pre-Phase 7 Audit Gate & Public GitHub Release Scope
 
 ## 1. Audits That Should Get Fixed Before Starting Phase 7
 
@@ -37,14 +37,14 @@ Fix the open code, configuration, SDK, knowledge-base, logging, and live-runner 
 
 ---
 
-## 2. Audits That Should Get Fixed Before Starting Phase 8
+## 2. Remaining Items Before Public GitHub Release
 
-Before entering Phase 8 (production cloud deployment and public npm publishing), complete every Phase 7 audit gate above plus the remaining live verification and release-readiness items:
+Per the 2026-12-25 decision, the project will be published publicly on GitHub for self-hosted/source use rather than cloud-deployed or published to npm. Production deployment (`AUDIT-023` cloud rollout), `npm publish`, and CD deploy/publish pipelines are removed from active scope.
 
-### Complete & Live-Verify All Pre-Phase 7 & Phase 7 Audits
+### Optional / Pre-Production Verification Checks
 - [x] **All Section 1 items above** (`AUDIT-008`, `012`, `016`, `017`, `019`, `021`, `027`–`041` — Phase 7 live/E2E acceptance and Phase 7.5 security sign-off completed 2026-12-22; `AUDIT-012` optional real `[local-embeddings]` Qwen3 model check remains noted below).
 - [x] **[AUDIT-018](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-018--bootstrap-has-no-concurrent-postgresql-acceptance-test)** *(Verification gap — Live-verified 2026-12-20)* — 8 simultaneous `startup_service()` attempts against a fresh empty `20261220_05` disposable PostgreSQL 16 database all succeeded with exactly 1 active operator owning 1 default bot.
-- [ ] **[AUDIT-042](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested)** *(Verification gap — Blocked 2026-12-20: no real provider keys/`EMBEDDING_PROVIDER` set in `.env`, `backend/.env` absent; deferred to before Phase 8)* — Perform one authorized bounded live smoke run against real configured LLM/embedding provider endpoint(s) on disposable data once credentials are configured.
+- [ ] **[AUDIT-042](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested)** *(Optional before real-provider usage — Blocked 2026-12-20: no real provider keys/`EMBEDDING_PROVIDER` set in `.env`, `backend/.env` absent)* — Not a blocker for publishing source code on GitHub as long as documentation notes that tests use provider doubles or `DEMO_REPLIES=true`. Run one bounded live smoke check before real traffic.
 - [ ] **Close remaining optional `[ ] Live tests verified` check on previously fixed audits:** *(10 of 11 closed on 2026-12-22)*
   - [x] **[AUDIT-001](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-001--oversized-faq-entries-can-hang-the-api-worker)** *(live-verified 2026-12-22: 7 chunks in `0.03s`)*
   - [x] **[AUDIT-002](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-002--unauthenticated-uploads-consume-resources-before-rejection)** *(live-verified 2026-12-22: unauth `401` pre-parse `POST`/`PUT`, auth `70 KB` `201`, over-ceiling `413`)*
@@ -58,6 +58,6 @@ Before entering Phase 8 (production cloud deployment and public npm publishing),
   - [x] **[AUDIT-033](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-033--concurrent-apiclient-calls-share-an-unscoped-tokenupdate-slot)** *(live-verified 2026-12-22: concurrent `Promise.all` scope isolation against live API)*
   - [x] **[AUDIT-036](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-036--chatbot-leaks-typeerror-on-blank-conversation_id-and-ignores-anonymous-scope-apiclient-omits-bot_idtoken-checks)** *(live-verified 2026-12-22: live constructor validation and trimmed init/end)*
 
-### Phase 8 Scope (Completed During Phase 8 Before Production/Public Release)
-- [ ] **[AUDIT-023](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-023--production-api-container-readiness-and-service-security)** *(Planned, Phase 8.1)* — Production secrets management, cloud managed PostgreSQL/Redis TLS & isolation, migrations, and readiness/liveness verification.
-- [ ] **[AUDIT-024](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-024--package-root-api-public-release-and-installation-guide)** *(Planned, Phase 8.2 & 8.4)* — Public package configuration, registry release (`npm publish --access public`), release docs, and `v0.1.0` tag.
+### Phase 8 Scope (Public GitHub Release — Trimmed 2026-12-25)
+- [ ] **[AUDIT-024](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-024--package-root-api-public-release-and-installation-guide)** *(Remaining: optional `v0.1.0` Git tag; `sdk/README.md` complete 2026-12-25; npm publishing dropped)* — Local SDK usage, `ChatbotOptions`, `ChatbotTheme`, methods, and events are documented in [sdk/README.md](../../../sdk/README.md); keep `"private": true` in `sdk/package.json`.
+- ~~**[AUDIT-023](IMPLEMENTATION_AUDIT_2026-12-08.md#audit-023--production-api-container-readiness-and-service-security)**~~ *(Dropped 2026-12-25 — cloud deployment removed from scope; local `backend/Dockerfile` and Compose `api`/`demo` profiles remain verified).*

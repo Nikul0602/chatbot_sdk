@@ -40,7 +40,7 @@ A self-hosted chatbot platform with a **Python / FastAPI backend** and an **embe
 ### Reliability, Rate Limiting & SDK
 - **Idempotent message delivery:** Conversation-scoped `request_id` tracking (`chat_requests` table) with lease locking replays completed replies on safe retries and returns `409 MESSAGE_IN_PROGRESS` or `409 IDEMPOTENCY_CONFLICT` on concurrent or conflicting retries.
 - **Atomic Redis rate limits:** Enforces per-session sliding-window limits (default `25` requests / `60s`) and daily installation caps (default `15,000` requests / UTC day), returning `429 RATE_LIMITED` with `Retry-After`.
-- **Input & payload guards:** Rejects blank messages or text over `4,000` characters, and enforces a pre-parse `64 KiB` body limit on chat message requests.
+- **Input & payload guards:** Rejects blank messages or text over `4,000` characters, enforces a pre-parse `64 KiB` body limit across non-upload HTTP routes (preserving pre-auth bounded multipart uploads for knowledge-base routes), and bounds conversation metadata to `5` nesting levels / `4,096` UTF-8 bytes.
 - **TypeScript SDK (`@chatbot-platform/sdk`):** Exports `ApiClient`, `Chatbot`, and shared contracts. `Chatbot` works in Node and can mount a Shadow DOM widget in the browser. Press Enter to send and Shift+Enter to add a newline. The widget shows progress and offers Retry for recoverable failures. End chat revokes the session. Collapsing the widget keeps the session active. [Try the local demo](#5-run-the-local-demo).
 
 ---
@@ -435,6 +435,10 @@ npm test
 npm run build
 ```
 
+### Verification Scope Note
+
+Automated tests and local live-stack acceptance runs use deterministic AI-provider test doubles or `DEMO_REPLIES=true` so no paid provider calls are made during routine checks. A real external AI-provider smoke test (`AUDIT-042`) has not been executed yet; run a bounded check with your configured LLM and embedding provider credentials before serving real traffic.
+
 ### Live-stack acceptance suite
 
 The [live acceptance guide](docs/guides/phase-1-to-4-live-tests.md) covers
@@ -458,23 +462,28 @@ The Phase 5 and 6 browser flows run independently.
 ├── docs/
 │   ├── guides/             # Setup, operator configuration, rate limits, and troubleshooting
 │   ├── agent-context/      # Architectural decisions, workflow rules, and live status
+│   ├── archive/            # Historical status logs (Dec 2026)
 │   ├── planning/           # Historical planning inputs
 │   └── reports/            # Verification and audit reports
+├── LICENSE                 # Apache License 2.0
+├── SECURITY.md             # Vulnerability reporting and secret boundaries
+├── CONTRIBUTING.md         # Local checks and contribution guidelines
 ├── docker-compose.yml      # Local PostgreSQL, Redis, FastAPI and demo
 ├── .env.example            # Environment configuration template
-├── requirements.txt        # Synchronized Python dependencies
 └── MASTER_IMPLEMENTATION_PLAN.md
 ```
 
 ### Further Reading
+- [SDK guide & API reference](sdk/README.md)
 - [Repository map](project-structure.md)
 - [API error contract & status mappings](docs/guides/api-error-contract.md)
 - [Local development commands](docs/guides/local-development-commands.md)
-- [Knowledge base checks](docs/guides/phase-3.3-testing-guide.md)
+- [Knowledge base checks](docs/guides/knowledge-base-testing.md)
 - [Audit and verification reports](docs/reports/README.md)
 - [Docker PostgreSQL & Redis setup](docs/guides/postgresql-redis-docker-setup.md)
-- [Operator setup & key rotation guide](docs/guides/phase-2.11-operator-setup.md)
-- [Rate limiting reference](docs/guides/phase-2.12-rate-limiting.md)
-- [Knowledge base architecture & retrieval design](docs/guides/phase-3.3-knowledge-base-design.md)
+- [Database setup & migrations](docs/guides/database-setup.md)
+- [Operator setup & key rotation guide](docs/guides/operator-setup.md)
+- [Rate limiting reference](docs/guides/rate-limiting.md)
+- [Knowledge base architecture & retrieval design](docs/guides/knowledge-base-design.md)
 - [Windows Uvicorn & Redis troubleshooting](docs/guides/windows-uvicorn-redis-troubleshooting.md)
-- [Architectural decisions](docs/agent-context/DECISIONS.md) | [Master plan](MASTER_IMPLEMENTATION_PLAN.md) | [Implementation status](docs/agent-context/STATUS.md)
+- [Architectural decisions](docs/agent-context/DECISIONS.md) | [Master plan](MASTER_IMPLEMENTATION_PLAN.md) | [Implementation status](docs/agent-context/STATUS.md) | [Security policy](SECURITY.md) | [Contributing](CONTRIBUTING.md)

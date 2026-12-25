@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -163,61 +163,3 @@ async def delete_anonymous_conversations(
         claims.bot_id,
         claims.session_id,
     )
-
-
-async def _add_message(
-    session: AsyncSession,
-    claims: SessionClaims,
-    conversation_id: UUID,
-    *,
-    role: Literal["user", "assistant"],
-    content: str,
-) -> Message:
-    await _get_owned_conversation(session, claims, conversation_id)
-    message = await MessageRepository(session).create(
-        conversation_id=conversation_id,
-        role=role,
-        content=content,
-    )
-    await session.commit()
-    await session.refresh(message)
-    return message
-
-
-async def add_user_message(
-    session: AsyncSession,
-    claims: SessionClaims,
-    conversation_id: UUID,
-    content: str,
-) -> Message:
-    """Persist a user message after verifying access to its conversation."""
-    return await _add_message(
-        session,
-        claims,
-        conversation_id,
-        role="user",
-        content=content,
-    )
-
-
-async def add_assistant_message(
-    session: AsyncSession,
-    claims: SessionClaims,
-    conversation_id: UUID,
-    content: str,
-    *,
-    provider_message_id: str | None = None,
-    token_count: int = 0,
-) -> Message:
-    """Persist an assistant message after verifying conversation ownership."""
-    await _get_owned_conversation(session, claims, conversation_id)
-    message = await MessageRepository(session).create(
-        conversation_id=conversation_id,
-        role="assistant",
-        content=content,
-        provider_message_id=provider_message_id,
-        token_count=token_count,
-    )
-    await session.commit()
-    await session.refresh(message)
-    return message

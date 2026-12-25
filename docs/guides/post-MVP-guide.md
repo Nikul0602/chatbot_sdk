@@ -1,36 +1,30 @@
-### What Remains in the Project
+# Post-MVP Guide (Public GitHub Release)
 
-#### 1. Pre-Phase 8 Verification Gates ([PRE_PHASE_7_AND_8_AUDITS.md](file:///d:/YT/SDK/docs/reports/audit/PRE_PHASE_7_AND_8_AUDITS.md#L40-L59))
-All code/security/runner audits (`Audit Phases 1–4`, `AUDIT-018`, `AUDIT-032`, `AUDIT-041`) are closed, leaving:
+Per the 2026-12-25 decision, this project will be published publicly on GitHub for self-hosted/source use rather than deployed to cloud infrastructure or published to npm.
 
-- **`AUDIT-042` — Real AI-provider smoke test (Open / Blocked on credentials):**
-  - Routine automated and live checks use provider test doubles or `DEMO_REPLIES=true` (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `EMBEDDING_API_KEY`, and `EMBEDDING_PROVIDER` are unset in local `.env`, and `backend/.env` does not exist).
-  - Needs one authorized, bounded smoke run on disposable data against real configured LLM/embedding endpoint(s) covering ingestion, vector retrieval, grounded answer quality, no-match behavior, and clean `aclose()` ([IMPLEMENTATION_AUDIT_2026-12-08.md](file:///d:/YT/SDK/docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#L164-L194)).
-- **`AUDIT-012` — Optional `[local-embeddings]` Qwen3 live check (Pending only if that optional extra is used):**
-  - Stubbed Linux container + live PostgreSQL caching/concurrency/shutdown tests passed; downloading and loading the real `Qwen/Qwen3-Embedding-0.6B` model with `[local-embeddings]` installed remains unchecked ([IMPLEMENTATION_AUDIT_2026-12-08.md](file:///d:/YT/SDK/docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#L835)).
-- **Manual screen-reader speech check (`P5.6-SDK-WIDGET-ACCESSIBILITY-001`):**
-  - Automated Chrome accessibility checks and Narrator send-progress/error announcements passed; confirming spoken loading, successful assistant replies, End chat confirmation, and silence while collapsed remains open in [STATUS.md](file:///d:/YT/SDK/docs/agent-context/STATUS.md#L4737-L4744).
+## Remaining Phase 8 Items
 
-#### 2. Phase 8 — Deployment & Publishing ([MASTER_IMPLEMENTATION_PLAN.md](file:///d:/YT/SDK/MASTER_IMPLEMENTATION_PLAN.md#L1053-L1089))
-- **8.1 Backend Deployment (`AUDIT-023`):** Local [backend/Dockerfile](file:///d:/YT/SDK/backend/Dockerfile) and Compose `api` exist, while cloud rollout remains open:
-  - Deploy to cloud with managed PostgreSQL (`pgvector`) and managed Redis (TLS + network isolation).
-  - Configure all secrets/env vars via a secrets manager (never baked into images).
-  - Run `alembic upgrade head` in the deployment pipeline.
-  - Verify `/api/v1/health` (readiness) and `/api/v1/live` in the deployed environment and enable structured log/error monitoring.
-- **8.2 SDK Publishing (`AUDIT-024`):**
-  - [sdk/package.json](file:///d:/YT/SDK/sdk/package.json#L4) still sets `"private": true`; prepare package metadata for public release, verify final ESM/CJS/declaration outputs, publish via `npm publish --access public`, and tag `v0.1.0` in Git.
-- **8.3 CI/CD:**
-  - [.github/workflows/ci.yml](file:///d:/YT/SDK/.github/workflows/ci.yml) already runs backend Ruff/mypy/pytest and SDK/demo typecheck/tests/widget/build/exports, but still needs:
-    - Backend coverage reporting on PR CI.
-    - A CD workflow on tag push (build Docker image, deploy backend, publish SDK to npm).
-- **8.4 Documentation:**
-  - Add the public release quick-start to root `README.md`.
-  - Create `sdk/README.md` (currently absent) covering installation, the 5-line quick-start, and full API reference for `ChatbotOptions`, `ChatbotTheme`, methods, and events.
+See [Phase 8 — Public GitHub Release](../../MASTER_IMPLEMENTATION_PLAN.md#phase-8--public-github-release) and [Pre-Phase 7 Audit Gate & Public GitHub Release Scope](../reports/audit/PRE_PHASE_7_AND_8_AUDITS.md).
 
-#### 3. Final MVP Sign-Off & Post-v0.1 Roadmap ([MASTER_IMPLEMENTATION_PLAN.md](file:///d:/YT/SDK/MASTER_IMPLEMENTATION_PLAN.md#L1092-L1133))
-- **MVP Definition of Done:** Complete the remaining release-gate checkboxes (`npm install` from registry, demo working against the deployed backend, and final release sign-off of desktop/mobile, keyboard accessibility, credential isolation, and full test pass).
-- **Post-MVP Roadmap (out of v0.1 scope):**
-  - **v0.2:** Streaming SSE responses (`AUDIT-022`), custom launcher, expanded theme options.
-  - **v0.3:** Webhooks, usage limits, analytics events, multi-bot config.
-  - **v0.4:** End-user file uploads, function calling, human handoff.
-  - **v1.0:** Stable public API, framework adapters, production docs, SLA support. (Plus optional future enhancements noted in audits: blue/green embedding-index swaps in `AUDIT-008` and pinning the `pgvector/pgvector:pg16` digest in `AUDIT-041`.)
+- **8.2 GitHub release tag (`AUDIT-024`):** Verify final ESM, CJS, and declaration builds (`sdk/package.json` stays `"private": true`), then optionally create a `v0.1.0` Git tag / GitHub Release.
+- **8.3 CI:** Keep existing PR/push checks in [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and optionally add backend coverage reporting (`pytest --cov=app`).
+- **8.4 Documentation (`AUDIT-024`):** [sdk/README.md](../../sdk/README.md) is complete (local installation/consumption, 5-line quick-start, and full API reference for `ChatbotOptions`, `ChatbotTheme`, methods, and events).
+
+## Optional Verification Checks (Not Blockers for Publishing Source)
+
+- **`AUDIT-042` — Real AI-provider smoke test:** Routine automated and live acceptance tests use deterministic doubles or `DEMO_REPLIES=true`. Run one bounded smoke check against real provider credentials before serving real traffic ([IMPLEMENTATION_AUDIT_2026-12-08.md](../reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested)).
+- **`AUDIT-012` — Real `[local-embeddings]` Qwen3 model check:** Needed only if enabling the optional in-process embedding extra ([IMPLEMENTATION_AUDIT_2026-12-08.md](../reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md#audit-012--local-qwen-models-initialize-repeatedly-during-requests)).
+- **Manual screen-reader speech check (`P5.6-SDK-WIDGET-ACCESSIBILITY-001`):** Remaining spoken Narrator checks for successful replies, End chat confirmation, and quiet replies while collapsed ([STATUS_HISTORY_2026-12.md](../archive/STATUS_HISTORY_2026-12.md#p56-sdk-widget-accessibility-001--improve-widget-accessibility)).
+
+## Removed from Scope (2026-12-25)
+
+- Cloud deployment (managed PostgreSQL/Redis, secrets manager, HTTPS rollout, monitoring — `AUDIT-023`). Local [backend/Dockerfile](../../backend/Dockerfile), [demo/Dockerfile](../../demo/Dockerfile), and [docker-compose.yml](../../docker-compose.yml) remain for local Docker execution.
+- Public npm publishing (`npm publish --access public`).
+- Tag-triggered CD deploy/publish workflows.
+
+## Post-v0.1 Roadmap (Future Ideas)
+
+- **v0.2:** Streaming SSE responses (`AUDIT-022`), custom launcher, expanded theme options.
+- **v0.3:** Webhooks, usage limits, analytics events, multi-bot config.
+- **v0.4:** End-user file uploads, function calling, human handoff.
+- **v1.0:** Stable public API, framework adapters, production docs, SLA support.

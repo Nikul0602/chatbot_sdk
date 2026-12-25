@@ -1,0 +1,24 @@
+title = "Chatbot Platform gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake non-secret JWT fixture used in logging redaction tests"
+condition = "AND"
+paths = ['''^backend/tests/(?:unit/)?test_logging\.py$''']
+regexTarget = "secret"
+regexes = ['''eyJhbGciOiJub25lIn0\.eyJzdWIiOiJ0ZXN0In0\.fake-signature''']
+
+[[allowlists]]
+description = "Fake OpenAI-style API key fixture used in logging redaction tests"
+condition = "AND"
+paths = ['''^backend/tests/(?:unit/)?test_logging\.py$''']
+regexTarget = "secret"
+regexes = ['''sk-proj-1234567890abcdef''']
+
+[[allowlists]]
+description = "Historical documentation prose false positive in MASTER_IMPLEMENTATION_PLAN.md"
+condition = "AND"
+commits = ["7e3432ae06aec9fbde58d5c33ece2772afca3002"]
+paths = ['''^MASTER_IMPLEMENTATION_PLAN\.md$''']

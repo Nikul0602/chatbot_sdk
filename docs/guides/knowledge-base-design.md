@@ -1,6 +1,6 @@
 # Phase 3.3 — Knowledge base design and implementation
 
-The November 29 design is implemented. See the [verification guide](phase-3.3-testing-guide.md)
+The November 29 design is implemented. See the [verification guide](knowledge-base-testing.md)
 for focused checks and [implementation status](../agent-context/STATUS.md)
 for PostgreSQL, Redis and provider-double results.
 

@@ -222,7 +222,7 @@ Next action: Confirm whether to apply item 4 next.
 
 ### PUB-HYGIENE-001 — Public GitHub repository hygiene (item 1)
 
-Status: Complete (`2026-12-25`; local `gitleaks git` passed with `0` leaks; CI `secret-scan` run on push and GitHub Secret Scanning remain after publishing).
+Status: Complete (`2026-12-25`; CI `backend` and `sdk` passed on push; `secret-scan` allowlist fix applied locally and pending push; GitHub Secret Scanning remains manual after publishing).
 
 Phase: Public GitHub release preparation
 
@@ -264,15 +264,16 @@ Verification:
   `.pfx`, `id_rsa`, `id_ed25519`, `credentials.json`, `secrets.json`): `none`.
 - Pattern scan across `235` commits: 1 match (`[openai_key]` in commit
   `89adf2cf0a`, `backend/tests/unit/test_logging.py`), confirmed to be fake
-  redaction test strings (`sk-proj-1234567890abcdef` and `"sk-proj-" + "z" * 24`).
+  redaction test strings (a dummy `sk-proj-*` placeholder and
+  `"sk-proj-" + "z" * 24`).
 - Hardcoded secret env-var assignment scan across `235` commits: `none` outside
   `backend/tests/`.
 - `gitleaks detect --source . --log-opts="--all" --redact` (run by user on
   `2026-12-25`): `93` commits scanned (`5.18 MB`), `9` alerts — all verified
-  false positives: `1` fake `api_key=sk-proj-1234567890abcdef` in
+  false positives: `1` dummy `api_key` (`sk-proj-*` placeholder) in
   `test_logging.py:167` (`89adf2cf0a`), `1` prose/docs match in
   `MASTER_IMPLEMENTATION_PLAN.md:77` (`7e3432ae06`), and `7` commits referencing
-  fake test JWT `eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.fake-signature` in
+  a fake unsigned test JWT (`alg=none`, `fake-signature`) in
   `test_logging.py:49`. Zero real secrets found.
 - Verified local links in `CONTRIBUTING.md` and ran `git diff --check`.
 - Validated `.gitleaks.toml` with Python `tomllib` and `re.compile` (3
@@ -287,7 +288,19 @@ Verification:
   (`gitleaks dir --config .gitleaks.toml .gitleaks.toml --redact` reported
   `scanned ~0 bytes (0)` and `no leaks found`, so `.gitleaks.toml` itself will
   be scanned as part of the commit diff in CI `secret-scan`.)
-- Pending: GitHub Actions `secret-scan` job run on push.
+- GitHub Actions run `51748442984` on `9b962fe252a37b8e8d066f53bee594fac59c9c30`:
+  `backend` passed (`1m20s`), `sdk` passed (`56s`), and `secret-scan` failed
+  with `leaks found: 2` (`73` commits scanned, `2.30 MB`). The two new matches
+  were the verbatim fake test-fixture strings quoted above in
+  `docs/agent-context/STATUS.md` (which had been uncommitted during the earlier
+  local scan). Replaced those verbatim strings in the current `STATUS.md`,
+  added a commit+path+secret `[[allowlists]]` entry in `.gitleaks.toml` for
+  `9b962fe252a37b8e8d066f53bee594fac59c9c30`, and added `--verbose` (still with
+  `--redact`) to `secret-scan` in `.github/workflows/ci.yml`.
+- `gitleaks git --config .gitleaks.toml --log-opts="--all" --redact --verbose`
+  (run by user on `2026-12-25`): `94` commits scanned (`5.44 MB`),
+  `no leaks found` (includes `9b962fe252a37b8e8d066f53bee594fac59c9c30`).
+- Pending: rerun of CI `secret-scan` after committing and pushing this fix.
 
 Remaining work:
 

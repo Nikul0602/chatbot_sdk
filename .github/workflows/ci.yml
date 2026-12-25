@@ -75,4 +75,4 @@ jobs:
             -v "${{ github.workspace }}:/repo" \
             -w /repo \
             ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git --config .gitleaks.toml --log-opts="--all" --redact --no-banner .
+            git --config .gitleaks.toml --log-opts="--all" --redact --verbose --no-banner .

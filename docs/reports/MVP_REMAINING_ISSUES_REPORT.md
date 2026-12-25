@@ -7,7 +7,8 @@ the implementation addresses several of them.
 
 - The [Compose API](../../docker-compose.yml) applies Alembic migrations before
   starting FastAPI. [Host development](../guides/local-development-commands.md)
-  runs migrations explicitly. Production rollout remains in Phase 8.
+  runs migrations explicitly. Cloud deployment is out of scope (public GitHub
+  release only, decided 2026-12-25).
 - [ChatService](../../backend/app/services/chat_service.py) leases a request
   ID within a conversation, calls providers outside write transactions and
   saves both messages together. A completed retry with the same content

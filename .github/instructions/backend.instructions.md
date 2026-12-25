@@ -1,5 +1,5 @@
 ---
-applyTo: "backend/**/*.py,backend/pyproject.toml,requirements.txt"
+applyTo: "backend/**/*.py,backend/pyproject.toml"
 description: "Backend-specific rules for the Python/FastAPI service and its dependency configuration."
 ---
 

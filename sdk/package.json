@@ -2,6 +2,7 @@
   "name": "@chatbot-platform/sdk",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Embeddable TypeScript SDK for the Chatbot Platform",
   "type": "module",
   "main": "./dist/index.cjs",

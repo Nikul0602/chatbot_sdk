@@ -45,8 +45,8 @@ absence of other defects.
 | Audit Phase | ID | Severity | Finding | Evidence |
 |---|---|---|---|---|
 | **Audit Phase 5 — Verification Runners & Acceptance** | [AUDIT-042](#audit-042--real-ai-provider-connectivity-and-generated-answer-quality-untested) | Verification | Real AI-provider connectivity and generated-answer quality remain untested | Blocked on missing real provider credentials in `.env` (checked 2026-12-20) |
-| **Audit Phase 6 — Production Deployment & Release** | [AUDIT-023](#audit-023--production-api-container-readiness-and-service-security) | Planned | Production API container, readiness, and service security | Master plan and Compose review |
-| | [AUDIT-024](#audit-024--package-root-api-public-release-and-installation-guide) | Planned | Package-root API, public release, and installation guide | Manifest, exports, and master plan |
+| **Audit Phase 6 — Public GitHub Release** | [AUDIT-023](#audit-023--production-api-container-readiness-and-service-security) | Out of scope | Production API container, readiness, and service security (cloud deploy dropped 2026-12-25) | Local Docker images verified; cloud rollout dropped |
+| | [AUDIT-024](#audit-024--package-root-api-public-release-and-installation-guide) | Partial | Package-root API, `sdk/README.md`, and optional `v0.1.0` tag (npm publish dropped 2026-12-25) | Phase 6 package/demo & `sdk/README.md` verified; optional tag open |
 
 ### Separated — fixed & implemented audits (39 items)
 
@@ -183,11 +183,12 @@ embedding providers), and end-to-end grounded answer quality have not yet been
 verified against live provider endpoints. *(Distinct from `AUDIT-012`, which
 covers local `Qwen3` model caching/benchmarking.)*
 
-**Likely solution.** Prior to Phase 8 production release, perform one explicitly
-authorized bounded live smoke run using real provider credentials on disposable
-data: ingest sample knowledge chunks, run vector retrieval + chat generation,
-verify grounded answers and clean client shutdown (`aclose()`), and confirm
-error/no-match behavior.
+**Likely solution.** Before running against real production traffic, perform
+one explicitly authorized bounded live smoke run using real provider credentials
+on disposable data: ingest sample knowledge chunks, run vector retrieval + chat
+generation, verify grounded answers and clean client shutdown (`aclose()`), and
+confirm error/no-match behavior. Not required solely to publish source code on
+GitHub (provided docs note that tests use doubles or `DEMO_REPLIES=true`).
 
 **Sources.** [December 9 verification report summary](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L12-L13),
 [December 9 verification boundaries](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L33-L36),
@@ -195,60 +196,60 @@ error/no-match behavior.
 
 ---
 
-## Audit Phase 6 — Production Deployment & Release
+## Audit Phase 6 — Public GitHub Release
 
 ### AUDIT-023 — Production API container, readiness, and service security
 
 - [x] Verified the local API image and Compose startup in `LOCAL-API-001` and `LOCAL-DEMO-001`.
-- [ ] Implemented for production
-- [ ] Verified (automated / focused checks)
-- [ ] Live tests verified
+- [ ] Implemented for production *(Out of scope — dropped 2026-12-25)*
+- [ ] Verified (automated / focused checks) *(Out of scope — dropped 2026-12-25)*
+- [ ] Live tests verified *(Out of scope — dropped 2026-12-25)*
 
-**Severity:** Planned (Master Plan Phase 8.1). **Status:** Local API and demo
-images verified (`LOCAL-API-001` / `LOCAL-DEMO-001`); production deployment remains
-in Phase 8.
+**Severity:** Out of scope. **Status:** Local API and demo images verified
+(`LOCAL-API-001` / `LOCAL-DEMO-001`); cloud production deployment was removed
+from scope on 2026-12-25 (public GitHub repository release only).
 
 **Details.** The [multi-stage image](../../../backend/Dockerfile) runs non-root,
 and [Compose](../../../docker-compose.yml) waits for PostgreSQL and Redis,
 runs Alembic migrations, and starts FastAPI with health checks on loopback ports
-using development credentials. The optional demo waits for API health.
-Production rollout still requires managed PostgreSQL/Redis, secrets-manager
-configuration, TLS/network isolation, deploy migrations, and readiness checks in
-the target environment.
+using development credentials. The optional demo waits for API health. Managed
+cloud PostgreSQL/Redis, secrets-manager rollout, and production TLS deployment
+are intentionally out of scope unless a future deployment is authorized.
 
 **Sources.** [backend/Dockerfile](../../../backend/Dockerfile),
 [docker-compose.yml](../../../docker-compose.yml),
 [Local setup](../../guides/local-development-commands.md),
-[Phase 8.1](../../../MASTER_IMPLEMENTATION_PLAN.md#L1042).
+[Phase 8.1](../../../MASTER_IMPLEMENTATION_PLAN.md#81-local-container-packaging).
 
 ---
 
 ### AUDIT-024 — Package-root API, public release, and installation guide
 
-- [ ] Implemented for public release *(Phase 8 package configuration and installation guide pending)*
-- [x] Verified the [Phase 6.1 exports](../../agent-context/STATUS.md#p61-sdk-exports-001--export-the-public-sdk-api)
-  and [Phase 6.2 build](../../agent-context/STATUS.md#p62-sdk-build-001--build-and-verify-the-sdk-package)
+- [ ] Implemented for GitHub release *(`sdk/README.md` complete 2026-12-25; optional `v0.1.0` Git tag pending; npm publish dropped 2026-12-25)*
+- [x] Verified the [Phase 6.1 exports](../../archive/STATUS_HISTORY_2026-12.md#p61-sdk-exports-001--export-the-public-sdk-api)
+  and [Phase 6.2 build](../../archive/STATUS_HISTORY_2026-12.md#p62-sdk-build-001--build-and-verify-the-sdk-package)
   with automated package checks.
-- [x] Verified the [Phase 6.3 local demo](../../agent-context/STATUS.md#p63-demo-001--run-the-public-sdk-against-a-local-backend)
+- [x] Verified the [Phase 6.3 local demo](../../archive/STATUS_HISTORY_2026-12.md#p63-demo-001--run-the-public-sdk-against-a-local-backend)
   with the private package.
-- [ ] Live tests verified *(registry release pending Phase 8)*
+- [ ] Live tests verified *(N/A — npm registry release dropped 2026-12-25)*
 
-**Severity:** Planned (Master Plan Phases 6 and 8). **Status:** Phases 6.1–6.3
-locally verified. The [demo](../../../demo/src/main.ts) imports the private
-package root. Public release remains in Phase 8.
+**Severity:** Planned (Master Plan Phases 6 and 8.2 / 8.4). **Status:** Phases
+6.1–6.3 locally verified. The [demo](../../../demo/src/main.ts) imports the
+private package root. Public npm publishing was removed from scope on
+2026-12-25; `sdk/package.json` remains `"private": true`.
 
 **Details.** `@chatbot-platform/sdk` exports `Chatbot`, `ApiClient`, and shared
 types from `sdk/src/index.ts`. A clean consumer installed the packed SDK and
 verified ESM and CommonJS imports, NodeNext declarations, and private deep
-imports. Phase 8 covers public package configuration, publishing (`npm publish`),
-installation documentation, `v0.1.0` tagging, and registry verification.
+imports. `sdk/README.md` documents local installation, quick-start, and API
+reference (2026-12-25); only an optional `v0.1.0` Git tag remains.
 
 **Sources.** [Package manifest](../../../sdk/package.json),
 [Package exports](../../../sdk/src/index.ts),
 [Phase 6.1](../../../MASTER_IMPLEMENTATION_PLAN.md#61-package-exports-indexts),
 [Phase 6.2](../../../MASTER_IMPLEMENTATION_PLAN.md#62-sdk-build),
 [Phase 6.3](../../../MASTER_IMPLEMENTATION_PLAN.md#63-demo-application),
-[Phase 8.2](../../../MASTER_IMPLEMENTATION_PLAN.md#L1051).
+[Phase 8.2](../../../MASTER_IMPLEMENTATION_PLAN.md#82-github-release-tag).
 
 ---
 
@@ -602,7 +603,7 @@ to cover `installation_api_key_previous` rotation and rejected non-ASCII keys.
 universal `backend/constraints.txt`, consumed by CI across Python 3.12 Linux,
 Python 3.13 Windows, and Node 24. Two clean installs matched for each npm
 package and backend environment
-([Dependency verification](../../agent-context/STATUS.md#audit-020--make-repository-dependency-installs-reproducible)).
+([Dependency verification](../../archive/STATUS_HISTORY_2026-12.md#audit-020--make-repository-dependency-installs-reproducible)).
 
 **Sources.** [Backend manifest](../../../backend/pyproject.toml#L5),
 [SDK manifest](../../../sdk/package.json),
@@ -1157,7 +1158,7 @@ while creating or resetting conversations retains the unbound flow.
 **Evidence & fix:** `end_session()` now shares an in-flight `DELETE` request
 and retains its successful result, clearing the cached promise on rejection so
 the widget can retry revocation with the same SDK token while keeping local
-state ended ([Phase 5.4 verification](../../agent-context/STATUS.md#p54-sdk-widget-feedback-001--add-loading-error-retry-and-end-chat-controls)).
+state ended ([Phase 5.4 verification](../../archive/STATUS_HISTORY_2026-12.md#p54-sdk-widget-feedback-001--add-loading-error-retry-and-end-chat-controls)).
 
 **Sources.** [client.ts](../../../sdk/src/client.ts#L192),
 [anonymous session lifecycle](../../../MASTER_IMPLEMENTATION_PLAN.md#L262).
@@ -1231,7 +1232,7 @@ note in [phase-1-to-4-live-tests.md](../../guides/phase-1-to-4-live-tests.md).
 prevent future OS glibc version drift.)*
 
 **Sources.** [December 9 verification report](../PHASE_1_TO_4_LIVE_VERIFICATION_2026-12-09.md#L93-L96),
-[Phase 4.4 database checks](../../agent-context/STATUS.md#p44-sdk-chatbot-client-001--implement-headless-chatbot-client),
+[Phase 4.4 database checks](../../archive/STATUS_HISTORY_2026-12.md#p44-sdk-chatbot-client-001--implement-headless-chatbot-client),
 [Live acceptance guide](../../guides/phase-1-to-4-live-tests.md#L259-L261).
 
 ---
@@ -1303,5 +1304,7 @@ sections above for the current remediation order.
 7. Align the error contract, request limits, and CORS policy in `AUDIT-016`,
    `AUDIT-017`, and `AUDIT-019`; cover bootstrap concurrency (`AUDIT-018`) and
    address reproducibility/readiness (`AUDIT-020`, `AUDIT-021`).
-8. Reconcile streaming documentation (`AUDIT-022`) and follow the master plan
-   for deployment and package delivery in `AUDIT-023` and `AUDIT-024`.
+8. Reconcile streaming documentation (`AUDIT-022`); cloud deployment (`AUDIT-023`)
+   and npm publishing (`AUDIT-024`) were removed from scope on 2026-12-25,
+   and `sdk/README.md` was added on 2026-12-25, leaving only an optional
+   `v0.1.0` Git tag.

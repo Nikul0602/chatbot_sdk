@@ -22,6 +22,16 @@
 
 - The project is self-hosted: users clone or install the repository and operate
   their own backend.
+- **Public GitHub release instead of deployment/publishing (decided 2026-12-25):**
+  The repository will be shared publicly on GitHub for source/self-hosted use
+  rather than deployed to cloud infrastructure or published to npm. Phase 8
+  cloud deployment (`AUDIT-023` production rollout), `npm publish`, and CD
+  deploy/publish workflows are removed from active scope. Local Dockerfiles and
+  Compose profiles, PR/push CI (plus optional backend coverage), `sdk/README.md`,
+  and an optional `v0.1.0` Git tag remain in scope. `sdk/package.json` stays
+  `"private": true`. `AUDIT-042` (real AI-provider smoke check) is not required
+  to open-source the code, provided documentation states clearly that tests and
+  local acceptance used deterministic doubles or `DEMO_REPLIES=true`.
 - The MVP has no standalone customer dashboard or administration frontend.
 - Host applications may use the browser SDK and its optional widget.
 

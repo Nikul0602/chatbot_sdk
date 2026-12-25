@@ -76,7 +76,6 @@ class _ConversationRepo:
 
 class _MessageRepo:
     listed: list[object] = []
-    created: dict[str, object] = {}
     deleted_ids: list[object] = []
 
     def __init__(self, _session: object) -> None:
@@ -86,10 +85,6 @@ class _MessageRepo:
         self, _conversation_id: object, **_kwargs: object
     ) -> list[object]:
         return type(self).listed
-
-    async def create(self, **kwargs: object) -> SimpleNamespace:
-        type(self).created = kwargs
-        return SimpleNamespace(**kwargs)
 
     async def delete_for_conversations(self, conversation_ids: list[object]) -> None:
         type(self).deleted_ids = conversation_ids
@@ -199,42 +194,6 @@ async def test_unknown_or_other_actor_conversation_is_not_found(
 
     with pytest.raises(conversation_service.ConversationNotFoundError):
         await conversation_service.get_messages(_FakeSession(), claims, uuid4())
-
-
-@pytest.mark.asyncio
-async def test_user_and_assistant_messages_require_access_and_preserve_roles(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    claims = _claims("authenticated")
-    conversation_id = uuid4()
-    _ConversationRepo.result = object()
-    _MessageRepo.created = {}
-    monkeypatch.setattr(conversation_service, "ConversationRepository", _ConversationRepo)
-    monkeypatch.setattr(conversation_service, "MessageRepository", _MessageRepo)
-    session = _FakeSession()
-
-    await conversation_service.add_user_message(session, claims, conversation_id, "question")
-    assert _MessageRepo.created == {
-        "conversation_id": conversation_id,
-        "role": "user",
-        "content": "question",
-    }
-    await conversation_service.add_assistant_message(
-        session,
-        claims,
-        conversation_id,
-        "answer",
-        provider_message_id="provider-1",
-        token_count=5,
-    )
-    assert _MessageRepo.created == {
-        "conversation_id": conversation_id,
-        "role": "assistant",
-        "content": "answer",
-        "provider_message_id": "provider-1",
-        "token_count": 5,
-    }
-    assert session.commits == 2
 
 
 @pytest.mark.asyncio

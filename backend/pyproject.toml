@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "chatbot-platform-backend"
 version = "0.1.0"
 description = "FastAPI backend for the Chatbot Platform"
+
+license = { text = "Apache-2.0" }
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14,<2",

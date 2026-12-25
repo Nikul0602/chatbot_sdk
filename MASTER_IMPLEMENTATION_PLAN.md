@@ -30,7 +30,11 @@ implemented and verified (`AUDIT-042` remains blocked on real provider
 credentials and `AUDIT-012` keeps its optional real `[local-embeddings]` model
 check pending). The current Alembic head is `20261220_05` (adding nullable
 `knowledge_documents.embedding_fingerprint` on top of `20261211_04`). Phase 7
-testing and hardening and Phase 8 deployment and publishing remain ahead. The
+testing, live acceptance (with provider test doubles), and the Phase 7.5
+security checklist are complete as of December 22, 2026. Per the December 25,
+2026 decision, the project will be published as a public GitHub repository
+rather than cloud-deployed or published to npm, so Phase 8 retains only
+repository-release, CI coverage, and SDK documentation items. The
 [implementation audit](docs/reports/audit/IMPLEMENTATION_AUDIT_2026-12-08.md)
 tracks remaining findings, verification gaps, and planned work. Detailed phase
 evidence lives in [the status record](docs/agent-context/STATUS.md).
@@ -94,7 +98,7 @@ pgvector. Redis holds active session state and request limits.
 | Backend tests | pytest, pytest-asyncio |
 | Linting | ruff, mypy |
 | Local dev | Docker Compose for PostgreSQL and Redis, with optional FastAPI and Vite demo profiles |
-| Distribution | Private SDK package. Public npm release in Phase 8 |
+| Distribution | Private SDK package consumed from source in this GitHub repository (npm publishing out of scope) |
 
 ---
 
@@ -109,7 +113,6 @@ Key files in the current checkout:
 │   ├── constraints.txt
 │   ├── pyproject.toml
 │   ├── alembic.ini
-│   ├── .env.example
 │   ├── app/
 │   │   ├── __main__.py                    # Uvicorn launcher
 │   │   ├── main.py                        # Application, middleware, and startup
@@ -164,7 +167,8 @@ Key files in the current checkout:
 
 The demo imports `Chatbot` from the private SDK package. Both packages have
 committed npm lockfiles. The [local setup](README.md#run-the-whole-demo-in-docker)
-uses the backend and demo Dockerfiles. Production deployment remains in Phase 8.
+uses the backend and demo Dockerfiles. Cloud deployment is out of scope for the
+public GitHub release.
 
 ---
 
@@ -284,7 +288,7 @@ token. The browser receives only the SDK token for chat.
 
 Operator login checks Redis limits by client IP, normalized email and
 installation before running bcrypt verification in a worker thread.
-[Rate limit defaults](docs/guides/phase-2.12-rate-limiting.md) are configurable.
+[Rate limit defaults](docs/guides/rate-limiting.md) are configurable.
 
 ### Conversation & chat endpoints
 
@@ -1043,55 +1047,56 @@ Existing [widget tests](sdk/tests/browser/chat_widget.pw.ts) and the
 skipped in Linux Docker), SDK (103 Vitest, 30 Chrome widget tests), live
 Phase 1–4 and Phase 5 acceptance checks (`PG_COUNTS=0|1|2|1`), targeted live
 audit probes, and Phase 7.5 security checks passed. Real AI-provider smoke
-testing (`AUDIT-042`) remains deferred until credentials are configured before
-Phase 8, and the optional `[local-embeddings]` Qwen3 model check (`AUDIT-012`)
-remains pending when that extra is enabled.
+testing (`AUDIT-042`) remains deferred until credentials are configured for
+live provider usage, and the optional `[local-embeddings]` Qwen3 model check
+(`AUDIT-012`) remains pending when that extra is enabled.
 
 ---
 
-### Phase 8 — Deployment & Publishing
-**Goal:** External developer can `npm install` and point at a live backend.
+### Phase 8 — Public GitHub Release
+**Goal:** Repository is clean, documented, and ready to publish on GitHub for self-hosted/source use.
 
-#### 8.1 Backend deployment
+> [!NOTE]
+> Per the 2026-12-25 decision, cloud deployment, npm registry publishing, and
+> deploy/publish CD workflows were removed from Phase 8 scope. Local Docker
+> files (`backend/Dockerfile`, `demo/Dockerfile`, `docker-compose.yml`), CI,
+> the optional `v0.1.0` Git tag, and SDK documentation remain in scope.
+
+#### 8.1 Local container packaging
 - [x] Add `backend/Dockerfile` (multi-stage, non-root user) and the Compose
   `api` service. Both have local verification only.
-- [ ] Deploy to cloud (managed PostgreSQL, managed Redis, HTTPS)
-- [ ] Set all env vars via secrets manager (never in image)
-- [ ] Run `alembic upgrade head` as part of deploy step
-- [ ] Confirm health check returns `{"status": "ok"}`
-- [ ] Enable structured logging + error monitoring
 
-#### 8.2 SDK publishing
-- [ ] Verify release ESM, CJS, and declarations and prepare the currently
-  private package for publication.
-- [ ] `npm publish --access public`
-- [ ] Tag release `v0.1.0` in git
+#### 8.2 GitHub release tag
+- [ ] Verify final ESM, CJS, and declaration builds (package remains
+  `"private": true` for source/local use).
+- [ ] Tag release `v0.1.0` in git (optional GitHub Release).
 
-#### 8.3 CI/CD
+#### 8.3 CI
 - [x] CI on push and pull request runs Ruff, mypy, pytest, SDK typecheck,
   SDK tests, widget tests, SDK build, package checks, demo tests and demo build.
 - [ ] Add backend coverage reporting to the pull request CI job.
-- [ ] CD: on tag push — build Docker image, deploy backend, publish SDK to npm
 
 #### 8.4 Documentation
 - [x] Root `README.md` documents the project, current local setup, and checks.
-- [ ] Add the release quick-start alongside the local setup and architecture diagram.
-- [ ] `sdk/README.md` — installation, quick-start (5-line example), full API reference
-- [ ] Document all `ChatbotOptions`, `ChatbotTheme`, methods, events
+- [x] `sdk/README.md` — local installation/consumption, quick-start (5-line example), full API reference
+- [x] Document all `ChatbotOptions`, `ChatbotTheme`, methods, events
 - [x] Extend local development instructions with demo startup and its trusted
   host token flow.
 
-**Planned deliverable:** An external developer can install the released SDK,
-get a session token, and use the chatbot in their app.
+**Planned deliverable:** A developer can clone the public GitHub repository,
+run the backend and demo locally with Docker, build the SDK from source, and
+integrate the widget using the documentation.
 
 ---
 
 ## Definition of Done (MVP)
 
-Checked items have local evidence through Phase 6.3. Broader test coverage,
-accessibility review, security sign-off and release verification remain open.
+Checked items have observed local or Phase 7 verification evidence (using
+deterministic provider doubles). Cloud deployment and npm publishing are out of
+scope per the 2026-12-25 decision.
 
-- [ ] Developer installs SDK with `npm install`
+- [x] Developer can clone the repository, build the SDK from source, and run
+  the local Docker demo
 - [x] Startup provisions one operator per installation. Public registration for
   additional owners is disabled.
 - [x] The operator's trusted host backend obtains short-lived SDK session tokens
@@ -1109,13 +1114,12 @@ accessibility review, security sign-off and release verification remain open.
 - [x] Conversations have unique IDs
 - [x] Authenticated message history persists on the backend (PostgreSQL)
 - [x] SDK handles loading, errors, and retries gracefully
-- [ ] Widget is usable on desktop and mobile
-- [ ] UI is keyboard accessible
-- [ ] Private AI credentials never reach the browser
+- [x] Widget is usable on desktop and mobile
+- [x] UI is keyboard accessible
+- [x] Private AI credentials never reach the browser
 - [x] SDK ships TypeScript declaration files
-- [ ] Unit, integration, and browser tests pass
+- [x] Unit, integration, and browser tests pass (with AI provider test doubles)
 - [x] README contains a working quick-start example
-- [ ] Demo works against the deployed backend
 
 ---
 

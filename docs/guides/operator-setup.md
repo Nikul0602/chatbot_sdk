@@ -38,7 +38,7 @@ using `OPERATOR_EMAIL` and the bootstrap password.
 There is no public `/api/v1/auth/register` endpoint. Only the configured
 operator can sign in; other user records are disabled during startup.
 
-Login is subject to [Redis limits](phase-2.12-rate-limiting.md) by IP,
+Login is subject to [Redis limits](rate-limiting.md) by IP,
 normalized email and installation.
 
 ## Request an SDK session token

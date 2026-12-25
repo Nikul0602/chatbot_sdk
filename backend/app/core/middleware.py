@@ -13,7 +13,6 @@ from app.core.logging import reset_request_id, set_request_id
 
 _REQUEST_ID_HEADER = b"x-request-id"
 DEFAULT_REQUEST_BODY_LIMIT_BYTES = 64 * 1024
-CHAT_MESSAGE_BODY_LIMIT_BYTES = DEFAULT_REQUEST_BODY_LIMIT_BYTES
 
 
 class RequestBodySizeLimitMiddleware:
@@ -86,9 +85,6 @@ class RequestBodySizeLimitMiddleware:
                 except ValueError:
                     continue
         return False
-
-
-ChatRequestBodySizeLimitMiddleware = RequestBodySizeLimitMiddleware
 
 
 class RequestIDMiddleware:

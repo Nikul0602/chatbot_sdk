@@ -76,7 +76,7 @@ AI-provider keys are not needed to verify PostgreSQL or Redis.
 Before first API startup, set `OPERATOR_EMAIL` and uncomment and set
 `OPERATOR_BOOTSTRAP_PASSWORD`. Configure a separate `INSTALLATION_API_KEY`
 for the trusted demo server and include both demo origins in `ALLOWED_ORIGINS`.
-See [operator setup](phase-2.11-operator-setup.md).
+See [operator setup](operator-setup.md).
 
 ## 3. Start the services
 

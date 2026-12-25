@@ -222,7 +222,7 @@ Next action: Confirm whether to apply item 4 next.
 
 ### PUB-HYGIENE-001 — Public GitHub repository hygiene (item 1)
 
-Status: Complete (`2026-12-25`; CI `backend` and `sdk` passed on push; `secret-scan` allowlist fix applied locally and pending push; GitHub Secret Scanning remains manual after publishing).
+Status: Complete (`2026-12-25`; CI `backend` and `sdk` passed on `9b962fe252a3`; local `gitleaks git` passed with `0` leaks across `94` commits; CI `secret-scan` rerun pending push; GitHub Secret Scanning remains manual after publishing).
 
 Phase: Public GitHub release preparation
 
